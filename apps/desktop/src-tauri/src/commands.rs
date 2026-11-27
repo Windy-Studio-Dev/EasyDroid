@@ -307,7 +307,7 @@ fn collect_app_info(state: &AppState) -> Result<AppInfo, String> {
     let emulator = state.emulator_status()?;
     let plugins = state.plugins.catalog().map_err(|error| error.to_string())?;
     let dirs = DirsInfo {
-        root: display(&state.paths.root()),
+        root: display(state.paths.root()),
         config: display(&state.paths.config_file()),
         plugins: display(&state.paths.plugins_dir()),
         images: display(&config.resolved_images_dir(&state.paths)),
@@ -660,7 +660,7 @@ fn whpx_library_present() -> bool {
         let root = std::env::var_os("SystemRoot")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("C:\\Windows"));
-        return root.join("System32").join("WinHvPlatform.dll").is_file();
+        root.join("System32").join("WinHvPlatform.dll").is_file()
     }
     #[cfg(not(windows))]
     {
