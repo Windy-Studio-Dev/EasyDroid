@@ -1,36 +1,27 @@
-# Security policy
+# 安全政策
 
-## Reporting a vulnerability
+## 报告漏洞
 
-Do not open a public issue for a vulnerability that could lead to code
-execution, sandbox escape, credential theft, or installer tampering. Use
-GitHub's private vulnerability reporting on this repository, or contact the
-maintainers listed on the repository profile.
+如果漏洞可能导致代码执行、沙箱逃逸、凭据泄露或安装器被篡改，请不要开公开
+Issue。请使用本仓库的 GitHub 私密漏洞报告功能，或联系仓库主页列出的维护者。
 
-Include: affected version/commit, Windows version, reproduction steps, and
-whether a plugin or translation layer is involved. We aim to acknowledge within
-7 days and to publish an advisory once a fix is available.
+报告请包含：受影响的版本/提交、Windows 版本、复现步骤，以及是否涉及插件或
+翻译层。我们会在 7 天内确认，并在修复可用后发布安全公告。
 
-## Threat model
+## 威胁模型
 
-The desktop app runs with the user's privileges. The main trust boundaries are:
+桌面应用以用户权限运行。主要信任边界如下：
 
-1. **Plugins.** Plugins are user-installed code running in the Tauri WebView.
-   The runtime issues a per-plugin capability token and checks declarative
-   permissions in Rust; it does not sandbox the plugin's JavaScript. Only
-   install plugins you trust. A sandboxed plugin execution model (isolated
-   WebView/worker with a postMessage bridge) is on the roadmap.
-2. **Translation layers.** libhoudini/libndk are proprietary binaries
-   downloaded at install time from official sources, verified against pinned
-   SHA-256 values. The installer never ships them, and the app never downloads
-   them silently.
-3. **System images and patches.** Patch metadata is validated against a schema;
-   patches are applied to a user-supplied image in a workspace copy, never
-   executed by the host.
-4. **Error reports.** Reports are redacted before display/export and are never
-   uploaded automatically.
+1. **插件。** 插件是用户安装的代码，运行在 Tauri WebView 中。Rust 端为每个
+   插件签发能力令牌并校验其声明的权限，但当前版本不对插件 JavaScript 做沙箱
+   隔离。只安装你信任的插件。隔离的 WebView/Worker + postMessage 桥接方案在
+   路线图中。
+2. **翻译层。** libhoudini / libndk 是专有二进制，由用户在应用内从官方来源
+   下载，并用固定的 SHA-256 校验。仓库不附带它们，应用也不会静默下载。
+3. **系统镜像与补丁。** 补丁元数据按 schema 校验；补丁只应用到用户提供镜像的
+   工作区副本，不会在宿主上执行。
+4. **错误报告。** 报告在显示/导出前会脱敏，且不会自动上传。
 
-## Supported versions
+## 支持版本
 
-Only the latest release and `main` receive security fixes during the scaffold
-phase.
+在骨架阶段，仅最新发布版本和 `main` 分支接收安全修复。

@@ -1,8 +1,8 @@
-# Packaging and installation
+# Packaging and distribution
 
-EasyDroid releases a **Tauri NSIS** installer. There is no Inno Setup script
-and no Python-based setup: application packaging uses Tauri, and optional
-components are installed by the Rust host inside the app.
+EasyDroid is packaged with **Tauri**. There is no separate setup scripting
+system: application packaging and optional components are handled by Tauri and
+the Rust host.
 
 ## Desktop installer
 
@@ -13,8 +13,7 @@ pnpm --dir apps/desktop tauri build
 
 The NSIS bundle is written under
 `apps/desktop/src-tauri/target/release/bundle/nsis/`. It installs per user,
-includes WebView2 bootstrapping, and never bundles proprietary translation
-binaries.
+bootstraps WebView2, and never bundles proprietary translation binaries.
 
 ## Translation layer (in-app)
 
@@ -29,8 +28,8 @@ libhoudini / libndk are proprietary. They are installed from the app:
    `<data>/translation/<kind>/`, and writes a `manifest.json`.
 
 The URL path requires HTTPS; local ZIPs are still hash-verified. No unverified
-fallback exists. See [`docs/translation-layer.md`](translation-layer.md) for
-legal and guest-integration details.
+fallback exists. See [`translation-layer.md`](translation-layer.md) for legal
+and guest-integration details.
 
 ## Signing and updates
 

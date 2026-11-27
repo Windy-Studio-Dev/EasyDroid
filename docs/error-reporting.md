@@ -59,7 +59,7 @@ cargo test -p easydroid-reports
 
 Tests cover fixtures (fatal exception, brief logcat, ANR, native crash,
 tombstone), redaction, classification priority, metadata, and contract checks
-(patch hash + example plugin + report schema). There is no sidecar or Python
-dependency in release builds.
+(patch hash + example plugin + report schema). There is no sidecar or external
+runtime dependency in release builds.
 
 SPDX-License-Identifier: MIT

@@ -73,11 +73,11 @@ are not upstreamed yet; the expected outputs are `system.img`, `vendor.img`,
 optionally `userdata.img`, `kernel`, and `initrd.img` in the images directory.
 Images are build artifacts and are never committed.
 
-## Installer
+## Packaging
 
 The release artifact is Tauri's NSIS installer; optional translation layers are
 installed from the app UI by the Rust host. See
-[`docs/installer.md`](installer.md).
+[`docs/packaging.md`](packaging.md).
 
 ## CI
 

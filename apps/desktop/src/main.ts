@@ -312,7 +312,7 @@ function reportsPage(): string {
         <li>Android serial numbers and JWT-like tokens</li>
       </ul>
       <p class="hint">Redaction is best effort. Review the Markdown before posting it publicly. The analyzer never uploads anything.</p>
-      <p class="hint">Analysis runs locally in Rust; no Python or external service is required.</p>
+      <p class="hint">Analysis runs locally in Rust; no external runtime or service is required.</p>
     </article>
   </section>
 

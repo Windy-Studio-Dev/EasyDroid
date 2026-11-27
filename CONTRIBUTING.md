@@ -1,24 +1,23 @@
-# Contributing to EasyDroid
+# 为 EasyDroid 贡献
 
-Thanks for helping. EasyDroid is an open-source Android emulator for Windows
-x86_64 (QEMU + WHPX, ANGLE, LineageOS, Tauri).
+感谢参与。EasyDroid 是一个开源的 Android 模拟器项目：QEMU 提供虚拟化，
+ANGLE 提供渲染，LineageOS 提供系统，Rust + Tauri 提供桌面端。首个目标平台是
+Windows x86_64，但主机层、渲染后端和界面保持可替换。
 
-## Ground rules
+## 基本规则
 
-- Be respectful; assume good intent. Harassment is not tolerated.
-- **Never commit proprietary binaries** or extracted files from libhoudini,
-  libndk, Google apps, or LineageOS images. CI rejects obvious cases, but you
-  are responsible for what you push.
-- Source you author is contributed under the MIT license. Patches that
-  necessarily derive from GPL components (QEMU) are published under
-  GPL-2.0-or-later; state this in the patch metadata.
-- Do not use the EasyDroid name/logo for forks; see [TRADEMARK.md](TRADEMARK.md).
+- 保持尊重，默认对方出于善意；不接受骚扰行为。
+- **绝不提交专有二进制**，也不要提交从 libhoudini、libndk、Google 应用或
+  LineageOS 镜像中提取的文件。CI 会拦截明显的情况，但你仍对自己推送的内容负责。
+- 你编写的源码以 **MIT** 协议贡献。必须基于 GPL 组件（如 QEMU）的补丁，按照
+  GPL-2.0-or-later 发布，并在补丁元数据中注明。
+- 分支不得使用 EasyDroid 名称或 Logo，见 [TRADEMARK.md](TRADEMARK.md)。
 
-## Development setup
+## 开发环境
 
-Prerequisites: Windows 10/11 x64, Visual Studio Build Tools (Desktop C++
-workload and Windows SDK), Rust 1.82+, Node.js 20+ with pnpm, WebView2. For emulator work: WHPX enabled, MSYS2 (for QEMU), and the
-LineageOS sources.
+前置条件：Windows 10/11 x64、Visual Studio Build Tools（“使用 C++ 的桌面开发”
+工作负载与 Windows SDK）、Rust 1.82+、Node.js 20+ 与 pnpm、WebView2。做模拟器
+相关开发时还需要：开启 WHPX、MSYS2（构建 QEMU）以及 LineageOS 源码。
 
 ```powershell
 pnpm --dir apps/desktop install
@@ -28,32 +27,37 @@ cargo test --workspace
 pnpm --dir apps/desktop build
 ```
 
-Run the app with `pnpm --dir apps/desktop tauri dev`. QEMU/ANGLE/LineageOS
-artifacts are optional for UI work; the environment panel shows what is
-missing.
+运行应用：
 
-## Pull requests
+```powershell
+pnpm --dir apps/desktop tauri dev
+```
 
-1. Keep the change focused; describe the user-visible effect.
-2. Add tests for new logic (Rust unit tests, contract checks, schema
-   fixtures).
-3. Run the checks above, or let CI do it.
-4. Update docs when you change a contract: plugin manifest, patch metadata,
-   report JSON, translation installer, QEMU arguments.
-5. Patch submissions go in `patches/<id>/` with `patch.json` + `.patch` and a
-   short README; include the upstream source URL and license.
+QEMU、ANGLE、LineageOS 产物对纯界面开发是可选的；环境面板会列出缺失项。
 
-## Commit messages
+## 提交 Pull Request
 
-Conventional-ish prefixes help: `feat:`, `fix:`, `docs:`, `build:`, `ci:`,
-`refactor:`, `test:`, `chore:`. Example:
-`feat(plugins): reject manifest entries escaping the plugin directory`.
+1. 保持改动聚焦，说明用户能感知到的效果。
+2. 为新逻辑补测试（Rust 单元测试、契约检查、schema 夹具）。
+3. 运行上面的检查，或交给自动化流程执行。
+4. 修改契约时同步更新文档：插件清单、补丁元数据、报告 JSON、翻译层安装器、
+   QEMU 参数。
+5. 补丁放在 `patches/<id>/`，包含 `patch.json`、`.patch` 和简短 README，
+   并注明上游来源与许可证。
 
-## Reporting bugs
+## 提交信息
 
-Use the issue templates. For emulator bugs include: Windows build, CPU,
-whether virtualization/WHPX is enabled, QEMU/ANGLE versions, system image
-build, translation layer (and version), the redacted report from
-**Reports → Analyze**, and the QEMU log tail.
+建议使用常见前缀：`feat:`、`fix:`、`docs:`、`build:`、`ci:`、`refactor:`、
+`test:`、`chore:`。例如：
 
-For security issues, follow [SECURITY.md](SECURITY.md) instead.
+```text
+feat(plugins): reject manifest entries escaping the plugin directory
+```
+
+## 报告问题
+
+请使用 Issue 模板。模拟器问题请附上：Windows 版本、CPU、是否开启
+虚拟化/WHPX、QEMU/ANGLE 版本、系统镜像构建、翻译层及版本、**报告 → 分析**
+生成的脱敏报告，以及 QEMU 日志尾部。
+
+安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告，不要开公开 Issue。
