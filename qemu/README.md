@@ -23,9 +23,11 @@ Track [`docs/roadmap.md`](../docs/roadmap.md).
 ```text
 qemu/
   README.md
-  build-windows.ps1     # MSYS2-based build orchestrator (manual, experimental)
   patches/              # GPL-compatible patch series applied before configure
 ```
+
+The build orchestrator is a Rust binary in
+`crates/easydroid-qemu-build`; it replaces the former PowerShell script.
 
 Built artifacts are not committed. A portable install expects
 `%LOCALAPPDATA%\EasyDroid\qemu\qemu-system-x86_64.exe` (or the configured
@@ -61,9 +63,16 @@ runtime that the SDL display can create a GLES context
 (`-display sdl,gl=es`); if your QEMU/SDL build rejects `gl=es`, try `gl=on`
 with ANGLE's EGL selected via environment and report the exact versions.
 
-Run `pwsh -File qemu/build-windows.ps1 -QemuVersion <version>` for the
-orchestrated path. It checks prerequisites, applies the patch series, builds in
-MSYS2, and copies the binary; it does not download ANGLE.
+Run the Rust orchestrator:
+
+```powershell
+cargo run -p easydroid-qemu-build -- --qemu-version 9.1.0 --angle-root C:\path\to\angle-dist
+```
+
+Use `--check-only` to validate MSYS2/git/patch series without building. The
+tool downloads QEMU (or accepts `--source-archive`), verifies an optional
+`--sha256`, applies `qemu/patches/*.patch`, builds in MSYS2, and copies
+`qemu-system-x86_64.exe`; it does not download ANGLE.
 
 ## Testing
 

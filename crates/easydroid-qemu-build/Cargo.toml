@@ -1,0 +1,17 @@
+[package]
+name = "easydroid-qemu-build"
+description = "Rust orchestrator for building QEMU/WHPX with ANGLE on Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "easydroid-qemu-build"
+path = "src/main.rs"
+
+[dependencies]
+sha2.workspace = true
+time.workspace = true

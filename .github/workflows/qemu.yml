@@ -14,14 +14,17 @@ permissions:
 # Full QEMU builds need ANGLE (built with MSVC/GN/Ninja) and a long MSYS2
 # build. Hosted runners do not provide the pinned ANGLE tree, so this workflow
 # validates the build scaffold and plan instead of pretending to build.
-# Maintainers with a larger/self-hosted runner can run build-windows.ps1
-# without -CheckOnly after staging ANGLE and the QEMU toolchain.
+# Maintainers with a larger/self-hosted runner can run the Rust orchestrator
+# without --check-only after staging ANGLE and the QEMU toolchain.
 jobs:
   plan:
     name: Validate QEMU build scaffold
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Install MSYS2
         uses: msys2/setup-msys2@v2
@@ -39,9 +42,9 @@ jobs:
       - name: Check build prerequisites and patch series
         shell: pwsh
         run: |
-          pwsh -File qemu/build-windows.ps1 `
-            -QemuVersion "${{ inputs.qemu_version }}" `
-            -CheckOnly
+          cargo run -p easydroid-qemu-build -- `
+            --qemu-version "${{ inputs.qemu_version }}" `
+            --check-only
 
       - name: Notice
         shell: bash

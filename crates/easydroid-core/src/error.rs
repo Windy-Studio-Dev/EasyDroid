@@ -26,7 +26,7 @@ pub enum CoreError {
     Serialize(#[from] serde_json::Error),
 
     #[error(
-        "QEMU binary not found at {0}; build it with qemu/build-windows.ps1 or place it there"
+        "QEMU binary not found at {0}; build it with `cargo run -p easydroid-qemu-build` or place it there"
     )]
     QemuNotFound(PathBuf),
 

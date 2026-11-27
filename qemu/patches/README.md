@@ -19,8 +19,8 @@ git init && git add . && git commit -m "vendor"
 for patch in ../patches/*.patch; do git apply --check "$patch" && git apply "$patch"; done
 ```
 
-The orchestrator (`../build-windows.ps1`) performs the same steps and stops on
-the first failure.
+The orchestrator (`crates/easydroid-qemu-build`) performs the same steps and
+stops on the first failure.
 
 ## Adding a patch
 
