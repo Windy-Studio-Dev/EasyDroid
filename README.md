@@ -1,8 +1,8 @@
-# EasyDroid
-
 <p align="center">
-  <img src="apps/desktop/src-tauri/icons/128x128.png" alt="EasyDroid icon" width="96" height="96">
+  <img src="apps/desktop/src-tauri/icons/128x128@2x.png" alt="EasyDroid icon" width="180" height="180">
 </p>
+
+# EasyDroid
 
 [![CI](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
