@@ -11,6 +11,7 @@ import type {
   PluginSession,
   ReportPayload,
   StartResult,
+  TranslationInstallResult,
 } from "./types";
 
 export function isTauri(): boolean {
@@ -34,6 +35,13 @@ export const api = {
   pluginSession: (id: string) => invoke<PluginSession>("plugin_session", { id }),
   analyzeReport: (logText: string | null, logPath: string | null) =>
     invoke<ReportPayload>("analyze_report", { logText, logPath, meta: null }),
+  installTranslationLayer: (params: {
+    kind: string;
+    archivePath: string | null;
+    url: string | null;
+    sha256: string;
+    acceptLicense: boolean;
+  }) => invoke<TranslationInstallResult>("install_translation_layer", params),
   openPath: (path: string) => invoke<void>("open_path", { path }),
 };
 

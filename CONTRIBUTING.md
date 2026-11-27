@@ -17,8 +17,7 @@ x86_64 (QEMU + WHPX, ANGLE, LineageOS, Tauri).
 ## Development setup
 
 Prerequisites: Windows 10/11 x64, Visual Studio Build Tools (Desktop C++
-workload and Windows SDK), Rust 1.82+, Node.js 20+ with pnpm, Python 3.9+,
-WebView2. For emulator work: WHPX enabled, MSYS2 (for QEMU), and the
+workload and Windows SDK), Rust 1.82+, Node.js 20+ with pnpm, WebView2. For emulator work: WHPX enabled, MSYS2 (for QEMU), and the
 LineageOS sources.
 
 ```powershell
@@ -26,7 +25,6 @@ pnpm --dir apps/desktop install
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-python -m unittest discover -s python/tests -v
 pnpm --dir apps/desktop build
 ```
 
@@ -37,11 +35,11 @@ missing.
 ## Pull requests
 
 1. Keep the change focused; describe the user-visible effect.
-2. Add tests for new logic (Rust unit tests, Python `unittest`, schema
+2. Add tests for new logic (Rust unit tests, contract checks, schema
    fixtures).
 3. Run the checks above, or let CI do it.
 4. Update docs when you change a contract: plugin manifest, patch metadata,
-   report JSON, installer sources, QEMU arguments.
+   report JSON, translation installer, QEMU arguments.
 5. Patch submissions go in `patches/<id>/` with `patch.json` + `.patch` and a
    short README; include the upstream source URL and license.
 

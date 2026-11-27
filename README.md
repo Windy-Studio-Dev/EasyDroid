@@ -32,13 +32,13 @@ flowchart LR
     APPS["Android 应用<br/>x86_64 · ARM 需转译层"]
   end
 
-  PY["Python 错误分析器<br/>解析 · 脱敏 · 分类"]
+  REPORT["Rust 错误分析器<br/>解析 · 脱敏 · 分类"]
   PLUGINS["插件<br/>MIT · 声明式权限"]
   LAYER["libhoudini / libndk<br/>专有 · 用户按需安装"]
 
   UI -->|Tauri IPC| HOST
   HOST -->|启动 · 停止 · 日志| QEMU
-  HOST -->|调用| PY
+  HOST -->|调用| REPORT
   HOST -.->|加载| PLUGINS
   QEMU --> ANGLE
   QEMU --> IMAGES
@@ -55,20 +55,20 @@ flowchart LR
 | 系统 | LineageOS x86_64 | 镜像独立构建，不随仓库分发 |
 | 桌面端 | Rust + Tauri 2，TypeScript | 控制台、插件、报告、设置 |
 | ARM 兼容 | libhoudini / libndk | 专有组件，安装器按需下载，仓库不包含 |
-| 错误报告 | Python，仅标准库 | 日志/墓碑解析、脱敏、分类 |
+| 错误报告 | Rust，内置 | 日志/墓碑解析、脱敏、分类 |
 
 ## 快速开始
 
 前置条件：Windows 10/11 x64、Visual Studio Build Tools（C++ 桌面工作负载与
-Windows SDK）、Rust 1.82+、Node.js 20+ 与 pnpm、Python 3.9+、WebView2；WHPX
-需要开启“Windows 虚拟机监控程序平台”并在固件中启用虚拟化。
+Windows SDK）、Rust 1.82+、Node.js 20+ 与 pnpm、WebView2；WHPX 需要开启
+“Windows 虚拟机监控程序平台”并在固件中启用虚拟化。
 
 ```powershell
 git clone https://github.com/Windy-Xiaofei/easydroid.git
 cd easydroid
 pnpm --dir apps/desktop install
 cargo check --workspace
-python -m unittest discover -s python/tests -v
+cargo test --workspace
 
 # 启动桌面端（前端 dev server + Tauri）
 pnpm --dir apps/desktop tauri dev
@@ -83,10 +83,8 @@ QEMU、ANGLE 与 LineageOS 镜像不在 `cargo build` 中构建，详见
 Cargo.toml               Cargo Workspace 根清单（[workspace]，无 [package]）
 apps/desktop/src/        TypeScript 界面
 apps/desktop/src-tauri/  Tauri 2 Rust 壳（包名 easydroid-desktop）
-crates/                  主机核心库与插件运行时
-python/                  崩溃/日志报告分析器
+crates/                  主机核心、插件运行时、Rust 报告分析与翻译层安装
 patches/                 MIT 兼容性补丁（不含二进制）
-installer/               Windows 安装器与转译层下载器
 qemu/ angle/ system/     QEMU、ANGLE、LineageOS 构建脚手架
 docs/                    架构、构建、插件、许可证等文档
 ```
@@ -98,7 +96,8 @@ docs/                    架构、构建、插件、许可证等文档
 [`examples/plugins/hello-world`](examples/plugins/hello-world)。
 
 `patches/` 存放修复应用兼容性的 MIT 补丁；libhoudini / libndk 等专有二进制
-永远不进入仓库，由安装器在用户确认后从官方来源下载并校验 SHA-256。
+永远不进入仓库，由应用内的 Rust 安装器在用户确认后从官方来源下载并校验
+SHA-256。
 
 ## 许可证
 

@@ -41,12 +41,6 @@ pub enum CoreError {
 
     #[error("failed to start QEMU: {0}")]
     Spawn(#[source] std::io::Error),
-
-    #[error("Python interpreter not found; install Python 3.9+ or set EASYDROID_PYTHON")]
-    PythonNotFound,
-
-    #[error("the report analyzer failed: {0}")]
-    ReportFailed(String),
 }
 
 impl CoreError {

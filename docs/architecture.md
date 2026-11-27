@@ -7,9 +7,9 @@ accelerator, renderer, and host layer are kept replaceable so additional hosts
 can be supported later. An optional proprietary ARM translation layer is
 installed separately.
 
-> Status: the shell, plugin runtime, report analyzer, patch schema and
-> installer tooling are implemented. The QEMU/ANGLE/LineageOS boot path is
-> being brought up and is intentionally marked experimental.
+> Status: the shell, plugin runtime, native report analyzer, patch schema and
+> in-app component installer are implemented. The QEMU/ANGLE/LineageOS boot
+> path is being brought up and is intentionally marked experimental.
 
 ## Components
 
@@ -30,13 +30,13 @@ flowchart LR
     APPS["Android apps"]
   end
 
-  PY["Python analyzer"]
+  REPORT["Rust report analyzer"]
   PLUGINS["Plugins (MIT)"]
   LAYER["libhoudini / libndk<br/>proprietary, opt-in"]
 
   UI -->|IPC| HOST
   HOST --> QEMU
-  HOST --> PY
+  HOST --> REPORT
   HOST -.-> PLUGINS
   QEMU --> ANGLE
   QEMU --> IMAGES
@@ -45,12 +45,14 @@ flowchart LR
 ```
 
 - **Frontend** (`apps/desktop`): vanilla TypeScript, no UI framework. Tauri 2.
-- **Core** (`crates/easydroid-core`): paths, config, QEMU launch spec, process
-  control, Python report bridge.
+- **Core** (`crates/easydroid-core`): paths, config, QEMU launch spec and
+  process control.
 - **Plugin host** (`crates/easydroid-plugin`): manifest validation, discovery,
   enable state, staged installation, safe asset resolution.
-- **Analyzer** (`python`): stdlib-only parsing, redaction, classification,
-  Markdown/JSON output.
+- **Reports** (`crates/easydroid-reports`): native log/tombstone parsing,
+  redaction, classification, Markdown/JSON output.
+- **Translation installer** (`crates/easydroid-translation`): hashes, ZIP
+  allow-list extraction, staged install and manifest.
 - **External artifacts**: QEMU (GPL), ANGLE (BSD-like), LineageOS images, and
   optionally libhoudini/libndk (proprietary, never in this repository).
 
@@ -109,11 +111,10 @@ is unrelated to ANGLE: WebView2 renders the UI, ANGLE renders the guest.
 
 ## Error reporting flow
 
-The UI sends pasted text or a file path to `analyze_report`. The host writes a
-capture and metadata JSON into `reports/`, runs the Python analyzer with
-`PYTHONPATH` pointing at the development package when available, then reads
-`report.json` and `report.md`. Nothing is uploaded. Redaction is best effort
-and is disclosed in the report.
+The UI sends pasted text or a file path to `analyze_report`. The host builds
+device metadata and calls `easydroid-reports` in-process, then writes
+`report.json` and `report.md` into `reports/`. Nothing is uploaded. Redaction
+is best effort and is disclosed in the report.
 
 ## Security boundaries
 
@@ -123,15 +124,15 @@ and is disclosed in the report.
   and a root-prefix check.
 - Installations are staged then swapped; symlinks in plugin trees are rejected.
 - QEMU is spawned without a shell, with `CREATE_NO_WINDOW` and log redirection.
-- The installer downloads proprietary layers only with explicit consent and a
-  pinned SHA-256.
+- The in-app installer downloads proprietary layers only with explicit consent
+  and a pinned SHA-256.
 - UAC, Windows features, and drivers are never modified automatically.
 
 ## Extension points
 
 - Plugins: local folders with declarative permissions (v1 API).
 - Patches: `patches/<id>/{patch.json,patch.patch}` validated against a schema.
-- Installer sources: `translation-sources.json` with pinned official archives.
+- Translation installer: official ZIP/HTTPS + SHA-256, allow-listed files.
 - QEMU patch series: `qemu/patches/` (GPL-compatible), applied at build time.
 
 SPDX-License-Identifier: MIT

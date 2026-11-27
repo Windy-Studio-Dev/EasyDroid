@@ -866,6 +866,18 @@ nav {
   height: 15px;
 }
 
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.file-row span {
+  overflow-wrap: anywhere;
+  font-size: 0.74rem;
+}
+
 .path-list {
   display: flex;
   flex-direction: column;

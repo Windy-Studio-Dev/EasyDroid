@@ -3,11 +3,11 @@
 EasyDroid separates three things that are often mixed together:
 
 1. **Host application** – MIT code in this repository (Tauri, plugin host,
-   analyzer, installer tooling).
+   analyzer, in-app installer).
 2. **Guest image** – LineageOS build artifacts, never committed, with their own
    Apache-2.0-heavy licensing.
 3. **Translation layer** – proprietary libhoudini/libndk binaries, downloaded
-   by the user's installer choice, never committed or redistributed.
+   by the user's in-app installer choice, never committed or redistributed.
 
 `patches/` holds MIT-licensed compatibility material for the guest or for the
 translation setup: property changes, wrapper scripts, SELinux snippets, or
@@ -58,7 +58,7 @@ automatically by the desktop app.
 3. Verify the diff applies cleanly to the stated base path.
 4. Compute the hash (`Get-FileHash patch.patch -Algorithm SHA256`, lowercase)
    and update `patch.json`.
-5. Run `python scripts/validate-contracts.py` (CI does too).
+5. Run `cargo test -p easydroid-reports --test contracts` (CI does too).
 6. Confirm you can license the contribution under MIT and did not paste
    decompiled proprietary code.
 

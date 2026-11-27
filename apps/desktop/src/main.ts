@@ -33,6 +33,8 @@ const state = {
   selectedLogPath: null as string | null,
   report: null as ReportPayload | null,
   reportBusy: false,
+  translationZipPath: null as string | null,
+  translationBusy: false,
   pluginConsole: [] as string[],
   activePlugins: new Map<string, PluginHandle>(),
   polling: 0,
@@ -173,11 +175,9 @@ function dashboardPage(): string {
         ${envRow(env.qemuPresent, "QEMU", env.qemuVersion ?? env.qemuPath)}
         ${envRow(env.whpxLibraryPresent, "WHPX library", env.whpxLibraryPresent ? "WinHvPlatform.dll present (Hyper-V feature still required)" : "WinHvPlatform.dll missing; enable Windows Hypervisor Platform")}
         ${envRow(env.systemImagePresent, "System image", env.systemImagePresent ? "system.img found" : `${info.dirs.images} has no system.img`)}
-        ${envRow(env.pythonPath !== null, "Python", env.pythonVersion ?? env.pythonPath ?? "not found")}
-        ${envRow(env.reportAnalyzerAvailable, "Report analyzer", env.reportAnalyzerAvailable ? "developer module found" : "not available (install python/ or set the path)")}
         ${envRow(env.translationLayerFiles > 0, "Translation layer", layer)}
       </div>
-      <p class="hint">The installer sets up libhoudini/libndk separately; they are proprietary and not part of EasyDroid.</p>
+      <p class="hint">libhoudini/libndk are proprietary and optional. Install a verified official archive from Settings; this repository never ships them.</p>
     </article>
   </section>
 
@@ -312,7 +312,7 @@ function reportsPage(): string {
         <li>Android serial numbers and JWT-like tokens</li>
       </ul>
       <p class="hint">Redaction is best effort. Review the Markdown before posting it publicly. The analyzer never uploads anything.</p>
-      <p class="hint">${state.info?.environment.reportAnalyzerAvailable ? "Analyzer ready." : "Analyzer not found: run the app from the repository or set the Python path in Settings."}</p>
+      <p class="hint">Analysis runs locally in Rust; no Python or external service is required.</p>
     </article>
   </section>
 
@@ -330,6 +330,7 @@ function reportsPage(): string {
 
 function settingsPage(): string {
   const cfg = state.info!.config;
+  const env = state.info!.environment;
   const options = (values: Array<[string, string]>, current: string): string =>
     values
       .map(
@@ -387,13 +388,12 @@ function settingsPage(): string {
 
     <div class="form-grid">
       <label class="field wide"><span>QEMU executable (optional override)</span><input id="set-qemu" type="text" placeholder="${esc(state.info!.dirs.qemu)}" value="${esc(cfg.qemuPath ?? "")}" /></label>
-      <label class="field wide"><span>Python interpreter (optional override)</span><input id="set-python" type="text" placeholder="python" value="${esc(cfg.pythonPath ?? "")}" /></label>
       <label class="field wide"><span>Images directory (optional override)</span><input id="set-images" type="text" placeholder="${esc(state.info!.dirs.images)}" value="${esc(cfg.imageDir ?? "")}" /></label>
     </div>
 
     <label class="field"><span>Extra QEMU arguments (one per line)</span><textarea id="set-extra" class="text-input small" spellcheck="false" placeholder="-device virtio-tablet-pci">${esc(cfg.extraQemuArgs.join("\n"))}</textarea></label>
 
-    <p class="hint">WHPX requires the Windows feature “Windows Hypervisor Platform” and virtualization enabled in firmware. Restart the app after changing the Python or QEMU paths.</p>
+    <p class="hint">WHPX requires the Windows feature “Windows Hypervisor Platform” and virtualization enabled in firmware. Restart the app after changing the QEMU path.</p>
   </form>
 
   <section class="card">
@@ -412,6 +412,29 @@ function settingsPage(): string {
             <button class="link" data-open-path="${esc(path)}">Open</button></div>`,
         )
         .join("")}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>ARM translation layer</h2>
+      <span class="pill ${env.translationLayerFiles > 0 ? "running" : "stopped"}"><i></i>${env.translationLayerFiles > 0 ? `${env.translationLayerFiles} file(s)` : "not installed"}</span>
+    </div>
+    <p class="hint">libhoudini / libndk are proprietary and optional. Install one from a verified official ZIP or HTTPS URL with its SHA-256. Local ZIPs take priority; the installer extracts only known files and never uploads anything.</p>
+    <div class="form-grid">
+      <label class="field wide"><span>Official ZIP (optional)</span>
+        <div class="file-row">
+          <button class="ghost small" id="btn-pick-translation-zip">Choose ZIP…</button>
+          <span class="mono muted" id="translation-zip-path">${esc(state.translationZipPath ?? "No local archive selected")}</span>
+        </div>
+      </label>
+      <label class="field wide"><span>Download URL (optional, HTTPS)</span><input id="translation-url" type="text" placeholder="https://…/official-system-image.zip" /></label>
+      <label class="field wide"><span>SHA-256 of the archive (required)</span><input id="translation-sha" type="text" spellcheck="false" placeholder="64 hexadecimal characters" /></label>
+    </div>
+    <label class="check"><input id="translation-license" type="checkbox" /> <span>I accept the provider license for libhoudini/libndk.</span></label>
+    <div class="actions">
+      <button class="primary small" id="btn-install-translation">Install translation layer</button>
+      <span class="hint">Current selection: <code>${esc(cfg.translationLayer === "none" ? "none — choose a layer above and save" : cfg.translationLayer)}</code></span>
     </div>
   </section>`;
 }
@@ -691,6 +714,66 @@ function attachReports(): void {
 function attachSettings(): void {
   on("btn-settings-reset", "click", () => render());
 
+  on("btn-pick-translation-zip", "click", async () => {
+    const selected = await open({
+      multiple: false,
+      title: "Choose an official translation-layer ZIP",
+      filters: [{ name: "ZIP archives", extensions: ["zip"] }],
+    });
+    if (typeof selected === "string") {
+      state.translationZipPath = selected;
+      render();
+    }
+  });
+
+  on("btn-install-translation", "click", async () => {
+    if (state.translationBusy) return;
+    const config = state.info!.config;
+    if (config.translationLayer === "none") {
+      notify("Select libhoudini or libndk above and save Settings first.", "warn");
+      return;
+    }
+    const url = byId<HTMLInputElement>("translation-url")?.value.trim() ?? "";
+    const sha256 = byId<HTMLInputElement>("translation-sha")?.value.trim() ?? "";
+    const accepted = byId<HTMLInputElement>("translation-license")?.checked ?? false;
+    if (!accepted) {
+      notify("Accept the provider license before installing.", "warn");
+      return;
+    }
+    if (!state.translationZipPath && !url) {
+      notify("Choose an official ZIP or provide an HTTPS URL.", "warn");
+      return;
+    }
+    if (!/^[0-9a-fA-F]{64}$/.test(sha256)) {
+      notify("Paste the archive's 64-character SHA-256.", "warn");
+      return;
+    }
+
+    state.translationBusy = true;
+    const button = byId<HTMLButtonElement>("btn-install-translation");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Installing…";
+    }
+    try {
+      const result = await api.installTranslationLayer({
+        kind: config.translationLayer,
+        archivePath: state.translationZipPath,
+        url: url || null,
+        sha256,
+        acceptLicense: true,
+      });
+      state.translationZipPath = null;
+      state.info = await api.appInfo();
+      notify(`Installed ${result.kind} (${result.files.length} file(s))`);
+    } catch (error) {
+      notify(errorText(error), "error");
+    } finally {
+      state.translationBusy = false;
+      render();
+    }
+  });
+
   on("btn-save-settings", "click", async () => {
     const cfg = state.info!.config;
     const value = (id: string): string =>
@@ -716,7 +799,6 @@ function attachSettings(): void {
       translationLayer: (value("set-translation") || cfg.translationLayer) as AppConfig["translationLayer"],
       headless: byId<HTMLInputElement>("set-headless")?.checked ?? false,
       qemuPath: optional("set-qemu"),
-      pythonPath: optional("set-python"),
       imageDir: optional("set-images"),
       extraQemuArgs: extra
         .split(/\r?\n/)

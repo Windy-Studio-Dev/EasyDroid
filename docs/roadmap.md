@@ -6,7 +6,7 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 🧪 experimental
 
 | # | Milestone | Status |
 | --- | --- | --- |
-| M0 | Repository scaffold: workspace, Tauri shell, plugin runtime, Python analyzer, patch/installer schemas, CI | ✅ |
+| M0 | Repository scaffold: workspace, Tauri shell, plugin runtime, Rust analyzer/installer, patch schemas, CI | ✅ |
 | M1 | Boot a LineageOS x86_64 image under QEMU/WHPX with console + ADB | 🚧 |
 | M2 | Stable display path: ANGLE/EGL host renderer, virtio-gpu, input, audio | 🚧 |
 | M3 | Release installer: NSIS artifact, optional translation download, signing | 🚧 |
@@ -28,12 +28,12 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 🧪 experimental
 
 ## M3 installer
 
-- Choose and document the primary artifact (NSIS vs Inno) for release.
+- Finalize the Tauri NSIS release artifact and signing.
 - Maintainer workflow for verified translation-source pins (review + hash).
 - Optional component UX, clear legal notices, failure isolation.
 - Code signing and hash publication; no auto-update until a signed channel is
   ready.
-- PyInstaller sidecar for the analyzer, shipped with the installer.
+- Harden the in-app translation installer (progress UI, retries, manifest review).
 
 ## M4 translation
 

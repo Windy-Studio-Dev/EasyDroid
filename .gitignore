@@ -14,17 +14,6 @@ apps/desktop/.vite/
 # Tauri generated
 apps/desktop/src-tauri/gen/
 
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.venv/
-python/build/
-python/dist/
-python/.mypy_cache/
-python/.ruff_cache/
-
 # Build outputs and local logs
 /artifacts/
 /build/
@@ -51,10 +40,6 @@ translation/
 **/libndk*
 **/libndk_translation*
 **/houdini*
-
-# Installer output
-installer/windows/Output/
-installer/windows/*.log
 
 # IDE / OS
 .idea/

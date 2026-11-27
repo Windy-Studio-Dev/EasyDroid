@@ -9,14 +9,14 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
-use easydroid_core::{
-    analyze_report as analyze_with_python, build_launch_spec, find_python, AppConfig, CoreError,
-    EmulatorStatus, ReportRequest,
-};
+use easydroid_core::{build_launch_spec, AppConfig, CoreError, EmulatorStatus};
 use easydroid_plugin::{
     resolve_asset, InstalledPlugin, Permission, PluginCatalog, SUPPORTED_API_VERSION,
 };
+use easydroid_reports::analyze;
+use easydroid_translation::{install_archive, TranslationKind};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use tauri::State;
@@ -42,13 +42,10 @@ pub struct EnvironmentInfo {
     pub qemu_path: String,
     pub qemu_present: bool,
     pub qemu_version: Option<String>,
-    pub python_path: Option<String>,
-    pub python_version: Option<String>,
     pub whpx_library_present: bool,
     pub system_image_present: bool,
     pub translation_layer_dir: Option<String>,
     pub translation_layer_files: usize,
-    pub report_analyzer_available: bool,
     pub adb_port: u16,
 }
 
@@ -64,7 +61,6 @@ pub struct AppInfo {
     pub plugins: PluginCatalog,
     pub environment: EnvironmentInfo,
     pub warnings: Vec<String>,
-    pub reports_root: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,6 +101,16 @@ pub struct ReportPayload {
     pub markdown: String,
     pub json_path: PathBuf,
     pub markdown_path: PathBuf,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslationInstallResult {
+    pub kind: String,
+    pub directory: String,
+    pub manifest_path: String,
+    pub files: Vec<String>,
+    pub archive_sha256: String,
 }
 
 #[tauri::command]
@@ -302,6 +308,111 @@ pub fn open_path(state: State<'_, AppState>, path: String) -> Result<(), String>
     open_in_file_manager(&canonical)
 }
 
+#[tauri::command]
+pub async fn install_translation_layer(
+    state: State<'_, AppState>,
+    kind: String,
+    archive_path: Option<String>,
+    url: Option<String>,
+    sha256: String,
+    accept_license: bool,
+) -> Result<TranslationInstallResult, String> {
+    if !accept_license {
+        return Err(
+            "You must accept the third-party translation-layer license before installing.".into(),
+        );
+    }
+    let kind = TranslationKind::parse(&kind).map_err(|error| error.to_string())?;
+    let target = state.paths.translation_dir();
+    tauri::async_runtime::spawn_blocking(move || {
+        install_translation_blocking(
+            kind,
+            archive_path.as_deref(),
+            url.as_deref(),
+            &sha256,
+            &target,
+        )
+    })
+    .await
+    .map_err(|error| format!("translation installer task failed: {error}"))?
+}
+
+const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+
+fn install_translation_blocking(
+    kind: TranslationKind,
+    archive_path: Option<&str>,
+    url: Option<&str>,
+    sha256: &str,
+    target_root: &Path,
+) -> Result<TranslationInstallResult, String> {
+    let (archive, temporary) =
+        if let Some(path) = archive_path.filter(|path| !path.trim().is_empty()) {
+            (PathBuf::from(path), None)
+        } else if let Some(url) = url.filter(|url| !url.trim().is_empty()) {
+            let path = download_translation_archive(url.trim())?;
+            (path.clone(), Some(path))
+        } else {
+            return Err("Choose an official ZIP archive or provide an HTTPS download URL.".into());
+        };
+
+    let result = install_archive(kind, &archive, sha256, target_root);
+    if let Some(path) = temporary {
+        let _ = std::fs::remove_file(path);
+    }
+    let outcome = result.map_err(|error| error.to_string())?;
+
+    Ok(TranslationInstallResult {
+        kind: kind.as_str().to_string(),
+        directory: outcome.directory.display().to_string(),
+        manifest_path: outcome.manifest_path.display().to_string(),
+        files: outcome.files,
+        archive_sha256: outcome.archive_sha256,
+    })
+}
+
+fn download_translation_archive(url: &str) -> Result<PathBuf, String> {
+    if !url.starts_with("https://") {
+        return Err("Translation-layer downloads must use an absolute HTTPS URL.".into());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(900))
+        .build()
+        .map_err(|error| format!("could not create the HTTP client: {error}"))?;
+    let response = client
+        .get(url)
+        .send()
+        .map_err(|error| format!("download failed: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "download failed with HTTP status {}",
+            response.status()
+        ));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_DOWNLOAD_BYTES)
+    {
+        return Err("download is larger than the 512 MiB safety limit".into());
+    }
+
+    let path = std::env::temp_dir().join(format!(
+        "easydroid-layer-{}-{}.zip",
+        std::process::id(),
+        epoch_millis()
+    ));
+    let mut file = File::create(&path)
+        .map_err(|error| format!("could not create {}: {error}", path.display()))?;
+    let mut limited = response.take(MAX_DOWNLOAD_BYTES + 1);
+    let copied = std::io::copy(&mut limited, &mut file)
+        .map_err(|error| format!("could not save the download: {error}"))?;
+    if copied > MAX_DOWNLOAD_BYTES {
+        let _ = std::fs::remove_file(&path);
+        return Err("download is larger than the 512 MiB safety limit".into());
+    }
+    Ok(path)
+}
+
 fn collect_app_info(state: &AppState) -> Result<AppInfo, String> {
     let config = state.config()?;
     let emulator = state.emulator_status()?;
@@ -327,7 +438,6 @@ fn collect_app_info(state: &AppState) -> Result<AppInfo, String> {
         plugins,
         environment,
         warnings: state.startup_warnings.clone(),
-        reports_root: state.reports_root.as_ref().map(|path| display(path)),
     })
 }
 
@@ -339,17 +449,6 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
     } else {
         None
     };
-
-    let python = config
-        .python_path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .or_else(find_python);
-    let python_version = python
-        .as_deref()
-        .and_then(|program| probe_version(Path::new(program), &["--version"]));
 
     let layer_dir = config
         .translation_layer
@@ -366,8 +465,6 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
         qemu_path: display(&qemu),
         qemu_present,
         qemu_version,
-        python_path: python.clone(),
-        python_version,
         whpx_library_present: whpx_library_present(),
         system_image_present: config
             .resolved_images_dir(&state.paths)
@@ -375,7 +472,6 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
             .is_file(),
         translation_layer_dir: layer_dir.as_deref().map(display),
         translation_layer_files,
-        report_analyzer_available: python.is_some() && state.reports_root.is_some(),
         adb_port: config.adb_port,
     })
 }
@@ -499,56 +595,52 @@ fn analyze_impl(
     std::fs::create_dir_all(&reports_dir)
         .map_err(|error| format!("could not create {}: {error}", reports_dir.display()))?;
 
-    let input_path = if let Some(text) = log_text {
+    let text = if let Some(text) = log_text {
         if text.trim().is_empty() {
             return Err("paste a logcat/tombstone or choose a log file first".into());
         }
         if text.len() > 8 * 1024 * 1024 {
             return Err("log text is larger than 8 MiB; use a log file instead".into());
         }
-        let path = reports_dir.join(format!("capture-{stamp}.log"));
-        std::fs::write(&path, text)
-            .map_err(|error| format!("could not write {}: {error}", path.display()))?;
-        path
+        text.to_string()
     } else if let Some(path) = log_path {
         let path = PathBuf::from(path);
         if !path.is_file() {
             return Err(format!("log file not found: {}", path.display()));
         }
-        path
+        let metadata = std::fs::metadata(&path)
+            .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+        if metadata.len() > 64 * 1024 * 1024 {
+            return Err("log file is larger than 64 MiB; trim it before analyzing".into());
+        }
+        std::fs::read_to_string(&path)
+            .map_err(|error| format!("could not read {}: {error}", path.display()))?
     } else {
         return Err("provide log text or a log file path".into());
     };
 
-    let python = config
-        .python_path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .or_else(find_python)
-        .ok_or_else(|| {
-            "Python 3.9+ was not found. Install it or set the interpreter in Settings.".to_string()
-        })?;
+    let meta = build_report_meta(state, &config, meta);
+    let analysis = analyze(&text, Some(&meta), true);
 
     let out_dir = reports_dir.join(format!("report-{stamp}"));
-    let meta = build_report_meta(state, &config, meta);
-    let outcome = analyze_with_python(
-        &python,
-        state.reports_root.as_deref(),
-        &ReportRequest {
-            log_path: input_path,
-            meta,
-            out_dir,
-        },
-    )
-    .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&out_dir)
+        .map_err(|error| format!("could not create {}: {error}", out_dir.display()))?;
+    let json_path = out_dir.join("report.json");
+    let markdown_path = out_dir.join("report.md");
+    let report = serde_json::to_value(&analysis.report)
+        .map_err(|error| format!("could not serialize the report: {error}"))?;
+    let json_bytes = serde_json::to_vec_pretty(&report)
+        .map_err(|error| format!("could not serialize the report: {error}"))?;
+    std::fs::write(&json_path, json_bytes)
+        .map_err(|error| format!("could not write {}: {error}", json_path.display()))?;
+    std::fs::write(&markdown_path, &analysis.markdown)
+        .map_err(|error| format!("could not write {}: {error}", markdown_path.display()))?;
 
     Ok(ReportPayload {
-        report: outcome.json,
-        markdown: outcome.markdown,
-        json_path: outcome.json_path,
-        markdown_path: outcome.markdown_path,
+        report,
+        markdown: analysis.markdown,
+        json_path,
+        markdown_path,
     })
 }
 

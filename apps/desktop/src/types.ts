@@ -21,7 +21,6 @@ export interface AppConfig {
   adbPort: number;
   headless: boolean;
   qemuPath: string | null;
-  pythonPath: string | null;
   imageDir: string | null;
   extraQemuArgs: string[];
 }
@@ -56,13 +55,10 @@ export interface EnvironmentInfo {
   qemuPath: string;
   qemuPresent: boolean;
   qemuVersion: string | null;
-  pythonPath: string | null;
-  pythonVersion: string | null;
   whpxLibraryPresent: boolean;
   systemImagePresent: boolean;
   translationLayerDir: string | null;
   translationLayerFiles: number;
-  reportAnalyzerAvailable: boolean;
   adbPort: number;
 }
 
@@ -115,7 +111,6 @@ export interface AppInfo {
   plugins: PluginCatalog;
   environment: EnvironmentInfo;
   warnings: string[];
-  reportsRoot: string | null;
 }
 
 export interface LogTail {
@@ -131,6 +126,14 @@ export interface ReportPayload {
   markdown: string;
   jsonPath: string;
   markdownPath: string;
+}
+
+export interface TranslationInstallResult {
+  kind: string;
+  directory: string;
+  manifestPath: string;
+  files: string[];
+  archiveSha256: string;
 }
 
 export interface Signal {

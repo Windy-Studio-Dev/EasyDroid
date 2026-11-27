@@ -11,12 +11,10 @@ build QEMU, ANGLE, or the LineageOS images for you.
 | Visual Studio Build Tools (Desktop C++ workload, Windows SDK) | link Rust MSVC binaries and native dependencies |
 | Rust 1.82+ (MSVC toolchain) | desktop shell and crates |
 | Node.js 20+ and pnpm | TypeScript frontend |
-| Python 3.9+ | report analyzer (development); packaged builds use a sidecar |
 | WebView2 Evergreen Runtime | Tauri UI on Windows |
 | WHPX enabled | emulator acceleration (Windows feature + firmware virtualization) |
 | MSYS2 (QEMU only) | build QEMU for Windows |
 | depot_tools + GN/Ninja (ANGLE only) | build ANGLE |
-| Inno Setup 6 (optional) | alternate installer packaging |
 
 Without the MSVC linker you can run `cargo fmt` and `cargo metadata`, but not
 build or test the Rust workspace locally. CI (`windows-latest`) installs the
@@ -38,19 +36,15 @@ The Tauri build embeds the frontend `dist/`, so build the web assets first
 (`tauri build` does this via `beforeBuildCommand`). The NSIS target installs
 per user and bootstraps WebView2 when missing.
 
-## Python analyzer
+## Native report analyzer
+
+The analyzer is a Rust crate with fixture and contract tests:
 
 ```powershell
-cd python
-python -m unittest discover -s tests -v
-pip install -e ".[test]"               # optional: console script + jsonschema
-python -m easydroid_reports analyze --log tests/fixtures/logcat_fatal.txt --meta tests/fixtures/meta.json --json-out report.json --md-out report.md
+cargo test -p easydroid-reports
 ```
 
-The app locates the dev package automatically (walks up for
-`python/easydroid_reports/__init__.py`). Override with `EASYDROID_REPORTS_ROOT`
-or set the interpreter in **Settings**. A PyInstaller sidecar is planned for
-release packaging.
+It runs in-process. There is no sidecar or interpreter setting.
 
 ## QEMU + WHPX
 
@@ -81,14 +75,14 @@ Images are build artifacts and are never committed.
 
 ## Installer
 
-The primary artifact is Tauri's NSIS installer. The Inno Setup path and the
-optional translation-layer download are documented in
-[`installer/README.md`](../installer/README.md).
+The release artifact is Tauri's NSIS installer; optional translation layers are
+installed from the app UI by the Rust host. See
+[`docs/installer.md`](installer.md).
 
 ## CI
 
-- `.github/workflows/ci.yml` – frontend build, Rust fmt/clippy/test, Python
-  tests, contract/schema validation.
+- `.github/workflows/ci.yml` – frontend build, Rust fmt/clippy/test, including
+  report and patch/plugin contract tests.
 - `.github/workflows/release.yml` – tagged Windows NSIS release via
   `tauri-action`; no proprietary binaries.
 - `.github/workflows/qemu.yml` – manual, heavy QEMU build (experimental).
@@ -106,7 +100,7 @@ optional translation-layer download are documented in
   conflict.
 - WebView2 missing – install the Evergreen Runtime; Tauri's NSIS bootstrapper
   can also install it.
-- Reports fail – set the Python path in Settings and confirm `python -c
-  "import easydroid_reports"` works with that interpreter.
+- Reports fail – check that the reports directory is writable and attach the
+  logcat/tombstone input; analysis is in-process Rust.
 
 SPDX-License-Identifier: MIT

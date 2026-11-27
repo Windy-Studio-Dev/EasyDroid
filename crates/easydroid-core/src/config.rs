@@ -113,8 +113,6 @@ pub struct AppConfig {
     pub headless: bool,
     /// Overrides the bundled `qemu-system-x86_64.exe` location.
     pub qemu_path: Option<String>,
-    /// Overrides the interpreter used for the report analyzer.
-    pub python_path: Option<String>,
     /// Overrides `<data>/images` (useful when images live on a large disk).
     pub image_dir: Option<String>,
     pub extra_qemu_args: Vec<String>,
@@ -132,7 +130,6 @@ impl Default for AppConfig {
             adb_port: DEFAULT_ADB_PORT,
             headless: false,
             qemu_path: None,
-            python_path: None,
             image_dir: None,
             extra_qemu_args: Vec::new(),
         }
@@ -157,11 +154,7 @@ impl AppConfig {
             ));
         }
         self.resolution.validate()?;
-        for (field, value) in [
-            ("qemuPath", &self.qemu_path),
-            ("pythonPath", &self.python_path),
-            ("imageDir", &self.image_dir),
-        ] {
+        for (field, value) in [("qemuPath", &self.qemu_path), ("imageDir", &self.image_dir)] {
             if let Some(value) = value {
                 if value.trim().is_empty() || value.len() > 1024 || value.contains('\0') {
                     return Err(CoreError::InvalidConfig(format!(

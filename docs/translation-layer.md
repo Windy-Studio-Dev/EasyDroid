@@ -19,22 +19,17 @@ only.
 
 ## Installation flow
 
-1. The user selects the optional translation component in the installer and
-   reads the legal notice.
-2. The installer runs `download-translation-layer.ps1` with `-AcceptLicense`.
-3. The script loads a maintainer-populated, verified
-   `translation-sources.json` (official HTTPS URL, pinned SHA-256, license
-   metadata), downloads, verifies, extracts **only known file names** (no
-   whole-archive extraction), and stages the result.
-4. Files land in `<install>\translation\<kind>\` (or
-   `<data>\translation\<kind>\` for portable builds) with a `manifest.json`
-   recording source, provider, SHA-256, license, and per-file hashes.
-5. In **Settings → Translation layer**, select `libhoudini` or `libndk`; the
-   environment panel lists the directory and file count.
+1. In **Settings → Translation layer**, select `libhoudini` or `libndk` and save.
+2. In **ARM translation layer**, choose an official ZIP or enter an HTTPS URL,
+   plus the archive's 64-character SHA-256; accept the provider license.
+3. The Rust host downloads if needed, verifies the SHA-256, extracts **only
+   allow-listed file names** (no whole-archive extraction), stages the result,
+   and swaps it into `<data>/translation/<kind>/`.
+4. A `manifest.json` records the archive hash, kind, artifacts, hashes, and
+   license metadata. The environment panel shows the directory and file count.
 
-If no verified source is configured, setup explains this and skips the
-download. It never falls back to an unverified URL. A local official archive
-can be supplied with `-LocalZip`; its hash is still checked.
+There is no PowerShell downloader and no unverified fallback. Local ZIPs are
+still hash-verified; the URL path requires HTTPS.
 
 ## Guest-side integration (roadmap)
 
@@ -45,12 +40,12 @@ The translator must be registered inside the guest, typically by:
 - installing the layer's init/rc files and, for Houdini, its support files;
 - ensuring SELinux labels and the linker namespace can reach them.
 
-This is image work, not something a Windows installer can do to a running
+This is image work, not something the app installer can do to a running
 guest. The intended pipeline applies these changes to a **copy** of the
 LineageOS image in the build/workspace (see
-[`patches/README.md`](../patches/README.md) and `system/`). The current
-installer stores the payload and the app records the selection; automated
-injection is on the roadmap.
+[`patches/README.md`](../patches/README.md) and `system/`). The in-app installer
+stores the payload and the app records the selection; automated injection is on
+the roadmap.
 
 ## Patches
 
@@ -74,7 +69,7 @@ apps may refuse to run. Those are application-level issues, not installer bugs.
 
 ## Legal
 
-Review the provider license shown by the installer. Do not redistribute the
+Review the provider license shown by the app. Do not redistribute the
 downloaded binaries, do not commit them, and do not include them in CI
 artifacts. The final image you build remains your responsibility.
 

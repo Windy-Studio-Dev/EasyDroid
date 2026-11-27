@@ -3,12 +3,12 @@
 | Document | What it covers |
 | --- | --- |
 | [architecture.md](architecture.md) | components, data directory, launch contract, security boundaries |
-| [building.md](building.md) | prerequisites, desktop/Python/QEMU/ANGLE/image builds, troubleshooting |
+| [building.md](building.md) | prerequisites, desktop/QEMU/ANGLE/image builds, troubleshooting |
 | [plugins.md](plugins.md) | manifest, permissions, token model, API, install/run, limitations |
-| [error-reporting.md](error-reporting.md) | analyzer pipeline, CLI, schema, classification, redaction |
+| [error-reporting.md](error-reporting.md) | native analyzer pipeline, schema, classification, redaction |
 | [translation-layer.md](translation-layer.md) | libhoudini/libndk policy, install flow, guest integration, patches |
 | [patches.md](patches.md) | patch format, application pipeline, review checklist |
-| [installer.md](installer.md) | packaging paths, translation download, signing, legal flow |
+| [installer.md](installer.md) | NSIS packaging, in-app translation installer, signing, legal flow |
 | [licensing.md](licensing.md) | MIT/trademark, QEMU GPL, ANGLE, LineageOS, proprietary layers |
 | [roadmap.md](roadmap.md) | milestones, near-term work, risks |
 

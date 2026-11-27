@@ -5,7 +5,7 @@
 //! configuration and the emulator child are the only mutable pieces.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use easydroid_core::{AppConfig, AppPaths, EmulatorProcess, EmulatorStatus};
@@ -24,7 +24,6 @@ pub struct AppState {
     pub paths: AppPaths,
     pub plugins: PluginStore,
     pub startup_warnings: Vec<String>,
-    pub reports_root: Option<PathBuf>,
     config: Mutex<AppConfig>,
     emulator: Mutex<EmulatorProcess>,
     grants: Mutex<HashMap<String, Grant>>,
@@ -75,7 +74,6 @@ impl AppState {
             plugins: PluginStore::new(paths.plugins_dir()),
             paths,
             startup_warnings: warnings,
-            reports_root: find_reports_root(),
             config: Mutex::new(config),
             emulator: Mutex::new(EmulatorProcess::new()),
             grants: Mutex::new(HashMap::new()),
@@ -165,43 +163,4 @@ fn write_config_file(path: &Path, config: &AppConfig) -> Result<(), String> {
     std::fs::rename(&temp, path)
         .map_err(|error| format!("could not save {}: {error}", path.display()))?;
     Ok(())
-}
-
-/// Locates the development checkout of the Python analyzer so `cargo tauri
-/// dev` works without installing the wheel. Packaged builds set
-/// `EASYDROID_REPORTS_ROOT` or bundle an installed/sidecar interpreter.
-pub fn find_reports_root() -> Option<PathBuf> {
-    if let Some(value) = std::env::var_os("EASYDROID_REPORTS_ROOT") {
-        let candidate = PathBuf::from(value);
-        if candidate
-            .join("easydroid_reports")
-            .join("__init__.py")
-            .is_file()
-        {
-            return Some(candidate);
-        }
-    }
-
-    let mut starts = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            starts.push(parent.to_path_buf());
-        }
-    }
-    for start in starts {
-        for ancestor in start.ancestors().take(9) {
-            let candidate = ancestor.join("python");
-            if candidate
-                .join("easydroid_reports")
-                .join("__init__.py")
-                .is_file()
-            {
-                return Some(candidate);
-            }
-        }
-    }
-    None
 }

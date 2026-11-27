@@ -21,5 +21,8 @@ tauri-plugin-dialog = "2"
 serde.workspace = true
 serde_json.workspace = true
 rand.workspace = true
+reqwest.workspace = true
 easydroid-core = { path = "../../../crates/easydroid-core" }
 easydroid-plugin = { path = "../../../crates/easydroid-plugin" }
+easydroid-reports = { path = "../../../crates/easydroid-reports" }
+easydroid-translation = { path = "../../../crates/easydroid-translation" }

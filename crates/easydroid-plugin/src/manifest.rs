@@ -28,7 +28,7 @@ pub enum Permission {
     EmulatorControl,
     /// Read the QEMU and serial logs.
     EmulatorLogs,
-    /// Create error reports through the Python analyzer.
+    /// Create error reports through the native Rust analyzer.
     ReportsCreate,
     /// Read text assets inside the plugin's own directory.
     StorageRead,

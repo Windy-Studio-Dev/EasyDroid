@@ -5,8 +5,8 @@ third-party systems. This page is a practical map, not legal advice.
 
 ## This repository
 
-- **Original source** (Tauri app, TypeScript UI, Rust crates, Python analyzer,
-  installer scripts, schemas, docs): **MIT**, see [`LICENSE`](../LICENSE).
+- **Original source** (Tauri app, TypeScript UI, Rust crates,
+  native installer, schemas, docs): **MIT**, see [`LICENSE`](../LICENSE).
 - **Compatibility patches** under `patches/`: MIT (enforced by the patch
   schema). Patches derived from GPL code belong in the appropriate GPL area,
   not here.

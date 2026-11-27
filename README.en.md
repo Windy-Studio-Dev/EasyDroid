@@ -12,9 +12,9 @@ single platform.
 
 [中文](README.md) · [Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
 
-> Status: early scaffold. The desktop app, plugin system, error reports, and
-> installer tooling work; the QEMU / ANGLE / LineageOS boot path is still in
-> progress. See the [roadmap](docs/roadmap.md).
+> Status: early scaffold. The desktop app, plugin system, native reports, and
+> in-app component installer work; the QEMU / ANGLE / LineageOS boot path is
+> still in progress. See the [roadmap](docs/roadmap.md).
 
 ## Architecture
 
@@ -35,7 +35,7 @@ flowchart LR
     APPS["Android apps<br/>x86_64 · ARM needs translation"]
   end
 
-  PY["Python report analyzer<br/>parse · redact · classify"]
+  REPORT["Rust report analyzer<br/>parse · redact · classify"]
   PLUGINS["Plugins<br/>MIT · declared permissions"]
   LAYER["libhoudini / libndk<br/>proprietary · opt-in install"]
 
@@ -58,20 +58,20 @@ flowchart LR
 | Guest | LineageOS x86_64 | Images built separately, never committed |
 | Desktop | Rust + Tauri 2, TypeScript | Dashboard, plugins, reports, settings |
 | ARM support | libhoudini / libndk | Proprietary; installer opt-in only |
-| Diagnostics | Python, stdlib only | Log/tombstone parsing, redaction, classification |
+| Diagnostics | Rust, built in | Log/tombstone parsing, redaction, classification |
 
 ## Quick start
 
 Prerequisites: Windows 10/11 x64, Visual Studio Build Tools (Desktop C++ and
-Windows SDK), Rust 1.82+, Node.js 20+ with pnpm, Python 3.9+, WebView2. WHPX
-requires the *Windows Hypervisor Platform* feature and firmware virtualization.
+Windows SDK), Rust 1.82+, Node.js 20+ with pnpm, WebView2. WHPX requires the
+*Windows Hypervisor Platform* feature and firmware virtualization.
 
 ```powershell
 git clone https://github.com/Windy-Xiaofei/easydroid.git
 cd easydroid
 pnpm --dir apps/desktop install
 cargo check --workspace
-python -m unittest discover -s python/tests -v
+cargo test --workspace
 
 pnpm --dir apps/desktop tauri dev
 ```
@@ -86,10 +86,8 @@ components in the environment panel.
 Cargo.toml               Cargo workspace root ([workspace], no [package])
 apps/desktop/src/        TypeScript UI
 apps/desktop/src-tauri/  Tauri 2 Rust shell (crate easydroid-desktop)
-crates/                  host core and plugin runtime
-python/                  crash/log report analyzer
+crates/                  host core, plugin runtime, native reports/installer
 patches/                 MIT compatibility patches (no binaries)
-installer/               Windows installer and translation-layer downloader
 qemu/ angle/ system/     QEMU, ANGLE, LineageOS build scaffolding
 docs/                    architecture, build, plugins, licensing
 ```
@@ -102,8 +100,9 @@ permissions on every call. See
 [`examples/plugins/hello-world`](examples/plugins/hello-world).
 
 `patches/` contains MIT-licensed compatibility fixes. Proprietary libhoudini /
-libndk binaries never enter this repository; the installer downloads them from
-official sources with explicit consent and a pinned SHA-256.
+libndk binaries never enter this repository; the in-app Rust installer
+downloads them from official sources with explicit consent and a pinned
+SHA-256.
 
 ## License
 
