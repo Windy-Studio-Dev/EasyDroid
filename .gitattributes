@@ -10,3 +10,6 @@
 *.patch text eol=lf
 *.diff text eol=lf
 *.iss text eol=lf
+# Legacy Python/Inno tooling was removed; never count it as project source.
+*.py linguist-vendored
+*.iss linguist-vendored
