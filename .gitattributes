@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.woff2 binary
+
+*.patch text eol=lf
+*.diff text eol=lf
+*.iss text eol=lf

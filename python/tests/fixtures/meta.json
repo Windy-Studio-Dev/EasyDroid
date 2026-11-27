@@ -1,0 +1,14 @@
+{
+  "app_version": "1.2.3-demo",
+  "qemu_version": "8.2.0-easydroid",
+  "angle_version": "2.1.0-easydroid",
+  "device": {
+    "model": "EasyDroid Demo Virtual Device",
+    "api_level": 33,
+    "abi": "x86_64",
+    "system_image": "LineageOS 20 (Android 13)",
+    "translation_layer": "libndk",
+    "renderer": "ANGLE (Vulkan)"
+  },
+  "notes": "Synthetic capture for tests. Contact: demo@example.com. Workspace: C:\\Users\\demo\\Desktop\\easydroid-demo. Serial: R58M12345ABC. Host address: 192.0.2.10."
+}

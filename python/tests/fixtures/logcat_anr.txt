@@ -1,0 +1,11 @@
+09-14 10:23:00.000  4444  4444 E ActivityManager: ANR in com.example.easydroid.demo (com.example.easydroid.demo/.MainActivity)
+09-14 10:23:00.000  4444  4444 E ActivityManager: PID: 4444
+09-14 10:23:00.000  4444  4444 E ActivityManager: Reason: Input dispatching timed out (com.example.easydroid.demo is not responding. Waited 5001ms for MotionEvent)
+09-14 10:23:00.010  4444  4450 W ActivityManager:   Force finishing activity com.example.easydroid.demo/.MainActivity
+09-14 10:23:00.020  4444  4444 I ActivityManager: dumping stack traces
+09-14 10:23:00.020  4444  4444 I ActivityManager: ----- pid 4444 at 2026-09-14 10:23:00.020 -----
+09-14 10:23:00.020  4444  4444 I ActivityManager: Cmd line: com.example.easydroid.demo
+09-14 10:23:00.020  4444  4444 I ActivityManager: "main" prio=5 tid=1 Native
+09-14 10:23:00.020  4444  4444 I ActivityManager:   at com.example.easydroid.demo.MainActivity.nativeLoop(Native Method)
+09-14 10:23:00.020  4444  4444 I ActivityManager:   at android.os.Looper.loop(Looper.java:288)
+09-14 10:23:01.000  4300  4300 I Zygote  : Process 4444 exited cleanly

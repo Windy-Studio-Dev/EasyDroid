@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://easydroid.dev/schema/report.schema.json",
+  "title": "EasyDroid error report",
+  "description": "Self-contained schema for the JSON report emitted by easydroid-reports.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "report_version",
+    "tool",
+    "generated_at",
+    "source",
+    "classification",
+    "crash",
+    "findings",
+    "suggestions",
+    "redactions",
+    "notes"
+  ],
+  "properties": {
+    "report_version": {
+      "const": "1.0"
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "const": "easydroid-reports"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "line_count"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "logcat",
+            "tombstone",
+            "mixed",
+            "unknown"
+          ]
+        },
+        "line_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "package": {
+          "type": "string"
+        }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "api_level": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "abi": {
+          "type": "string"
+        },
+        "system_image": {
+          "type": "string"
+        },
+        "translation_layer": {
+          "type": "string"
+        },
+        "renderer": {
+          "type": "string"
+        },
+        "app_version": {
+          "type": "string"
+        },
+        "qemu_version": {
+          "type": "string"
+        },
+        "angle_version": {
+          "type": "string"
+        }
+      }
+    },
+    "classification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "severity",
+        "confidence",
+        "summary",
+        "signals"
+      ],
+      "properties": {
+        "category": {
+          "enum": [
+            "angle_renderer",
+            "translation_layer",
+            "abi_mismatch",
+            "system_image",
+            "qemu_whpx",
+            "storage",
+            "permission",
+            "network",
+            "memory",
+            "graphics_other",
+            "unknown"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "evidence",
+              "detail"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "evidence": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              }
+            }
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "crash": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "stack"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "fatal_exception",
+            "anr",
+            "native_crash",
+            "tombstone",
+            "none"
+          ]
+        },
+        "package": {
+          "type": "string"
+        },
+        "process": {
+          "type": "string"
+        },
+        "exception": {
+          "type": "string"
+        },
+        "signal": {
+          "type": "string"
+        },
+        "stack": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 60
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "detail"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "string"
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "suggestions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "redactions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "count",
+        "kinds"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "email",
+              "windows_path",
+              "home_path",
+              "android_serial",
+              "ipv4",
+              "jwt",
+              "phone"
+            ]
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    }
+  }
+}

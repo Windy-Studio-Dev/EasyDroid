@@ -1,0 +1,5 @@
+E/AndroidRuntime( 4321): FATAL EXCEPTION: main
+E/AndroidRuntime( 4321): Process: com.example.easydroid.demo, PID: 4321
+E/AndroidRuntime( 4321): java.lang.RuntimeException: demo failure
+E/AndroidRuntime( 4321):     at com.example.easydroid.demo.MainActivity.onCreate(MainActivity.java:42)
+E/AndroidRuntime( 4321):     at android.app.Activity.performCreate(Activity.java:8305)

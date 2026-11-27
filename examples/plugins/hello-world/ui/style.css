@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 EasyDroid contributors */
+
+.hello-plugin {
+  border-color: rgba(61, 220, 151, 0.35);
+  background: linear-gradient(180deg, rgba(61, 220, 151, 0.06), #0f161f);
+}
+
+.hello-plugin h2 {
+  color: #3ddc97;
+  margin-bottom: 6px;
+}

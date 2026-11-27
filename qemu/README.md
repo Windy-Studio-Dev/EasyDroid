@@ -1,0 +1,88 @@
+# QEMU backend
+
+EasyDroid uses QEMU as the virtual machine monitor with the Windows Hypervisor
+Platform (WHPX) accelerator, and ANGLE as the host OpenGL ES implementation.
+
+QEMU is **GPL-2.0-or-later**. It is built outside this Cargo workspace and is
+not vendored. Patches here are published under GPL-2.0-or-later; see
+[`docs/licensing.md`](../docs/licensing.md).
+
+## Status
+
+🧪 Experimental. The repository currently provides:
+
+- the desktop launch specification (`crates/easydroid-core/src/emulator.rs`);
+- this build/test scaffold and patch directory;
+- contract expectations for the LineageOS image layout.
+
+The Android boot protocol (super partition, AVB, gfxstream) is not complete yet.
+Track [`docs/roadmap.md`](../docs/roadmap.md).
+
+## Layout
+
+```text
+qemu/
+  README.md
+  build-windows.ps1     # MSYS2-based build orchestrator (manual, experimental)
+  patches/              # GPL-compatible patch series applied before configure
+```
+
+Built artifacts are not committed. A portable install expects
+`%LOCALAPPDATA%\EasyDroid\qemu\qemu-system-x86_64.exe` (or the configured
+override), plus any runtime DLLs next to it.
+
+## Windows build prerequisites
+
+- MSYS2 with the `mingw-w64-x86_64` toolchain (`gcc`, `pkg-config`, `make`,
+  `ninja`), installed at `C:\msys64` by default;
+- Python 3 for QEMU's build scripts;
+- ANGLE built for x64: headers plus `libEGL.dll`, `libGLESv2.dll` import
+  libraries (usually `libEGL.dll.a`, `libGLESv2.dll.a` from MinGW);
+- the QEMU source tarball for the pinned version;
+- `git` for applying the patch series.
+
+## Build outline
+
+```text
+download/extract qemu-<version>.tar.xz
+apply qemu/patches/*.patch (git apply)
+mkdir build && cd build
+../configure \
+  --target-list=x86_64-softmmu \
+  --enable-whpx --enable-sdl --enable-opengl --with-gles=es \
+  --disable-werror \
+  --extra-cflags="-I<angle>/include" \
+  --extra-ldflags="-L<angle>/lib"
+make -j
+```
+
+ANGLE exposes EGL/GLES entry points for QEMU's `ui/egl-helpers.c`. Confirm at
+runtime that the SDL display can create a GLES context
+(`-display sdl,gl=es`); if your QEMU/SDL build rejects `gl=es`, try `gl=on`
+with ANGLE's EGL selected via environment and report the exact versions.
+
+Run `pwsh -File qemu/build-windows.ps1 -QemuVersion <version>` for the
+orchestrated path. It checks prerequisites, applies the patch series, builds in
+MSYS2, and copies the binary; it does not download ANGLE.
+
+## Testing
+
+```powershell
+# after placing system.img etc. in the data directory
+cargo run -p easydroid-desktop   # then Dashboard → Start
+# or inspect the argv without launching:
+cargo test -p easydroid-core
+```
+
+The app records the full argv in the dashboard and writes QEMU stdout/stderr
+plus a serial log under `<data>\logs`. Attach the redacted report and log tail
+to issues.
+
+## Patch policy
+
+Keep patches minimal, describe upstream status, and publish them under
+GPL-2.0-or-later. Do not add proprietary code or borrowed obfuscated binaries.
+See `qemu/patches/README.md`.
+
+SPDX-License-Identifier: MIT for original text; QEMU-derived patches are
+GPL-2.0-or-later.

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://easydroid.dev/schema/plugin.schema.json",
+  "title": "EasyDroid plugin manifest",
+  "description": "plugin.json inside a plugin directory. Unknown fields are preserved by the host.",
+  "type": "object",
+  "required": ["id", "name", "version", "apiVersion", "entry"],
+  "additionalProperties": true,
+  "properties": {
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)+$",
+      "description": "Lowercase reverse-DNS identifier, at least two segments."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$",
+      "description": "SemVer of the plugin."
+    },
+    "apiVersion": {
+      "const": 1
+    },
+    "entry": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+\\.(js|mjs|cjs)$",
+      "description": "Relative JavaScript entry point."
+    },
+    "description": {
+      "type": ["string", "null"],
+      "maxLength": 4000
+    },
+    "author": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "homepage": {
+      "type": ["string", "null"],
+      "maxLength": 500
+    },
+    "license": {
+      "type": ["string", "null"],
+      "maxLength": 100
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "emulator_control",
+          "emulator_logs",
+          "reports_create",
+          "storage_read",
+          "network_access"
+        ]
+      }
+    }
+  }
+}

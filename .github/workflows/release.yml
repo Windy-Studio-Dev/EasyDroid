@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Windows NSIS release
+    runs-on: windows-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: Build tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: "EasyDroid ${{ github.ref_name }}"
+          releaseBody: |
+            EasyDroid ${{ github.ref_name }}.
+
+            Download the Windows x64 installer below. ARM application support
+            (libhoudini / libndk) is optional, proprietary, and NOT bundled;
+            the installer can fetch it from official sources with a verified
+            SHA-256 after you accept the provider license.
+
+            QEMU is GPL-2.0-or-later; see docs/licensing.md for source
+            availability and third-party notices. The EasyDroid name and logo
+            are not licensed as trademarks.
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: false
+          args: --bundles nsis
+
+      - name: Build manual artifact
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: apps/desktop
+        run: pnpm tauri build --bundles nsis
+
+      - name: Upload manual artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: easydroid-windows-nsis
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*
+          if-no-files-found: error
+
+      - name: Licence notices
+        shell: bash
+        run: |
+          echo "Artifacts must not contain libhoudini, libndk, or extracted system images." > notices.txt
+          echo "QEMU binaries, if any, are GPL-2.0-or-later; publish corresponding source." >> notices.txt
+      - name: Upload notices
+        uses: actions/upload-artifact@v4
+        with:
+          name: licensing-notices
+          path: notices.txt

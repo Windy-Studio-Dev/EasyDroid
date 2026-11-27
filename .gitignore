@@ -1,0 +1,82 @@
+# Rust
+/target/
+**/target/
+**/*.rs.bk
+*.pdb
+
+# Node / web frontend
+node_modules/
+**/node_modules/
+apps/desktop/dist/
+apps/desktop/.vite/
+*.tsbuildinfo
+
+# Tauri generated
+apps/desktop/src-tauri/gen/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+python/build/
+python/dist/
+python/.mypy_cache/
+python/.ruff_cache/
+
+# Build outputs and local logs
+/artifacts/
+/build/
+/tmp/
+/logs/
+cargo-check.log
+cargo-fetch.log
+/qemu/build/
+/qemu/work/
+/angle/out/
+*.exe
+*.msi
+*.msix
+*.nupkg
+*.iso
+*.img
+*.qcow2
+*.vdi
+*.vmdk
+
+# Translation layer binaries are proprietary and must never be committed
+translation/
+**/libhoudini*
+**/libndk*
+**/libndk_translation*
+**/houdini*
+
+# Installer output
+installer/windows/Output/
+installer/windows/*.log
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Local secrets and signing material
+.env
+.env.*
+*.pfx
+*.p12
+*.keystore
+*.jks
+!/**/*.example
+
+# DSH local traces
+.dsh/
+# Local toolchain bootstrap used during development
+/.tools/
+/rust-check.log

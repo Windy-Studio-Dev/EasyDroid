@@ -1,0 +1,81 @@
+# Roadmap
+
+Status legend: ✅ done · 🚧 in progress · ⏳ planned · 🧪 experimental
+
+## Milestones
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| M0 | Repository scaffold: workspace, Tauri shell, plugin runtime, Python analyzer, patch/installer schemas, CI | ✅ |
+| M1 | Boot a LineageOS x86_64 image under QEMU/WHPX with console + ADB | 🚧 |
+| M2 | Stable display path: ANGLE/EGL host renderer, virtio-gpu, input, audio | 🚧 |
+| M3 | Release installer: NSIS artifact, optional translation download, signing | 🚧 |
+| M4 | ARM app support: inject libhoudini/libndk, props/init integration, compatibility patch pipeline | ⏳ |
+| M5 | Plugin sandbox, signed bundles, update channel | ⏳ |
+| M6 | Public beta: performance, docs, security review, reproducible builds | ⏳ |
+
+## Near-term work (M1/M2)
+
+- Define the guest boot contract: kernel + initrd + super/vendor/userdata
+  layout, AVB state, `androidboot` properties, SELinux mode.
+- Build QEMU with WHPX + SDL/EGL against ANGLE; validate `gl=es` on D3D11.
+- Replace the prototype `-drive` launch with the real Android emulator block
+  layout and gfxstream/virtio-gpu negotiation.
+- Input (virtio-tablet/keyboard), audio, clipboard, screen capture, and a
+  graceful stop path.
+- ADB lifecycle: detect device, surface `adb devices`, logcat capture.
+- Hardened environment probe (feature detection, not just DLL presence).
+
+## M3 installer
+
+- Choose and document the primary artifact (NSIS vs Inno) for release.
+- Maintainer workflow for verified translation-source pins (review + hash).
+- Optional component UX, clear legal notices, failure isolation.
+- Code signing and hash publication; no auto-update until a signed channel is
+  ready.
+- PyInstaller sidecar for the analyzer, shipped with the installer.
+
+## M4 translation
+
+- Guest-side injection tooling that works on a copy of the image.
+- Houdini vs libndk compatibility matrix per Android API and app ABI.
+- Patch application pipeline with smoke tests; collect redacted reports.
+- Never redistribute the translator; keep the downloader opt-in.
+
+## M5 plugins
+
+- Move plugin JavaScript into a sandboxed iframe/worker with a postMessage
+  bridge; keep tokens and permission checks in Rust.
+- Signed `.edp` bundles with manifest hashes and publisher identity.
+- Plugin repository format and update consent.
+- API v2 planning (version negotiation, typed SDK package).
+
+## M6 release
+
+- CI reproducibility: pinned QEMU/ANGLE versions, checksums, SBOM.
+- Performance: CPU/GPU passthrough tuning, memory, disk images.
+- Documentation, issue triage, security policy enforcement.
+- Windows 11 24H2+ validation and Hyper-V/WHPX conflict guidance.
+
+## Known risks
+
+- **WHPX availability**: Windows edition/features/firmware and third-party
+  drivers can block acceleration.
+- **Graphics**: ANGLE + virtio-gpu + gfxstream integration is the hardest
+  engineering item; software fallback is slow.
+- **Boot protocol**: Android images are not generic Linux; partition/AVB work
+  can change per LineageOS release.
+- **Proprietary layers**: licensing restricts redistribution; users opt in,
+  and compatibility varies.
+- **MSVC toolchain**: local builds need Visual Studio Build Tools; CI is the
+  reference environment.
+- **Security**: v1 plugins are trusted code in the app webview; do not claim
+  sandboxing until M5.
+
+## How to help
+
+Pick a milestone issue, include a redacted report and exact versions, and keep
+proprietary binaries out of the tree. QEMU/ANGLE work is GPL/BSD-compatible;
+app and analyzer work is MIT.
+
+SPDX-License-Identifier: MIT

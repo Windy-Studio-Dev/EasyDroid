@@ -1,0 +1,5 @@
+09-14 10:24:00.000  4555  4555 F DEBUG   : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0000000000000000 in tid 4555 (com.example.easydroid.demo), pid 4555
+09-14 10:24:00.050  4555  4555 F DEBUG   : backtrace:
+09-14 10:24:00.050  4555  4555 F DEBUG   :     #00 pc 00000000000a1234  /data/app/~~demo==/com.example.easydroid.demo-1/lib/arm64/libdemo.so (DemoRenderer::draw+40)
+09-14 10:24:00.050  4555  4555 F DEBUG   :     #01 pc 00000000000a2345  /apex/com.android.runtime/lib64/bionic/libc.so (abort+168)
+09-14 10:24:00.050  4555  4555 F DEBUG   :     #02 pc 00000000000a3456  /system/lib64/libEGL.so (eglSwapBuffers+88)

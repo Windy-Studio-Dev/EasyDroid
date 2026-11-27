@@ -1,0 +1,79 @@
+name: LineageOS image (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: LineageOS branch (for example lineage-20.0)
+        required: true
+        default: "lineage-20.0"
+      confirm:
+        description: Type BUILD to acknowledge a multi-hour image build
+        required: true
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build lineage_easydroid_x86_64
+    if: ${{ inputs.confirm == 'BUILD' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for device tree
+        id: device
+        run: |
+          if [ -f system/device/easydroid_x86_64/BoardConfig.mk ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The easydroid_x86_64 device tree is not upstreamed yet; images build in a separate workspace. See system/README.md."
+          fi
+
+      - name: Install build dependencies
+        if: steps.device.outputs.present == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib \
+            gcc-multilib git gnupg gperf imagemagick lib32readline-dev lib32z1-dev \
+            libelf-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2 libxml2-utils \
+            lz4 pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
+
+      - name: Install repo and init LineageOS
+        if: steps.device.outputs.present == 'true'
+        run: |
+          mkdir -p ~/bin
+          curl -s https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod a+x ~/bin/repo
+          export PATH=~/bin:$PATH
+          mkdir -p lineage && cd lineage
+          repo init -u https://github.com/LineageOS/android.git -b "${{ inputs.branch }}" --depth=1
+          mkdir -p .repo/local_manifests
+          cp "$GITHUB_WORKSPACE/system/local_manifest.xml" .repo/local_manifests/easydroid.xml 2>/dev/null || true
+          repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
+
+      - name: Build
+        if: steps.device.outputs.present == 'true'
+        run: |
+          cd lineage
+          source build/envsetup.sh
+          breakfast easydroid_x86_64
+          m -j"$(nproc)"
+
+      - name: Upload images
+        if: steps.device.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineage-easydroid-x86_64
+          path: |
+            lineage/out/target/product/easydroid_x86_64/system.img
+            lineage/out/target/product/easydroid_x86_64/vendor.img
+            lineage/out/target/product/easydroid_x86_64/userdata.img
+            lineage/out/target/product/easydroid_x86_64/kernel
+            lineage/out/target/product/easydroid_x86_64/initrd.img
+          if-no-files-found: warn

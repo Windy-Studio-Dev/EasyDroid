@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 EasyDroid contributors
+
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AppConfig,
+  AppInfo,
+  EmulatorStatus,
+  LogTail,
+  PluginCatalog,
+  PluginSession,
+  ReportPayload,
+  StartResult,
+} from "./types";
+
+export function isTauri(): boolean {
+  return "__TAURI_INTERNALS__" in window;
+}
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  refreshEnvironment: () => invoke<AppInfo>("refresh_environment"),
+  saveConfig: (config: AppConfig) => invoke<AppConfig>("save_config", { config }),
+  startEmulator: () => invoke<StartResult>("start_emulator"),
+  stopEmulator: () => invoke<EmulatorStatus>("stop_emulator"),
+  emulatorStatus: () => invoke<EmulatorStatus>("emulator_status"),
+  tailLog: (kind: "qemu" | "serial", lines = 200) =>
+    invoke<LogTail>("tail_log", { kind, lines }),
+  listPlugins: () => invoke<PluginCatalog>("list_plugins"),
+  installPlugin: (source: string, overwrite = false) =>
+    invoke<PluginCatalog>("install_plugin", { source, overwrite }),
+  setPluginEnabled: (id: string, enabled: boolean) =>
+    invoke<PluginCatalog>("set_plugin_enabled", { id, enabled }),
+  pluginSession: (id: string) => invoke<PluginSession>("plugin_session", { id }),
+  analyzeReport: (logText: string | null, logPath: string | null) =>
+    invoke<ReportPayload>("analyze_report", { logText, logPath, meta: null }),
+  openPath: (path: string) => invoke<void>("open_path", { path }),
+};
+
+export function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}

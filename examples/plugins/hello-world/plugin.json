@@ -1,0 +1,12 @@
+{
+  "id": "dev.easydroid.hello",
+  "name": "Hello EasyDroid",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "ui/main.js",
+  "description": "Example plugin: reads the emulator status and adds a small card to the dashboard.",
+  "author": "EasyDroid contributors",
+  "homepage": "https://github.com/Windy-Xiaofei/easydroid",
+  "license": "MIT",
+  "permissions": ["emulator_logs"]
+}

@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 EasyDroid contributors
+
+//! Persistent, user-editable configuration. The frontend reads and writes the
+//! same struct, so field names are stable camelCase JSON.
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{CoreError, CoreResult};
+use crate::paths::AppPaths;
+
+pub const DEFAULT_ADB_PORT: u16 = 5555;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RendererKind {
+    /// ANGLE: OpenGL ES over Direct3D 11, handed to QEMU through EGL/GLES.
+    #[default]
+    Angle,
+    /// Plain QEMU software rendering, useful as a fallback and for debugging.
+    Software,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AccelKind {
+    /// Windows Hypervisor Platform. The only supported production accelerator.
+    #[default]
+    Whpx,
+    /// No acceleration; extremely slow and only for diagnosing host issues.
+    Tcg,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TranslationLayer {
+    #[default]
+    #[serde(alias = "none")]
+    None,
+    Houdini,
+    #[serde(rename = "libndk", alias = "lib_ndk", alias = "ndk")]
+    LibNdk,
+}
+
+impl TranslationLayer {
+    /// Directory name used under `<data>/translation/`.
+    pub fn directory_name(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Houdini => Some("houdini"),
+            Self::LibNdk => Some("libndk"),
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Houdini => "libhoudini (Intel)",
+            Self::LibNdk => "libndk (Google)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Resolution {
+    pub width: u32,
+    pub height: u32,
+    pub dpi: u32,
+}
+
+impl Default for Resolution {
+    fn default() -> Self {
+        Self {
+            width: 1280,
+            height: 720,
+            dpi: 320,
+        }
+    }
+}
+
+impl Resolution {
+    pub fn validate(&self) -> CoreResult<()> {
+        if !(320..=3840).contains(&self.width) {
+            return Err(CoreError::InvalidConfig(
+                "resolution width must be between 320 and 3840".into(),
+            ));
+        }
+        if !(320..=2160).contains(&self.height) {
+            return Err(CoreError::InvalidConfig(
+                "resolution height must be between 320 and 2160".into(),
+            ));
+        }
+        if !(120..=640).contains(&self.dpi) {
+            return Err(CoreError::InvalidConfig(
+                "resolution dpi must be between 120 and 640".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct AppConfig {
+    pub ram_mb: u32,
+    pub cpu_cores: u32,
+    pub resolution: Resolution,
+    pub renderer: RendererKind,
+    pub accel: AccelKind,
+    pub translation_layer: TranslationLayer,
+    pub adb_port: u16,
+    pub headless: bool,
+    /// Overrides the bundled `qemu-system-x86_64.exe` location.
+    pub qemu_path: Option<String>,
+    /// Overrides the interpreter used for the report analyzer.
+    pub python_path: Option<String>,
+    /// Overrides `<data>/images` (useful when images live on a large disk).
+    pub image_dir: Option<String>,
+    pub extra_qemu_args: Vec<String>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            ram_mb: 4096,
+            cpu_cores: 4,
+            resolution: Resolution::default(),
+            renderer: RendererKind::default(),
+            accel: AccelKind::default(),
+            translation_layer: TranslationLayer::default(),
+            adb_port: DEFAULT_ADB_PORT,
+            headless: false,
+            qemu_path: None,
+            python_path: None,
+            image_dir: None,
+            extra_qemu_args: Vec::new(),
+        }
+    }
+}
+
+impl AppConfig {
+    pub fn validate(&self) -> CoreResult<()> {
+        if !(1024..=65536).contains(&self.ram_mb) {
+            return Err(CoreError::InvalidConfig(
+                "RAM must be between 1024 and 65536 MB".into(),
+            ));
+        }
+        if !(1..=64).contains(&self.cpu_cores) {
+            return Err(CoreError::InvalidConfig(
+                "CPU cores must be between 1 and 64".into(),
+            ));
+        }
+        if self.adb_port < 1024 {
+            return Err(CoreError::InvalidConfig(
+                "ADB port must be 1024 or higher (privileged ports are rejected)".into(),
+            ));
+        }
+        self.resolution.validate()?;
+        for (field, value) in [
+            ("qemuPath", &self.qemu_path),
+            ("pythonPath", &self.python_path),
+            ("imageDir", &self.image_dir),
+        ] {
+            if let Some(value) = value {
+                if value.trim().is_empty() || value.len() > 1024 || value.contains('\0') {
+                    return Err(CoreError::InvalidConfig(format!(
+                        "{field} must be a non-empty path without NUL bytes"
+                    )));
+                }
+            }
+        }
+        for arg in &self.extra_qemu_args {
+            if arg.trim().is_empty() || arg.len() > 1024 || arg.contains('\0') {
+                return Err(CoreError::InvalidConfig(
+                    "extra QEMU arguments must be non-empty, under 1024 characters and free of NUL bytes".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Merge strings typed by the user into a safe argv tail. Each entry is
+    /// passed as exactly one argument; no shell parsing happens anywhere.
+    pub fn extra_args(&self) -> impl Iterator<Item = &str> {
+        self.extra_qemu_args.iter().map(String::as_str)
+    }
+
+    pub fn resolved_qemu_path(&self, paths: &AppPaths) -> std::path::PathBuf {
+        self.qemu_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| paths.qemu_binary())
+    }
+
+    pub fn resolved_images_dir(&self, paths: &AppPaths) -> std::path::PathBuf {
+        self.image_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| paths.images_dir())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        let config = AppConfig::default();
+        config.validate().expect("default config");
+        assert_eq!(config.adb_port, DEFAULT_ADB_PORT);
+        assert_eq!(config.renderer, RendererKind::Angle);
+        assert_eq!(config.accel, AccelKind::Whpx);
+        assert_eq!(config.translation_layer, TranslationLayer::None);
+    }
+
+    #[test]
+    fn json_uses_camel_case_and_round_trips() {
+        let config = AppConfig::default();
+        let json = serde_json::to_string(&config).expect("serialize");
+        assert!(json.contains("\"ramMb\""));
+        assert!(json.contains("\"translationLayer\""));
+        let back: AppConfig = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, config);
+    }
+
+    #[test]
+    fn partial_config_uses_defaults() {
+        let config: AppConfig = serde_json::from_str(r#"{ "ramMb": 2048 }"#).expect("partial");
+        assert_eq!(config.ram_mb, 2048);
+        assert_eq!(config.cpu_cores, AppConfig::default().cpu_cores);
+    }
+
+    #[test]
+    fn rejects_out_of_range_values() {
+        assert!(AppConfig {
+            ram_mb: 128,
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(AppConfig {
+            cpu_cores: 0,
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(AppConfig {
+            adb_port: 80,
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(AppConfig {
+            resolution: Resolution {
+                width: 100,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(AppConfig {
+            extra_qemu_args: vec!["   ".into()],
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn translation_layer_names_match_installer_layout() {
+        assert_eq!(TranslationLayer::Houdini.directory_name(), Some("houdini"));
+        assert_eq!(TranslationLayer::LibNdk.directory_name(), Some("libndk"));
+        assert_eq!(TranslationLayer::None.directory_name(), None);
+        let parsed: TranslationLayer = serde_json::from_str("\"libndk\"").expect("libndk");
+        assert_eq!(parsed, TranslationLayer::LibNdk);
+    }
+}

@@ -1,0 +1,49 @@
+name: QEMU build plan (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      qemu_version:
+        description: QEMU release version
+        required: true
+        default: "9.1.0"
+
+permissions:
+  contents: read
+
+# Full QEMU builds need ANGLE (built with MSVC/GN/Ninja) and a long MSYS2
+# build. Hosted runners do not provide the pinned ANGLE tree, so this workflow
+# validates the build scaffold and plan instead of pretending to build.
+# Maintainers with a larger/self-hosted runner can run build-windows.ps1
+# without -CheckOnly after staging ANGLE and the QEMU toolchain.
+jobs:
+  plan:
+    name: Validate QEMU build scaffold
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-make
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkg-config
+            git
+            tar
+
+      - name: Check build prerequisites and patch series
+        shell: pwsh
+        run: |
+          pwsh -File qemu/build-windows.ps1 `
+            -QemuVersion "${{ inputs.qemu_version }}" `
+            -CheckOnly
+
+      - name: Notice
+        shell: bash
+        run: |
+          echo "::notice::QEMU/ANGLE binaries are not built on hosted runners. See qemu/README.md for the full build recipe."

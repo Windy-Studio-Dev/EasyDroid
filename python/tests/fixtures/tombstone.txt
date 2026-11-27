@@ -1,0 +1,13 @@
+*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+Build fingerprint: 'LineageOS/easydroid_demo/easydroid_demo:13/TQ3A.230805.001/eng.demo:userdebug/test-keys'
+Revision: '0'
+ABI: 'x86_64'
+ABI2: 'x86'
+pid: 4666, tid: 4666, name: com.example.easydroid.demo  >>> com.example.easydroid.demo <<<
+signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0000000000000000
+Abort message: 'ANGLE: eglCreateContext failed: EGL_BAD_ALLOC'
+    x0  0000000000000000  x1  0000000000000001
+backtrace:
+      #00 pc 0000000000012345  /apex/com.android.runtime/lib64/bionic/libc.so (abort+168)
+      #01 pc 0000000000023456  /system/lib64/libEGL.so (eglCreateContext+88)
+      #02 pc 0000000000034567  /data/app/~~demo==/com.example.easydroid.demo-1/lib/x86_64/libdemo.so (DemoRenderer::init+64)

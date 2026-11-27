@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for the EasyDroid main window: core APIs and the native folder picker.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:default"]
+}

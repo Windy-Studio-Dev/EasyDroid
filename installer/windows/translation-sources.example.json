@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "houdini-x86_64-api30",
+      "kind": "houdini",
+      "display_name": "Intel Houdini (placeholder, not verified)",
+      "provider": "Intel",
+      "android_api": 30,
+      "abi": "x86_64",
+      "source_url": "",
+      "source_page": "",
+      "sha256": "",
+      "size_bytes": 0,
+      "license_name": "",
+      "license_url": "",
+      "notes": "PLACEHOLDER ONLY. Maintainers must fill in the official archive URL, verify its SHA-256, and record the license before release."
+    },
+    {
+      "id": "ndk-x86_64-api30",
+      "kind": "ndk",
+      "display_name": "Google libndk translation (placeholder, not verified)",
+      "provider": "Google",
+      "android_api": 30,
+      "abi": "x86_64",
+      "source_url": "",
+      "source_page": "",
+      "sha256": "",
+      "size_bytes": 0,
+      "license_name": "",
+      "license_url": "",
+      "notes": "PLACEHOLDER ONLY. Obtain the official Android SDK system image archive, verify its SHA-256, and record the license before release."
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+EasyDroid
+Copyright (c) 2026 EasyDroid contributors
+
+EasyDroid source code is licensed under the MIT license (LICENSE).
+
+Third-party components
+======================
+
+The following components are used by, referenced by, or built alongside
+EasyDroid. They are NOT relicensed by this project. Their own licenses and
+copyright notices apply. See docs/licensing.md for the exact obligations and
+what is (and is not) distributed by this repository.
+
+- QEMU (https://www.qemu.org) - GPL-2.0-or-later for most of the emulator.
+  EasyDroid builds QEMU from a patch series; distributed QEMU binaries remain
+  GPL-2.0-or-later. Our own patches to QEMU are published under GPL-2.0 where
+  required by the derivative-work rules.
+- ANGLE (https://github.com/google/angle) - BSD-3-Clause-like license plus
+  third-party notices. ANGLE is built as a separate library.
+- Android Open Source Project / LineageOS (https://lineageos.org) -
+  Apache-2.0 for the platform, with per-project exceptions.
+- Tauri (https://tauri.app) - MIT OR Apache-2.0.
+- Rust crates and npm packages - per their own licenses, recorded in
+  Cargo.lock and pnpm-lock.yaml.
+
+Not included
+------------
+
+- libhoudini (Intel) and libndk / libndk_translation (Google) are proprietary
+  ARM translation binaries. They are not part of this repository and are never
+  redistributed by it. The optional installer downloads them from official
+  sources at the user's explicit request and under their own licenses.
+- Google Play services, Google Play Store, and Google apps are not included.
+- LineageOS system images are not part of the source tree; they are built in a
+  separate pipeline and carry their own licensing.

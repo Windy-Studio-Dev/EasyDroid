@@ -1,0 +1,714 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 EasyDroid contributors
+
+//! Tauri commands exposed to the webview. Everything a plugin can do goes
+//! through `plugin_call`, which re-checks the plugin's declared permissions on
+//! every invocation.
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use easydroid_core::{
+    analyze_report as analyze_with_python, build_launch_spec, find_python, AppConfig, CoreError,
+    EmulatorStatus, ReportRequest,
+};
+use easydroid_plugin::{
+    resolve_asset, InstalledPlugin, Permission, PluginCatalog, SUPPORTED_API_VERSION,
+};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use tauri::State;
+
+use crate::state::{AppState, Grant};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirsInfo {
+    pub root: String,
+    pub config: String,
+    pub plugins: String,
+    pub images: String,
+    pub logs: String,
+    pub reports: String,
+    pub translation: String,
+    pub qemu: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentInfo {
+    pub qemu_path: String,
+    pub qemu_present: bool,
+    pub qemu_version: Option<String>,
+    pub python_path: Option<String>,
+    pub python_version: Option<String>,
+    pub whpx_library_present: bool,
+    pub system_image_present: bool,
+    pub translation_layer_dir: Option<String>,
+    pub translation_layer_files: usize,
+    pub report_analyzer_available: bool,
+    pub adb_port: u16,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub app_version: String,
+    pub os: String,
+    pub arch: String,
+    pub dirs: DirsInfo,
+    pub config: AppConfig,
+    pub emulator: EmulatorStatus,
+    pub plugins: PluginCatalog,
+    pub environment: EnvironmentInfo,
+    pub warnings: Vec<String>,
+    pub reports_root: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartResult {
+    pub pid: u32,
+    pub command: String,
+    pub log_path: PathBuf,
+    pub serial_log_path: PathBuf,
+    pub status: EmulatorStatus,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogTail {
+    pub path: String,
+    pub content: String,
+    pub truncated: bool,
+    pub line_count: usize,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSession {
+    pub token: String,
+    pub plugin: InstalledPlugin,
+    pub permissions: Vec<String>,
+    pub api_version: u32,
+    pub entry_source: String,
+    pub style_source: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportPayload {
+    pub report: Value,
+    pub markdown: String,
+    pub json_path: PathBuf,
+    pub markdown_path: PathBuf,
+}
+
+#[tauri::command]
+pub fn app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
+    collect_app_info(state.inner())
+}
+
+#[tauri::command]
+pub fn refresh_environment(state: State<'_, AppState>) -> Result<AppInfo, String> {
+    collect_app_info(state.inner())
+}
+
+#[tauri::command]
+pub fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
+    state.set_config(config)
+}
+
+#[tauri::command]
+pub fn start_emulator(state: State<'_, AppState>) -> Result<StartResult, String> {
+    start_emulator_impl(state.inner())
+}
+
+#[tauri::command]
+pub fn stop_emulator(state: State<'_, AppState>) -> Result<EmulatorStatus, String> {
+    stop_emulator_impl(state.inner())
+}
+
+#[tauri::command]
+pub fn emulator_status(state: State<'_, AppState>) -> Result<EmulatorStatus, String> {
+    state.emulator_status()
+}
+
+#[tauri::command]
+pub fn tail_log(
+    state: State<'_, AppState>,
+    kind: Option<String>,
+    lines: Option<u32>,
+) -> Result<LogTail, String> {
+    tail_log_impl(
+        state.inner(),
+        kind.as_deref().unwrap_or("qemu"),
+        lines.unwrap_or(200),
+    )
+}
+
+#[tauri::command]
+pub fn list_plugins(state: State<'_, AppState>) -> Result<PluginCatalog, String> {
+    state.plugins.catalog().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn install_plugin(
+    state: State<'_, AppState>,
+    source: String,
+    overwrite: Option<bool>,
+) -> Result<PluginCatalog, String> {
+    state
+        .plugins
+        .install(Path::new(&source), overwrite.unwrap_or(false))
+        .map_err(|error| error.to_string())?;
+    state.plugins.catalog().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn set_plugin_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<PluginCatalog, String> {
+    state
+        .plugins
+        .set_enabled(&id, enabled)
+        .map_err(|error| error.to_string())?;
+    state.plugins.catalog().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn plugin_session(state: State<'_, AppState>, id: String) -> Result<PluginSession, String> {
+    let catalog = state.plugins.catalog().map_err(|error| error.to_string())?;
+    let plugin = catalog
+        .plugins
+        .into_iter()
+        .find(|plugin| plugin.manifest.id == id && plugin.enabled)
+        .ok_or_else(|| format!("plugin {:?} is not installed or not enabled", id))?;
+
+    let entry_path =
+        resolve_asset(&plugin.dir, &plugin.manifest.entry).map_err(|error| error.to_string())?;
+    let entry_source = read_text_limited(&entry_path, 1024 * 1024)?;
+
+    let entry_parent = Path::new(&plugin.manifest.entry)
+        .parent()
+        .unwrap_or_else(|| Path::new(""));
+    let style_rel = entry_parent
+        .join("style.css")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let style_source = resolve_asset(&plugin.dir, &style_rel)
+        .ok()
+        .and_then(|path| read_text_limited(&path, 512 * 1024).ok());
+
+    let token = state.issue_token(&plugin.manifest)?;
+    let permissions = plugin
+        .manifest
+        .permissions
+        .iter()
+        .map(|permission| permission.as_str().to_string())
+        .collect();
+
+    Ok(PluginSession {
+        token,
+        plugin,
+        permissions,
+        api_version: SUPPORTED_API_VERSION,
+        entry_source,
+        style_source,
+    })
+}
+
+#[tauri::command]
+pub fn plugin_call(
+    state: State<'_, AppState>,
+    token: String,
+    command: String,
+    args: Option<Value>,
+) -> Result<Value, String> {
+    let grant = state.grant(&token)?;
+    let args = args.unwrap_or(Value::Null);
+
+    match command.as_str() {
+        "app.info" => Ok(json!({
+            "appVersion": env!("CARGO_PKG_VERSION"),
+            "pluginId": grant.plugin_id,
+            "apiVersion": SUPPORTED_API_VERSION,
+        })),
+        "emulator.status" => {
+            require(&grant, Permission::EmulatorLogs)?;
+            to_value(state.emulator_status()?)
+        }
+        "emulator.start" => {
+            require(&grant, Permission::EmulatorControl)?;
+            to_value(start_emulator_impl(state.inner())?)
+        }
+        "emulator.stop" => {
+            require(&grant, Permission::EmulatorControl)?;
+            to_value(stop_emulator_impl(state.inner())?)
+        }
+        "emulator.logs" => {
+            require(&grant, Permission::EmulatorLogs)?;
+            let kind = args.get("kind").and_then(Value::as_str).unwrap_or("qemu");
+            let lines = args
+                .get("lines")
+                .and_then(Value::as_u64)
+                .unwrap_or(200)
+                .min(2000) as u32;
+            to_value(tail_log_impl(state.inner(), kind, lines.max(10))?)
+        }
+        "reports.analyze" => {
+            require(&grant, Permission::ReportsCreate)?;
+            let log_text = args.get("logText").and_then(Value::as_str);
+            let log_path = args.get("logPath").and_then(Value::as_str);
+            let meta = args.get("meta").cloned();
+            to_value(analyze_impl(state.inner(), log_text, log_path, meta)?)
+        }
+        other => Err(format!("unknown plugin command {other:?}")),
+    }
+}
+
+#[tauri::command]
+pub fn analyze_report(
+    state: State<'_, AppState>,
+    log_text: Option<String>,
+    log_path: Option<String>,
+    meta: Option<Value>,
+) -> Result<ReportPayload, String> {
+    analyze_impl(
+        state.inner(),
+        log_text.as_deref(),
+        log_path.as_deref(),
+        meta,
+    )
+}
+
+/// Opens files or folders, but only inside the app's own data directory. The
+/// UI passes absolute paths it received from `app_info`.
+#[tauri::command]
+pub fn open_path(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    let canonical = std::fs::canonicalize(&target)
+        .map_err(|error| format!("could not open {}: {error}", target.display()))?;
+    let root = std::fs::canonicalize(state.paths.root())
+        .map_err(|error| format!("could not resolve the data directory: {error}"))?;
+    if !canonical.starts_with(&root) {
+        return Err("refusing to open a path outside the EasyDroid data directory".into());
+    }
+    open_in_file_manager(&canonical)
+}
+
+fn collect_app_info(state: &AppState) -> Result<AppInfo, String> {
+    let config = state.config()?;
+    let emulator = state.emulator_status()?;
+    let plugins = state.plugins.catalog().map_err(|error| error.to_string())?;
+    let dirs = DirsInfo {
+        root: display(&state.paths.root()),
+        config: display(&state.paths.config_file()),
+        plugins: display(&state.paths.plugins_dir()),
+        images: display(&config.resolved_images_dir(&state.paths)),
+        logs: display(&state.paths.logs_dir()),
+        reports: display(&state.paths.reports_dir()),
+        translation: display(&state.paths.translation_dir()),
+        qemu: display(&config.resolved_qemu_path(&state.paths)),
+    };
+    let environment = probe_environment(state, &config)?;
+    Ok(AppInfo {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        dirs,
+        config,
+        emulator,
+        plugins,
+        environment,
+        warnings: state.startup_warnings.clone(),
+        reports_root: state.reports_root.as_ref().map(|path| display(path)),
+    })
+}
+
+fn probe_environment(state: &AppState, config: &AppConfig) -> Result<EnvironmentInfo, String> {
+    let qemu = config.resolved_qemu_path(&state.paths);
+    let qemu_present = qemu.is_file();
+    let qemu_version = if qemu_present {
+        probe_version(&qemu, &["--version"])
+    } else {
+        None
+    };
+
+    let python = config
+        .python_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(find_python);
+    let python_version = python
+        .as_deref()
+        .and_then(|program| probe_version(Path::new(program), &["--version"]));
+
+    let layer_dir = config
+        .translation_layer
+        .directory_name()
+        .map(|name| state.paths.translation_dir().join(name));
+    let translation_layer_files = layer_dir
+        .as_deref()
+        .filter(|path| path.is_dir())
+        .and_then(|path| std::fs::read_dir(path).ok())
+        .map(|entries| entries.filter_map(Result::ok).count())
+        .unwrap_or(0);
+
+    Ok(EnvironmentInfo {
+        qemu_path: display(&qemu),
+        qemu_present,
+        qemu_version,
+        python_path: python.clone(),
+        python_version,
+        whpx_library_present: whpx_library_present(),
+        system_image_present: config
+            .resolved_images_dir(&state.paths)
+            .join("system.img")
+            .is_file(),
+        translation_layer_dir: layer_dir.as_deref().map(display),
+        translation_layer_files,
+        report_analyzer_available: python.is_some() && state.reports_root.is_some(),
+        adb_port: config.adb_port,
+    })
+}
+
+fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
+    let config = state.config()?;
+    let qemu = config.resolved_qemu_path(&state.paths);
+    let stamp = format!("run-{}", epoch_millis());
+    let spec = build_launch_spec(&config, &state.paths, &qemu, &stamp)
+        .map_err(|error| error.to_string())?;
+    let command = spec.display_command();
+    let log_path = spec.log_path.clone();
+    let serial_log_path = spec.serial_log_path.clone();
+
+    let mut emulator = state.emulator()?;
+    let pid = emulator.start(spec).map_err(|error| error.to_string())?;
+    Ok(StartResult {
+        pid,
+        command,
+        log_path,
+        serial_log_path,
+        status: emulator.status(),
+    })
+}
+
+fn stop_emulator_impl(state: &AppState) -> Result<EmulatorStatus, String> {
+    let mut emulator = state.emulator()?;
+    match emulator.stop() {
+        Ok(()) => Ok(emulator.status()),
+        Err(CoreError::NotRunning) => Ok(emulator.status()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn tail_log_impl(state: &AppState, kind: &str, lines: u32) -> Result<LogTail, String> {
+    if kind != "qemu" && kind != "serial" {
+        return Err(format!("unknown log kind {kind:?}"));
+    }
+    let lines = lines.clamp(10, 2000) as usize;
+
+    let path = {
+        let mut emulator = state.emulator()?;
+        let status = emulator.status();
+        match kind {
+            "qemu" => status.log_path,
+            _ => status.serial_log_path,
+        }
+    }
+    .or_else(|| latest_log_file(&state.paths.logs_dir(), kind));
+
+    let path =
+        path.ok_or_else(|| format!("no {kind} log yet; start the emulator to create one"))?;
+
+    let total_bytes = std::fs::metadata(&path)
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?
+        .len();
+    let mut file =
+        File::open(&path).map_err(|error| format!("could not open {}: {error}", path.display()))?;
+
+    // Read at most the final 256 KiB to avoid loading multi-GB logs.
+    let window = 256 * 1024u64;
+    let start = total_bytes.saturating_sub(window);
+    if start > 0 {
+        file.seek(SeekFrom::Start(start))
+            .map_err(|error| format!("could not seek {}: {error}", path.display()))?;
+    }
+    let mut buffer = Vec::new();
+    file.read_to_end(&mut buffer)
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+    let text = String::from_utf8_lossy(&buffer);
+
+    let mut all_lines: Vec<&str> = text.lines().collect();
+    if start > 0 && !all_lines.is_empty() {
+        all_lines.remove(0); // likely a partial first line
+    }
+    let truncated = start > 0 || all_lines.len() > lines;
+    let skip = all_lines.len().saturating_sub(lines);
+    let selected: Vec<&str> = all_lines.iter().skip(skip).copied().collect();
+
+    Ok(LogTail {
+        path: display(&path),
+        content: selected.join("\n"),
+        truncated,
+        line_count: selected.len(),
+        total_bytes,
+    })
+}
+
+fn latest_log_file(dir: &Path, kind: &str) -> Option<PathBuf> {
+    let prefix = format!("{kind}-");
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with(prefix.as_str()) || !name.ends_with(".log") {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(time, _)| modified > *time) {
+            best = Some((modified, path));
+        }
+    }
+    best.map(|(_, path)| path)
+}
+
+fn analyze_impl(
+    state: &AppState,
+    log_text: Option<&str>,
+    log_path: Option<&str>,
+    meta: Option<Value>,
+) -> Result<ReportPayload, String> {
+    let config = state.config()?;
+    let stamp = epoch_millis().to_string();
+    let reports_dir = state.paths.reports_dir();
+    std::fs::create_dir_all(&reports_dir)
+        .map_err(|error| format!("could not create {}: {error}", reports_dir.display()))?;
+
+    let input_path = if let Some(text) = log_text {
+        if text.trim().is_empty() {
+            return Err("paste a logcat/tombstone or choose a log file first".into());
+        }
+        if text.len() > 8 * 1024 * 1024 {
+            return Err("log text is larger than 8 MiB; use a log file instead".into());
+        }
+        let path = reports_dir.join(format!("capture-{stamp}.log"));
+        std::fs::write(&path, text)
+            .map_err(|error| format!("could not write {}: {error}", path.display()))?;
+        path
+    } else if let Some(path) = log_path {
+        let path = PathBuf::from(path);
+        if !path.is_file() {
+            return Err(format!("log file not found: {}", path.display()));
+        }
+        path
+    } else {
+        return Err("provide log text or a log file path".into());
+    };
+
+    let python = config
+        .python_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(find_python)
+        .ok_or_else(|| {
+            "Python 3.9+ was not found. Install it or set the interpreter in Settings.".to_string()
+        })?;
+
+    let out_dir = reports_dir.join(format!("report-{stamp}"));
+    let meta = build_report_meta(state, &config, meta);
+    let outcome = analyze_with_python(
+        &python,
+        state.reports_root.as_deref(),
+        &ReportRequest {
+            log_path: input_path,
+            meta,
+            out_dir,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+
+    Ok(ReportPayload {
+        report: outcome.json,
+        markdown: outcome.markdown,
+        json_path: outcome.json_path,
+        markdown_path: outcome.markdown_path,
+    })
+}
+
+fn build_report_meta(state: &AppState, config: &AppConfig, meta: Option<Value>) -> Value {
+    let mut object = match meta {
+        Some(Value::Object(object)) => object,
+        _ => Map::new(),
+    };
+    object
+        .entry("app_version".to_string())
+        .or_insert_with(|| json!(env!("CARGO_PKG_VERSION")));
+
+    let device = object
+        .entry("device".to_string())
+        .or_insert_with(|| json!({}));
+    if let Value::Object(device) = device {
+        device
+            .entry("abi".to_string())
+            .or_insert_with(|| json!("x86_64"));
+        device.entry("renderer".to_string()).or_insert_with(|| {
+            serde_json::to_value(config.renderer).unwrap_or_else(|_| json!("angle"))
+        });
+        device
+            .entry("translation_layer".to_string())
+            .or_insert_with(|| json!(config.translation_layer.display_name()));
+        device.entry("system_image".to_string()).or_insert_with(|| {
+            json!(config
+                .resolved_images_dir(&state.paths)
+                .display()
+                .to_string())
+        });
+    }
+
+    let qemu = config.resolved_qemu_path(&state.paths);
+    if qemu.is_file() {
+        if let Some(version) = probe_version(&qemu, &["--version"]) {
+            object
+                .entry("qemu_version".to_string())
+                .or_insert_with(|| json!(version));
+        }
+    }
+
+    Value::Object(object)
+}
+
+fn require(grant: &Grant, permission: Permission) -> Result<(), String> {
+    if grant.permissions.contains(&permission) {
+        Ok(())
+    } else {
+        Err(format!(
+            "plugin {:?} does not declare the {} permission",
+            grant.plugin_id,
+            permission.as_str()
+        ))
+    }
+}
+
+fn to_value(value: impl Serialize) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|error| error.to_string())
+}
+
+fn read_text_limited(path: &Path, limit: u64) -> Result<String, String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+    if metadata.len() > limit {
+        return Err(format!(
+            "{} is larger than the {} KiB plugin limit",
+            path.display(),
+            limit / 1024
+        ));
+    }
+    std::fs::read_to_string(path)
+        .map_err(|error| format!("could not read {}: {error}", path.display()))
+}
+
+fn probe_version(program: &Path, args: &[&str]) -> Option<String> {
+    let output = quiet_command(program).args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = if stdout.trim().is_empty() {
+        stderr.as_ref()
+    } else {
+        stdout.as_ref()
+    };
+    text.lines()
+        .next()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+}
+
+fn quiet_command(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+fn whpx_library_present() -> bool {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+        return root.join("System32").join("WinHvPlatform.dll").is_file();
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+fn open_in_file_manager(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let mut command = quiet_command(Path::new("explorer.exe"));
+        if path.is_file() {
+            command.arg(format!("/select,{}", path.display()));
+        } else {
+            command.arg(path);
+        }
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("could not open a file manager: {error}"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let argument = if path.is_file() { "-R" } else { "" };
+        Command::new("open")
+            .arg(argument)
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("could not open Finder: {error}"))
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("could not open a file manager: {error}"))
+    }
+}
+
+fn display(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn epoch_millis() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or_default()
+}

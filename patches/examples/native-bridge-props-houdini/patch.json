@@ -1,0 +1,39 @@
+{
+  "fixes": [
+    "ARM-only application exits immediately with UnsatisfiedLinkError on an image where Houdini is installed but not registered."
+  ],
+  "summary": "Sets ro.dalvik.vm.native.bridge so a Houdini-enabled test image can execute ARM-only applications. The proprietary translator is installed separately and is not part of this patch.",
+  "id": "native-bridge-props-houdini",
+  "createdAt": "2026-11-27",
+  "patch": {
+    "format": "unified-diff",
+    "basePath": "system/",
+    "file": "patch.patch",
+    "sha256": "ff60e6daade720b45e0f85334b60d650b447d2b4e873bafa9037511210225b5c"
+  },
+  "notes": [
+    "Documentation example; apply only to a disposable test system image."
+  ],
+  "author": "EasyDroid contributors",
+  "license": "MIT",
+  "target": {
+    "abis": [
+      "x86_64"
+    ],
+    "systemImages": [
+      "lineage-20-x86_64-demo"
+    ],
+    "applications": [
+      "com.example.armdemo"
+    ],
+    "translationLayers": [
+      "houdini"
+    ],
+    "androidApi": [
+      30,
+      33
+    ]
+  },
+  "title": "Enable the Houdini native bridge property",
+  "schemaVersion": 1
+}

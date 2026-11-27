@@ -1,0 +1,25 @@
+# EasyDroid name and logo policy
+
+The source code in this repository is licensed under the MIT license (see
+[LICENSE](LICENSE)). That license covers code, not branding.
+
+The name **EasyDroid**, the EasyDroid logo, and the project icon are not
+licensed for use as trademarks. You may:
+
+- refer to the project by name when describing it (for example "built on
+  EasyDroid" or "an EasyDroid-compatible plugin"), including in reviews,
+  articles and package metadata;
+- redistribute unmodified official builds while keeping their original
+  branding;
+- use the name in a fork only in a clearly descriptive way, provided users are
+  not misled into thinking the fork is the official project.
+
+You may not use the EasyDroid name or logo to brand a modified distribution,
+to imply endorsement by the project, or as the name of a commercial product
+without written permission from the maintainers.
+
+This policy is intentionally narrower than the MIT license and applies only to
+the marks, not to the code. For trademark questions open a discussion in the
+repository.
+
+Last updated: 2026-11

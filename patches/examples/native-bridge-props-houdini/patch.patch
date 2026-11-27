@@ -1,0 +1,8 @@
+--- a/build.prop
++++ b/build.prop
+@@ -1,4 +1,5 @@
+ # EasyDroid example compatibility properties
+ # Apply only to a disposable test system image
+ ro.product.name=easydroid_demo
++ro.dalvik.vm.native.bridge=libhoudini.so
+ ro.dalvik.vm.isa.x86_64=x86_64

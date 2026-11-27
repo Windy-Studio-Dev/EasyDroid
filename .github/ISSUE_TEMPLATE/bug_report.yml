@@ -1,0 +1,88 @@
+name: Bug report
+
+description: Report a reproducible EasyDroid problem.
+title: "[bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please remove personal data from logs and reports.
+        For security issues use the private process in SECURITY.md instead.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the failure and what you expected.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the emulator
+        2. Install …
+        3. Open …
+    validations:
+      required: true
+
+  - type: input
+    id: app-version
+    attributes:
+      label: EasyDroid version / commit
+      placeholder: 0.1.0 or commit hash
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2 (26100)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: accel
+    attributes:
+      label: Acceleration
+      options:
+        - WHPX enabled and working
+        - WHPX available but errors
+        - WHPX not available
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: layer
+    attributes:
+      label: Translation layer
+      description: None, libhoudini, or libndk, including version if known.
+      placeholder: libndk (from official image X)
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / report
+      description: Paste the redacted report (Reports → Analyze), relevant QEMU log tail, and the exact error.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I did not include libhoudini/libndk binaries or proprietary files.
+          required: true
+        - label: I reviewed the report and removed personal data.
+          required: true
+        - label: I searched existing issues.
+          required: true
