@@ -1,9 +1,11 @@
 # Architecture
 
-EasyDroid is a Windows x86_64 Android emulator stack. It combines QEMU/WHPX as
-the virtual machine, ANGLE as the OpenGL ES renderer, a LineageOS guest, a
-Rust + Tauri desktop shell, and an optional proprietary ARM translation layer
-that is installed separately.
+EasyDroid is a cross-platform-oriented Android emulator stack. The first target
+is Windows x86_64, combining QEMU/WHPX as the virtual machine, ANGLE as the
+OpenGL ES renderer, a LineageOS guest, and a Rust + Tauri desktop shell. The
+accelerator, renderer, and host layer are kept replaceable so additional hosts
+can be supported later. An optional proprietary ARM translation layer is
+installed separately.
 
 > Status: the shell, plugin runtime, report analyzer, patch schema and
 > installer tooling are implemented. The QEMU/ANGLE/LineageOS boot path is
@@ -11,21 +13,35 @@ that is installed separately.
 
 ## Components
 
-```text
-┌──────────────────────────── Tauri application ────────────────────────────┐
-│ TypeScript UI                Rust host                                    │
-│  dashboard / logs            config + data paths                          │
-│  plugins / reports           permission-checked plugin tokens             │
-│  settings                    QEMU argv + child process + log tails        │
-└───────────┬──────────────────────────┬───────────────────────┬────────────┘
-            │ IPC (invoke)             │ spawn                 │ spawn
-            ▼                          ▼                       ▼
-   plugin JS in webview        qemu-system-x86_64.exe    python -m easydroid_reports
-   (trusted, token-scoped)     + WHPX + ANGLE (EGL/GLES)  (redact + classify)
-                                      │
-                                      ▼
-                              system.img / vendor.img / userdata.img
-                              (LineageOS build, template kernel/initrd)
+```mermaid
+flowchart LR
+  subgraph Desktop["Desktop shell · Rust + Tauri"]
+    UI["TypeScript UI"]
+    HOST["Rust host<br/>config · plugin grants · process control"]
+  end
+
+  subgraph Runtime["Runtime"]
+    QEMU["QEMU<br/>WHPX (current) / replaceable accelerator"]
+    ANGLE["ANGLE<br/>EGL / GLES"]
+  end
+
+  subgraph Guest["Guest"]
+    IMAGES["LineageOS images<br/>system · vendor · userdata"]
+    APPS["Android apps"]
+  end
+
+  PY["Python analyzer"]
+  PLUGINS["Plugins (MIT)"]
+  LAYER["libhoudini / libndk<br/>proprietary, opt-in"]
+
+  UI -->|IPC| HOST
+  HOST --> QEMU
+  HOST --> PY
+  HOST -.-> PLUGINS
+  QEMU --> ANGLE
+  QEMU --> IMAGES
+  IMAGES --> APPS
+  HOST -.-> LAYER
 ```
 
 - **Frontend** (`apps/desktop`): vanilla TypeScript, no UI framework. Tauri 2.

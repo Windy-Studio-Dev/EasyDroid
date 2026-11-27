@@ -12,7 +12,7 @@
 | [licensing.md](licensing.md) | MIT/trademark, QEMU GPL, ANGLE, LineageOS, proprietary layers |
 | [roadmap.md](roadmap.md) | milestones, near-term work, risks |
 
-Entry points: [README](../README.md) · [中文说明](../README.zh-CN.md) ·
+Entry points: [中文 README](../README.md) · [English README](../README.en.md) ·
 [CONTRIBUTING](../CONTRIBUTING.md) · [SECURITY](../SECURITY.md).
 
 SPDX-License-Identifier: MIT

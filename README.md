@@ -2,131 +2,109 @@
 
 [![CI](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
-[![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)](#)
+[![Platform: cross-platform](https://img.shields.io/badge/platform-cross--platform-4B5563.svg)](#)
 
-An open-source Android emulator for **Windows on x86_64**, built around QEMU
-with WHPX acceleration and ANGLE as the GLES renderer, with LineageOS system
-images and a Rust + Tauri desktop frontend.
+EasyDroid 是一个开源的 Android 模拟器：QEMU 提供虚拟化，ANGLE 提供 OpenGL ES
+渲染，LineageOS 提供系统，Rust + Tauri 提供桌面界面。项目以 **Windows
+x86_64** 为首个目标平台，但主机层、渲染后端和界面保持可替换，不局限于单一平台。
 
-> **Project status: early scaffold.** The repository currently contains the
-> application shell, the plugin runtime, the crash-report analyzer, the patch
-> pipeline and CI scaffolding. The QEMU/ANGLE/LineageOS integration is being
-> brought up incrementally; see [docs/roadmap.md](docs/roadmap.md).
+[English](README.en.md) · [文档](docs/README.md) · [路线图](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md)
 
-[中文说明](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Building](docs/building.md) · [Plugins](docs/plugins.md) · [Roadmap](docs/roadmap.md)
+> 当前状态：早期骨架。桌面端、插件系统、错误报告和安装器已经可用；QEMU /
+> ANGLE / LineageOS 的启动链路仍在开发中，见 [路线图](docs/roadmap.md)。
 
-## What it is
+## 架构
 
-| Layer | Choice |
-| --- | --- |
-| Virtualization | QEMU (`qemu-system-x86_64`) with the WHPX accelerator |
-| Rendering | ANGLE (OpenGL ES over Direct3D 11), exposed to QEMU as EGL/GLES |
-| Guest system | LineageOS built for a custom x86_64 emulator target |
-| Frontend | Rust + Tauri 2, vanilla TypeScript UI |
-| ARM compatibility | libhoudini or libndk translation layer, installed separately |
-| Error reports | Python analyzer (`easydroid-reports`) with redaction + classification |
-| CI/CD | GitHub Actions (lint/test, Windows installer, separate QEMU/LineageOS pipelines) |
+```mermaid
+flowchart LR
+  subgraph Desktop["桌面端 · Rust + Tauri"]
+    UI["TypeScript 界面"]
+    HOST["Rust 主机层<br/>配置 · 插件授权 · 进程控制"]
+  end
 
-```text
-+----------------------------- Tauri app (Rust) ------------------------------+
-|  UI (TypeScript)         Plugin runtime        Emulator controller           |
-|  dashboard / plugins     manifests, tokens,    QEMU args, process, logs      |
-|  reports / settings      permission grants                                   |
-+----------------+------------------+-----------------------------+------------+
-                 |                  |                             |
-        Python sidecar       plugin packages               qemu-system-x86_64
-   (parse, redact, classify)  (MIT, user-installed)     + WHPX + ANGLE (EGL/GLES)
-                                                             |
-                                                    LineageOS system images
+  subgraph Runtime["虚拟化与渲染"]
+    QEMU["QEMU<br/>WHPX（当前）/ 可替换加速后端"]
+    ANGLE["ANGLE<br/>OpenGL ES → Direct3D 11"]
+  end
+
+  subgraph Guest["Android 客机"]
+    IMAGES["LineageOS 镜像<br/>system · vendor · userdata"]
+    APPS["Android 应用<br/>x86_64 · ARM 需转译层"]
+  end
+
+  PY["Python 错误分析器<br/>解析 · 脱敏 · 分类"]
+  PLUGINS["插件<br/>MIT · 声明式权限"]
+  LAYER["libhoudini / libndk<br/>专有 · 用户按需安装"]
+
+  UI -->|Tauri IPC| HOST
+  HOST -->|启动 · 停止 · 日志| QEMU
+  HOST -->|调用| PY
+  HOST -.->|加载| PLUGINS
+  QEMU --> ANGLE
+  QEMU --> IMAGES
+  IMAGES --> APPS
+  HOST -.->|安装 / 检测| LAYER
 ```
 
-## Repository layout
+## 组成
 
-```text
-Cargo.toml               Cargo workspace root (has [workspace], no [package])
-apps/desktop/src/        TypeScript UI (Vite)
-apps/desktop/src-tauri/  Tauri 2 Rust shell (package easydroid-desktop)
-crates/easydroid-core/   config, paths, QEMU launch spec, process control, reports
-crates/easydroid-plugin/ plugin manifest, validation, discovery, install
-python/                  crash/log reporter (stdlib only, MIT)
-patches/                 MIT-licensed compatibility patches + schemas (no binaries)
-installer/windows/       Inno Setup packaging + opt-in translation-layer downloader
-qemu/                    QEMU patch series and Windows/WHPX build scripts
-angle/                   ANGLE build notes and scripts (external source)
-system/                  LineageOS local manifest, device overlay, build pipeline
-docs/                    architecture, licensing, plugin API, error reporting, etc.
-schemas/                 JSON Schemas for plugin manifests, patches, reports
-```
+| 层 | 当前实现 | 说明 |
+| --- | --- | --- |
+| 虚拟化 | QEMU + WHPX | 主机加速层可替换，Windows 为首个目标 |
+| 渲染 | ANGLE（D3D11） | 以 EGL/GLES 提供给 QEMU |
+| 系统 | LineageOS x86_64 | 镜像独立构建，不随仓库分发 |
+| 桌面端 | Rust + Tauri 2，TypeScript | 控制台、插件、报告、设置 |
+| ARM 兼容 | libhoudini / libndk | 专有组件，安装器按需下载，仓库不包含 |
+| 错误报告 | Python，仅标准库 | 日志/墓碑解析、脱敏、分类 |
 
-The root manifest is workspace-only: it declares members and shared
-dependencies. The Tauri app crate is `apps/desktop/src-tauri`; `cargo build`
-from the root builds all three members. See
-[`apps/desktop/README.md`](apps/desktop/README.md) for the desktop layout.
+## 快速开始
 
-## Quick start (development)
-
-Prerequisites: Windows 10/11 x64, Visual Studio Build Tools with the Desktop C++
-workload and Windows SDK, Rust 1.82+, Node.js 20+ and pnpm, Python 3.9+,
-WebView2. WHPX requires the *Windows Hypervisor Platform* Windows feature and
-virtualization enabled in firmware.
+前置条件：Windows 10/11 x64、Visual Studio Build Tools（C++ 桌面工作负载与
+Windows SDK）、Rust 1.82+、Node.js 20+ 与 pnpm、Python 3.9+、WebView2；WHPX
+需要开启“Windows 虚拟机监控程序平台”并在固件中启用虚拟化。
 
 ```powershell
 git clone https://github.com/Windy-Xiaofei/easydroid.git
 cd easydroid
 pnpm --dir apps/desktop install
-cargo test --workspace
+cargo check --workspace
 python -m unittest discover -s python/tests -v
 
-# run the desktop app (frontend dev server + Tauri)
+# 启动桌面端（前端 dev server + Tauri）
 pnpm --dir apps/desktop tauri dev
 ```
 
-The QEMU binary and LineageOS images are not built by `cargo build`; see
-[docs/building.md](docs/building.md). Without them the UI still runs, and the
-environment panel reports exactly what is missing.
+QEMU、ANGLE 与 LineageOS 镜像不在 `cargo build` 中构建，详见
+[构建文档](docs/building.md)。没有这些组件时界面仍可运行，环境面板会列出缺失项。
 
-## Plugins
+## 项目结构
 
-The frontend ships a plugin runtime:
+```text
+Cargo.toml               Cargo Workspace 根清单（[workspace]，无 [package]）
+apps/desktop/src/        TypeScript 界面
+apps/desktop/src-tauri/  Tauri 2 Rust 壳（包名 easydroid-desktop）
+crates/                  主机核心库与插件运行时
+python/                  崩溃/日志报告分析器
+patches/                 MIT 兼容性补丁（不含二进制）
+installer/               Windows 安装器与转译层下载器
+qemu/ angle/ system/     QEMU、ANGLE、LineageOS 构建脚手架
+docs/                    架构、构建、插件、许可证等文档
+```
 
-- plugin = a folder with `plugin.json` (manifest) and a JavaScript entry point;
-- declarative permissions (`emulator.control`, `emulator.logs`,
-  `reports.create`, `storage.read`, `network.access`);
-- the Rust side issues a per-plugin token and enforces permissions on every
-  plugin call; plugins never receive another plugin's token;
-- install from a local folder, enable/disable, persisted state.
+## 插件与补丁
 
-See [docs/plugins.md](docs/plugins.md) and the JSON Schema in
-[schemas/plugin.schema.json](schemas/plugin.schema.json).
+插件是带有 `plugin.json` 和 JavaScript 入口的本地目录，使用声明式权限；Rust
+端为每个插件签发独立令牌，并在每次调用时校验权限。示例见
+[`examples/plugins/hello-world`](examples/plugins/hello-world)。
 
-## Compatibility patches
+`patches/` 存放修复应用兼容性的 MIT 补丁；libhoudini / libndk 等专有二进制
+永远不进入仓库，由安装器在用户确认后从官方来源下载并校验 SHA-256。
 
-`patches/` holds MIT-licensed patches that fix applications which do not run
-under the translation layer (for example properties, wrappers, or shims). Each
-patch has metadata describing the app, the translation layer and the source.
-The repository never contains libhoudini, libndk, or any extracted proprietary
-binary. See [patches/README.md](patches/README.md).
+## 许可证
 
-The installer is where ARM support is set up: the user explicitly opts in, the
-installer shows the third-party license, downloads the layer from official
-sources, verifies a pinned SHA-256, and records a manifest. See
-[installer/README.md](installer/README.md).
-
-## Licensing and branding
-
-- Source code authored for EasyDroid: **MIT** (standard MIT text in
-  [`LICENSE`](LICENSE)).
-- The **EasyDroid name and logo are not licensed as trademarks**; forks must
-  be rebranded. See [TRADEMARK.md](TRADEMARK.md).
-- QEMU is GPL-2.0-or-later; distributed emulator binaries must comply with the
-  GPL, including source availability. ANGLE, LineageOS and Tauri keep their own
-  licenses. See [NOTICE](NOTICE) and [docs/licensing.md](docs/licensing.md).
-- libhoudini/libndk are proprietary and are never redistributed by this
-  project.
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see
-[SECURITY.md](SECURITY.md). By contributing you agree your code is licensed
-under MIT (patches derived from GPL components are published under the
-compatible GPL terms described in docs/licensing.md).
+- EasyDroid 自有源码：**MIT**，见 [`LICENSE`](LICENSE)。
+- **EasyDroid 名称与 Logo 不作为商标授权**，分支需重命名，见
+  [`TRADEMARK.md`](TRADEMARK.md)。
+- QEMU 为 GPL-2.0-or-later；ANGLE、LineageOS、Tauri 遵循各自许可证。详见
+  [`NOTICE`](NOTICE) 与 [`docs/licensing.md`](docs/licensing.md)。
+- libhoudini / libndk 为专有软件，本项目不重新分发。
