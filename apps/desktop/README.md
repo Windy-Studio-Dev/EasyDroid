@@ -16,6 +16,7 @@ apps/desktop/
     src/commands.rs        app_info, emulator, plugins, reports, open_path
     tauri.conf.json        bundle, window, CSP, NSIS settings
     capabilities/          Tauri capability set (core + dialog)
+    icons/                 app icons incl. easydroid.svg master artwork
   index.html
   package.json
   pnpm-lock.yaml

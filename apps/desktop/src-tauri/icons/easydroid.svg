@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>easydroid</title>
+  <g stroke="none">
+    <!-- Emulator window -->
+    <rect x="76" y="65" width="360" height="310"
+          rx="48" fill="#142B52"/>
+    <rect x="97" y="119" width="318" height="229"
+          rx="28" fill="#0C1D38"/>
+
+    <!-- Window controls -->
+    <circle cx="112" cy="94" r="8" fill="#FF5B65"/>
+    <circle cx="139" cy="94" r="8" fill="#FFC34D"/>
+    <circle cx="166" cy="94" r="8" fill="#3DDC84"/>
+
+    <!-- Android antennae -->
+    <path d="M204 153 L184 119 M308 153 L328 119"
+          stroke="#3DDC84" stroke-width="11"
+          stroke-linecap="round" fill="none"/>
+
+    <!-- Android head -->
+    <path d="M169 222 A87 87 0 0 1 343 222 Z"
+          fill="#3DDC84"/>
+    <circle cx="216" cy="185" r="7" fill="#FFFFFF"/>
+    <circle cx="296" cy="185" r="7" fill="#FFFFFF"/>
+
+    <!-- Android body -->
+    <rect x="174" y="230" width="164" height="112"
+          rx="13" fill="#3DDC84"/>
+    <rect x="151" y="230" width="20" height="90"
+          rx="10" fill="#3DDC84"/>
+    <rect x="341" y="230" width="20" height="90"
+          rx="10" fill="#3DDC84"/>
+
+    <!-- Orbit -->
+    <path d="M63 278 C85 342 390 346 451 229"
+          fill="none" stroke="#168BFF"
+          stroke-width="19" stroke-linecap="round"/>
+
+    <!-- Play symbol -->
+    <path d="M377 257 L426 286 L377 315 Z"
+          fill="#168BFF" stroke="#FFFFFF"
+          stroke-width="5" stroke-linejoin="round"/>
+
+    <!-- Wordmark -->
+    <text x="256" y="447" text-anchor="middle"
+          font-family="Arial, sans-serif"
+          font-size="57" font-weight="800"
+          letter-spacing="-3">
+      <tspan fill="#142B52">easy</tspan><tspan fill="#3DDC84">droid</tspan>
+    </text>
+  </g>
+</svg>
