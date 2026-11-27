@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check for device tree
         id: device
@@ -67,7 +67,7 @@ jobs:
 
       - name: Upload images
         if: steps.device.outputs.present == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lineage-easydroid-x86_64
           path: |
