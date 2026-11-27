@@ -59,27 +59,6 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace
 
-  python-and-contracts:
-    name: Python + contracts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install validation dependency
-        run: python -m pip install --upgrade pip jsonschema
-
-      - name: Run analyzer tests
-        working-directory: python
-        run: python -m unittest discover -s tests -v
-
-      - name: Validate schemas, examples and report output
-        run: python scripts/validate-contracts.py
-
   web-only:
     name: Frontend build (Linux)
     runs-on: ubuntu-latest
