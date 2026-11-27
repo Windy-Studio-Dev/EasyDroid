@@ -1,5 +1,9 @@
 # EasyDroid
 
+[![CI](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+[![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)](#)
+
 An open-source Android emulator for **Windows on x86_64**, built around QEMU
 with WHPX acceleration and ANGLE as the GLES renderer, with LineageOS system
 images and a Rust + Tauri desktop frontend.
@@ -39,7 +43,9 @@ images and a Rust + Tauri desktop frontend.
 ## Repository layout
 
 ```text
-apps/desktop/            Tauri 2 application (Rust backend + TypeScript UI)
+Cargo.toml               Cargo workspace root (has [workspace], no [package])
+apps/desktop/src/        TypeScript UI (Vite)
+apps/desktop/src-tauri/  Tauri 2 Rust shell (package easydroid-desktop)
 crates/easydroid-core/   config, paths, QEMU launch spec, process control, reports
 crates/easydroid-plugin/ plugin manifest, validation, discovery, install
 python/                  crash/log reporter (stdlib only, MIT)
@@ -51,6 +57,11 @@ system/                  LineageOS local manifest, device overlay, build pipelin
 docs/                    architecture, licensing, plugin API, error reporting, etc.
 schemas/                 JSON Schemas for plugin manifests, patches, reports
 ```
+
+The root manifest is workspace-only: it declares members and shared
+dependencies. The Tauri app crate is `apps/desktop/src-tauri`; `cargo build`
+from the root builds all three members. See
+[`apps/desktop/README.md`](apps/desktop/README.md) for the desktop layout.
 
 ## Quick start (development)
 
@@ -103,7 +114,8 @@ sources, verifies a pinned SHA-256, and records a manifest. See
 
 ## Licensing and branding
 
-- Source code authored for EasyDroid: **MIT**.
+- Source code authored for EasyDroid: **MIT** (standard MIT text in
+  [`LICENSE`](LICENSE)).
 - The **EasyDroid name and logo are not licensed as trademarks**; forks must
   be rebranded. See [TRADEMARK.md](TRADEMARK.md).
 - QEMU is GPL-2.0-or-later; distributed emulator binaries must comply with the

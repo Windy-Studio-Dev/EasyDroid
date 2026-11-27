@@ -1,3 +1,6 @@
+# Cargo workspace root. This file intentionally has no [package] section.
+# The Tauri desktop shell lives in apps/desktop/src-tauri (crate
+# easydroid-desktop); shared Rust libraries live under crates/.
 [workspace]
 resolver = "2"
 members = [

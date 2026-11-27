@@ -1,5 +1,9 @@
 # EasyDroid
 
+[![CI](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+[![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)](#)
+
 一个面向 **Windows x86_64** 的开源安卓模拟器：后端基于 QEMU + WHPX 加速，
 渲染后端使用 ANGLE，系统使用 LineageOS，前端使用 Rust + Tauri。
 
@@ -37,7 +41,9 @@
 ## 仓库结构
 
 ```text
-apps/desktop/            Tauri 2 应用（Rust 后端 + TypeScript 前端）
+Cargo.toml               Cargo Workspace 根清单（[workspace]，不含 [package]）
+apps/desktop/src/        TypeScript 前端（Vite）
+apps/desktop/src-tauri/  Tauri 2 Rust 壳（包名 easydroid-desktop）
 crates/easydroid-core/   配置、路径、QEMU 启动参数、进程控制、报告调用
 crates/easydroid-plugin/ 插件清单、校验、发现、安装
 python/                  崩溃/日志报告分析器（仅标准库，MIT）
@@ -49,6 +55,10 @@ system/                  LineageOS 本地 manifest、设备 overlay、构建流�
 docs/                    架构、许可证、插件 API、错误报告等文档
 schemas/                 插件清单、补丁、报告的 JSON Schema
 ```
+
+根清单只负责 Workspace：声明成员与共享依赖。Tauri 壳位于
+`apps/desktop/src-tauri`；在根目录执行 `cargo build` 会构建三个成员。桌面端
+布局详见 [`apps/desktop/README.md`](apps/desktop/README.md)。
 
 ## 快速开始（开发）
 
@@ -98,7 +108,7 @@ ARM 支持在安装程序中配置：用户明确同意、看到第三方许可�
 
 ## 许可证与品牌
 
-- EasyDroid 自有源码：**MIT**。
+- EasyDroid 自有源码：**MIT**（标准 MIT 文本见 [`LICENSE`](LICENSE)）。
 - **EasyDroid 名称与 Logo 不作为商标授权**，分支必须重命名。见
   [TRADEMARK.md](TRADEMARK.md)。
 - QEMU 为 GPL-2.0-or-later，分发模拟器二进制必须遵守 GPL（含源码可得性）。
