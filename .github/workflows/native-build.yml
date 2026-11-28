@@ -61,15 +61,21 @@ jobs:
           Write-Host "Using Windows SDK $($sdk.Name)"
 
           # Some runner images register a newer SDK version than they ship.
-          # Point that version at the newest installed SDK so ANGLE's
-          # setup_toolchain.py finds the expected include/lib directories.
+          # Fill missing version subdirectories from the newest installed SDK
+          # so ANGLE's setup_toolchain.py finds include/lib paths.
+          $registeredVersion = '10.0.28000.0'
           foreach ($kind in 'Include', 'Lib') {
             $root = Join-Path $kits $kind
-            $registered = Join-Path $root '10.0.28000.0'
-            $installed = Get-ChildItem $root -Directory | Sort-Object Name -Descending | Select-Object -First 1
-            if ($installed -and -not (Test-Path $registered)) {
-              New-Item -ItemType Junction -Path $registered -Target $installed.FullName | Out-Null
-              Write-Host "Linked $kind\10.0.28000.0 -> $($installed.Name)"
+            $latest = Get-ChildItem $root -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            if (-not $latest) { continue }
+            $registeredRoot = Join-Path $root $registeredVersion
+            New-Item -ItemType Directory -Force $registeredRoot | Out-Null
+            foreach ($sub in Get-ChildItem $latest.FullName -Directory) {
+              $link = Join-Path $registeredRoot $sub.Name
+              if (-not (Test-Path $link)) {
+                New-Item -ItemType Junction -Path $link -Target $sub.FullName | Out-Null
+                Write-Host "Linked $kind\$registeredVersion\$($sub.Name) -> $($latest.Name)\$($sub.Name)"
+              }
             }
           }
 
