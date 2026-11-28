@@ -18,7 +18,7 @@ concurrency:
 jobs:
   angle:
     name: Build ANGLE (Windows x64)
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 240
     env:
       DEPOT_TOOLS_WIN_TOOLCHAIN: "0"
@@ -143,7 +143,7 @@ jobs:
   qemu:
     name: Build QEMU (WHPX + ANGLE)
     needs: angle
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
