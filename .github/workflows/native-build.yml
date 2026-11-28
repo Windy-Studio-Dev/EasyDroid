@@ -194,7 +194,10 @@ jobs:
         shell: pwsh
         run: |
           $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Directory |
-            Sort-Object Name -Descending | Select-Object -First 1
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          if (-not $sdk) { throw 'No versioned Windows SDK include directory found' }
           Copy-Item (Join-Path $sdk.FullName 'um\WinHv*.h') 'C:\msys64\mingw64\include' -Force
 
       - name: Build QEMU
