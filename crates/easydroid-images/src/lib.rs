@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod catalog;
 
-pub use catalog::{catalogue, source_for, ComponentKind, ComponentSource, Mirror};
+pub use catalog::{bootstrap_order, catalogue, source_for, ComponentKind, ComponentSource, Mirror};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};

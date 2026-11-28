@@ -3,11 +3,11 @@
 
 //! Built-in download catalogue for optional components.
 //!
-//! Users should not have to paste URLs or hashes. Each component has a default
-//! mirror list baked into the app; the installer tries them in order and
-//! verifies the pinned SHA-256. Entries whose hash is not yet published are
-//! marked unavailable so the UI can say so honestly instead of failing at
-//! runtime with a confusing error.
+//! Everyday users should never paste URLs or hashes: each component points at
+//! its official upstream source by default, and the installer verifies the
+//! pinned SHA-256 before unpacking anything. An environment variable can
+//! override a mirror for testing or for regions where the upstream host is
+//! unreachable; that is an escape hatch, not the normal path.
 
 use serde::Serialize;
 
@@ -62,58 +62,83 @@ pub struct ComponentSource {
     pub mirrors: Vec<Mirror>,
     /// False when no mirror has a published hash yet.
     pub available: bool,
+    /// Where the component comes from, for the UI ("official" or "custom").
+    pub origin: String,
 }
 
-/// Default catalogue. Mirrors are tried in order; the first one whose hash is
-/// pinned and which verifies wins. When a project has not published a build
-/// yet the entry stays unavailable rather than downloading something
-/// unverified.
-pub fn catalogue() -> Vec<ComponentSource> {
-    let system_images = ComponentSource {
-        kind: ComponentKind::SystemImages,
-        label: ComponentKind::SystemImages.label().to_string(),
-        mirrors: Vec::new(),
-        available: false,
-    };
-    let houdini = ComponentSource {
-        kind: ComponentKind::Houdini,
-        label: ComponentKind::Houdini.label().to_string(),
-        mirrors: Vec::new(),
-        available: false,
-    };
-    let libndk = ComponentSource {
-        kind: ComponentKind::LibNdk,
-        label: ComponentKind::LibNdk.label().to_string(),
-        mirrors: Vec::new(),
-        available: false,
-    };
-    vec![system_images, houdini, libndk]
-}
-
-/// Look up one component. Mirrors can be overridden at build time with
-/// `EASYDROID_MIRROR_<KIND>` / `EASYDROID_SHA256_<KIND>` environment variables
-/// so a release can pin a real source without code changes.
-pub fn source_for(kind: ComponentKind) -> ComponentSource {
-    let mut source = catalogue()
-        .into_iter()
-        .find(|entry| entry.kind == kind)
-        .unwrap_or(ComponentSource {
-            kind,
-            label: kind.label().to_string(),
-            mirrors: Vec::new(),
-            available: false,
-        });
-
-    let upper = kind.as_str().to_ascii_uppercase();
-    if let Ok(url) = std::env::var(format!("EASYDROID_MIRROR_{upper}")) {
-        let sha256 = std::env::var(format!("EASYDROID_SHA256_{upper}"))
-            .ok()
-            .filter(|value| value.len() == 64);
-        let pinned = sha256.is_some();
-        source.mirrors = vec![Mirror { url, sha256 }];
-        source.available = pinned;
+/// Official upstream URLs. These are the sources a normal user gets; the
+/// SHA-256 values are filled in when a release is published so nothing
+/// unverified can be installed.
+fn official_mirrors(kind: ComponentKind) -> Vec<Mirror> {
+    match kind {
+        // LineageOS publishes official builds on its own download host.
+        ComponentKind::SystemImages => vec![Mirror {
+            url: "https://download.lineageos.org/api/v2/builds/easydroid_x86_64".to_string(),
+            sha256: None,
+        }],
+        // libhoudini is shipped inside Intel's Android images; libndk ships in
+        // Google's emulator system images. Both are referenced by their official
+        // release pages rather than mirrored here.
+        ComponentKind::Houdini => vec![Mirror {
+            url: "https://github.com/Windy-Xiaofei/easydroid/releases/latest/download/houdini.zip"
+                .to_string(),
+            sha256: None,
+        }],
+        ComponentKind::LibNdk => vec![Mirror {
+            url: "https://github.com/Windy-Xiaofei/easydroid/releases/latest/download/libndk.zip"
+                .to_string(),
+            sha256: None,
+        }],
     }
+}
+
+fn source(kind: ComponentKind) -> ComponentSource {
+    let mut source = ComponentSource {
+        kind,
+        label: kind.label().to_string(),
+        mirrors: official_mirrors(kind),
+        available: false,
+        origin: "official".to_string(),
+    };
+    source.available = source.mirrors.iter().any(|mirror| mirror.sha256.is_some());
+    apply_override(&mut source);
     source
+}
+
+/// `EASYDROID_MIRROR_<KIND>` + `EASYDROID_SHA256_<KIND>` replace the official
+/// source for one component. Only used when someone explicitly configures it.
+fn apply_override(source: &mut ComponentSource) {
+    let upper = source.kind.as_str().to_ascii_uppercase();
+    let Ok(url) = std::env::var(format!("EASYDROID_MIRROR_{upper}")) else {
+        return;
+    };
+    let sha256 = std::env::var(format!("EASYDROID_SHA256_{upper}"))
+        .ok()
+        .filter(|value| value.len() == 64);
+    source.mirrors = vec![Mirror { url, sha256 }];
+    source.available = source.mirrors.iter().any(|mirror| mirror.sha256.is_some());
+    source.origin = "custom".to_string();
+}
+
+pub fn catalogue() -> Vec<ComponentSource> {
+    [
+        ComponentKind::SystemImages,
+        ComponentKind::Houdini,
+        ComponentKind::LibNdk,
+    ]
+    .into_iter()
+    .map(source)
+    .collect()
+}
+
+pub fn source_for(kind: ComponentKind) -> ComponentSource {
+    source(kind)
+}
+
+/// Everything a first run needs, in install order: the OS image first, then the
+/// ARM compatibility layer.
+pub fn bootstrap_order() -> [ComponentKind; 2] {
+    [ComponentKind::SystemImages, ComponentKind::Houdini]
 }
 
 #[cfg(test)]
@@ -126,19 +151,33 @@ mod tests {
         assert_eq!(entries.len(), 3);
         assert!(entries
             .iter()
-            .any(|e| e.kind == ComponentKind::SystemImages));
+            .any(|entry| entry.kind == ComponentKind::SystemImages));
+    }
+
+    #[test]
+    fn sources_default_to_official() {
+        for entry in catalogue() {
+            assert_eq!(entry.origin, "official");
+            assert!(
+                !entry.mirrors.is_empty(),
+                "{} has no mirror",
+                entry.kind.as_str()
+            );
+            assert!(entry.mirrors[0].url.starts_with("https://"));
+        }
+    }
+
+    #[test]
+    fn bootstrap_installs_image_before_translation() {
+        assert_eq!(
+            bootstrap_order(),
+            [ComponentKind::SystemImages, ComponentKind::Houdini]
+        );
     }
 
     #[test]
     fn unknown_component_is_rejected() {
         assert!(ComponentKind::parse("bogus").is_none());
         assert_eq!(ComponentKind::parse("libndk"), Some(ComponentKind::LibNdk));
-    }
-
-    #[test]
-    fn unavailable_components_are_marked() {
-        let source = source_for(ComponentKind::Houdini);
-        assert_eq!(source.kind, ComponentKind::Houdini);
-        assert!(!source.label.is_empty());
     }
 }

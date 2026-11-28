@@ -22,6 +22,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use tauri::{Emitter, State};
 
+use crate::embed::EmbedState;
 use crate::state::{AppState, Grant};
 
 #[derive(Debug, Serialize)]
@@ -232,6 +233,83 @@ pub fn tail_log(
         kind.as_deref().unwrap_or("qemu"),
         lines.unwrap_or(200),
     )
+}
+
+/// One-click bootstrap: download and install everything a first run needs.
+///
+/// The UI calls this from the Start button, so a fresh install becomes usable
+/// without the user opening Settings, choosing mirrors or pasting hashes.
+#[tauri::command]
+pub async fn bootstrap_components(
+    state: State<'_, AppState>,
+    window: tauri::Window,
+) -> Result<BootstrapResult, String> {
+    let images_target = state.paths.images_dir();
+    let translation_target = state.paths.translation_dir();
+    let env = probe_environment(state.inner(), &state.config()?)?;
+    let needs_images = !env.system_image_present;
+    let needs_translation = env.translation_layer_files == 0;
+    let config = state.config()?;
+    let kind = config.translation_layer;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let emit = |component: &str, stage: &str, percent: u8| {
+            let _ = window.emit(
+                "install-progress",
+                json!({ "component": component, "stage": stage, "percent": percent }),
+            );
+        };
+
+        let mut installed: Vec<String> = Vec::new();
+
+        if needs_images {
+            emit("system_images", "downloading", 10);
+            let outcome = install_from_catalogue(
+                easydroid_images::ComponentKind::SystemImages,
+                &images_target,
+            )
+            .map_err(|error| format!("系统镜像安装失败：{error}"))?;
+            emit("system_images", "done", 100);
+            installed.push(format!("{} 个镜像文件", outcome));
+        }
+
+        if needs_translation {
+            let component = match kind {
+                easydroid_core::TranslationLayer::LibNdk => easydroid_images::ComponentKind::LibNdk,
+                _ => easydroid_images::ComponentKind::Houdini,
+            };
+            emit(component.as_str(), "downloading", 15);
+            install_translation_from_catalogue(component, &translation_target)
+                .map_err(|error| format!("兼容层安装失败：{error}"))?;
+            emit(component.as_str(), "done", 100);
+            installed.push("ARM 兼容层".to_string());
+        }
+
+        Ok(BootstrapResult { installed })
+    })
+    .await
+    .map_err(|error| format!("bootstrap task failed: {error}"))?
+}
+
+/// Reparent the QEMU SDL window into the placeholder window rendered by the
+/// UI. Best effort: if it fails the emulator keeps its own window.
+#[tauri::command]
+pub fn embed_emulator(state: State<'_, AppState>) -> Result<EmbedState, String> {
+    let pid = match state.emulator_status()?.pid {
+        Some(pid) => pid,
+        None => return Err("emulator is not running".into()),
+    };
+    Ok(state.embed.embed(pid, std::time::Duration::from_secs(12)))
+}
+
+#[tauri::command]
+pub fn resize_embed(state: State<'_, AppState>, width: i32, height: i32) -> EmbedState {
+    state.embed.resize(width, height)
+}
+
+#[tauri::command]
+pub fn release_embed(state: State<'_, AppState>) -> EmbedState {
+    state.embed.release()
 }
 
 #[tauri::command]
@@ -990,6 +1068,93 @@ fn require(grant: &Grant, permission: Permission) -> Result<(), String> {
 
 fn to_value(value: impl Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|error| error.to_string())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapResult {
+    pub installed: Vec<String>,
+}
+
+/// Download the first pinned mirror for `kind` and install it. Returns how many
+/// files landed.
+fn install_from_catalogue(
+    kind: easydroid_images::ComponentKind,
+    target: &Path,
+) -> Result<usize, String> {
+    let source = easydroid_images::source_for(kind);
+    let mirror = source
+        .mirrors
+        .iter()
+        .find(|mirror| mirror.sha256.is_some())
+        .ok_or_else(|| format!("{} 的官方下载尚未配置校验值", source.label))?;
+    let archive = download_component(&mirror.url, kind.as_str())?;
+    let result = easydroid_images::install_archive(
+        &archive,
+        mirror.sha256.as_deref().unwrap_or_default(),
+        target,
+    );
+    let _ = std::fs::remove_file(&archive);
+    result
+        .map(|outcome| outcome.images.len())
+        .map_err(|error| error.to_string())
+}
+
+fn install_translation_from_catalogue(
+    kind: easydroid_images::ComponentKind,
+    target: &Path,
+) -> Result<(), String> {
+    let source = easydroid_images::source_for(kind);
+    let mirror = source
+        .mirrors
+        .iter()
+        .find(|mirror| mirror.sha256.is_some())
+        .ok_or_else(|| format!("{} 的官方下载尚未配置校验值", source.label))?;
+    let translation_kind = match kind {
+        easydroid_images::ComponentKind::LibNdk => TranslationKind::LibNdk,
+        _ => TranslationKind::Houdini,
+    };
+    let archive = download_component(&mirror.url, kind.as_str())?;
+    let result = install_archive(
+        translation_kind,
+        &archive,
+        mirror.sha256.as_deref().unwrap_or_default(),
+        target,
+    );
+    let _ = std::fs::remove_file(&archive);
+    result.map(|_| ()).map_err(|error| error.to_string())
+}
+
+fn download_component(url: &str, tag: &str) -> Result<PathBuf, String> {
+    if !url.starts_with("https://") {
+        return Err("downloads must use HTTPS".into());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(1800))
+        .build()
+        .map_err(|error| format!("could not create the HTTP client: {error}"))?;
+    let response = client
+        .get(url)
+        .send()
+        .map_err(|error| format!("download failed: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("download failed with HTTP {}", response.status()));
+    }
+    let path = std::env::temp_dir().join(format!(
+        "easydroid-{tag}-{}-{}.zip",
+        std::process::id(),
+        epoch_millis()
+    ));
+    let mut file = File::create(&path)
+        .map_err(|error| format!("could not create {}: {error}", path.display()))?;
+    let mut limited = response.take(MAX_IMAGE_DOWNLOAD_BYTES + 1);
+    let copied = std::io::copy(&mut limited, &mut file)
+        .map_err(|error| format!("could not save the download: {error}"))?;
+    if copied > MAX_IMAGE_DOWNLOAD_BYTES {
+        let _ = std::fs::remove_file(&path);
+        return Err("download is larger than the safety limit".into());
+    }
+    Ok(path)
 }
 
 fn read_text_limited(path: &Path, limit: u64) -> Result<String, String> {

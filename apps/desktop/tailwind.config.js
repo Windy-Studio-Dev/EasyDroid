@@ -16,14 +16,14 @@ export default {
           border: "#27272a",
         },
         accent: {
-          DEFAULT: "#6366f1",
-          hover: "#818cf8",
-          soft: "rgba(99, 102, 241, 0.12)",
+          DEFAULT: "#2563eb",
+          hover: "#3b82f6",
+          soft: "rgba(37, 99, 235, 0.12)",
         },
         // Secondary hues so the UI is not one flat colour.
         info: {
-          DEFAULT: "#38bdf8",
-          soft: "rgba(56, 189, 248, 0.12)",
+          DEFAULT: "#0ea5e9",
+          soft: "rgba(14, 165, 233, 0.12)",
         },
         success: {
           DEFAULT: "#10b981",

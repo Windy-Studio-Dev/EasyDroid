@@ -51,6 +51,11 @@ export const api = {
     sha256?: string | null;
     acceptLicense: boolean;
   }) => invoke<ImageInstallResult>("install_system_images", params),
+  bootstrap: () => invoke<{ installed: string[] }>("bootstrap_components"),
+  embedEmulator: () => invoke<{ embedded: boolean; message: string }>("embed_emulator"),
+  resizeEmbed: (width: number, height: number) =>
+    invoke<{ embedded: boolean; message: string }>("resize_embed", { width, height }),
+  releaseEmbed: () => invoke<{ embedded: boolean; message: string }>("release_embed"),
   sendKey: (keycode: string, adbPort: number) =>
     invoke<void>("send_key", { keycode, adbPort }),
   openPath: (path: string) => invoke<void>("open_path", { path }),

@@ -478,10 +478,18 @@ function attachDevices(): void {
     state.busy = true;
     render();
     try {
+      // One-click first run: if anything is missing, fetch it before booting.
+      const env = state.info!.environment;
+      if (!env.systemImagePresent || env.translationLayerFiles === 0) {
+        toast("正在自动下载系统组件，请稍候…");
+        await api.bootstrap();
+        await loadInfo();
+      }
       await api.startEmulator();
       state.startedAt = Date.now();
       state.crashSeen = false;
       await loadInfo();
+      void embedEmulator();
       toast("模拟器已启动", "success");
     } catch (error) {
       toast(errorText(error), "error");
@@ -497,6 +505,7 @@ function attachDevices(): void {
     render();
     try {
       await api.stopEmulator();
+      await api.releaseEmbed().catch(() => undefined);
       state.startedAt = null;
       await loadInfo();
       toast("模拟器已停止");
@@ -738,6 +747,37 @@ async function runInstall(kind: InstallKind): Promise<void> {
 }
 
 /* ------------------------------ Crash watch ---------------------------- */
+
+/**
+ * Ask the host to reparent QEMU's window into the emulator surface, then keep
+ * it sized to that area. Failure is non-fatal: QEMU just keeps its own window.
+ */
+async function embedEmulator(): Promise<void> {
+  try {
+    const result = await api.embedEmulator();
+    if (!result.embedded) {
+      toast("未能嵌入模拟器窗口，已使用独立窗口", "warn");
+      return;
+    }
+    observeSurface();
+  } catch {
+    /* keep the standalone window */
+  }
+}
+
+function observeSurface(): void {
+  const surface = byId<HTMLElement>("emulator-surface");
+  if (!surface) return;
+  const sync = () => {
+    const rect = surface.getBoundingClientRect();
+    void api
+      .resizeEmbed(Math.round(rect.width), Math.round(rect.height))
+      .catch(() => undefined);
+  };
+  sync();
+  const observer = new ResizeObserver(sync);
+  observer.observe(surface);
+}
 
 /**
  * Watch the emulator process. When it exits while we believed it was running,

@@ -23,6 +23,7 @@ pub struct Grant {
 pub struct AppState {
     pub paths: AppPaths,
     pub plugins: PluginStore,
+    pub embed: crate::embed::Embedder,
     pub startup_warnings: Vec<String>,
     config: Mutex<AppConfig>,
     emulator: Mutex<EmulatorProcess>,
@@ -72,6 +73,7 @@ impl AppState {
 
         Ok(Self {
             plugins: PluginStore::new(paths.plugins_dir()),
+            embed: crate::embed::Embedder::new(),
             paths,
             startup_warnings: warnings,
             config: Mutex::new(config),

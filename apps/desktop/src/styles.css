@@ -194,8 +194,8 @@
 }
 
 .key-chip:hover {
-  border-color: #6366f1;
-  background: rgba(99, 102, 241, 0.18);
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.18);
   transform: scale(1.04);
 }
 
@@ -255,8 +255,8 @@
   border-radius: 10px;
   border: 1px solid #27272a;
   background:
-    radial-gradient(circle at 30% 20%, rgba(99, 102, 241, 0.08), transparent 55%),
-    radial-gradient(circle at 75% 80%, rgba(56, 189, 248, 0.07), transparent 55%),
+    radial-gradient(circle at 30% 20%, rgba(37, 99, 235, 0.08), transparent 55%),
+    radial-gradient(circle at 75% 80%, rgba(14, 165, 233, 0.07), transparent 55%),
     #0b0b0e;
   overflow: hidden;
 }
@@ -292,7 +292,7 @@
 
 .about-hero {
   background:
-    radial-gradient(circle at 12% 0%, rgba(99, 102, 241, 0.18), transparent 55%),
-    radial-gradient(circle at 88% 100%, rgba(56, 189, 248, 0.12), transparent 55%),
+    radial-gradient(circle at 12% 0%, rgba(37, 99, 235, 0.18), transparent 55%),
+    radial-gradient(circle at 88% 100%, rgba(14, 165, 233, 0.12), transparent 55%),
     #18181b;
 }

@@ -6,6 +6,7 @@
 //! inside the window.
 
 mod commands;
+mod embed;
 mod state;
 
 use tauri::Manager;
@@ -39,6 +40,10 @@ pub fn run() {
             commands::remove_plugin,
             commands::read_text_file,
             commands::open_path,
+            commands::bootstrap_components,
+            commands::embed_emulator,
+            commands::resize_embed,
+            commands::release_embed,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run the EasyDroid desktop app");
