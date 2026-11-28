@@ -13,7 +13,7 @@ import { escapeHtml as esc, toast } from "./toast";
 import type { AppConfig, AppInfo } from "./types";
 
 type Tab = "devices" | "plugins" | "settings" | "about";
-type InstallKind = "system" | "houdini" | "libndk";
+
 
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -34,7 +34,7 @@ const state = {
   startedAt: null as number | null,
   configOpen: false,
   recording: null as string | null,
-  install: {} as Partial<Record<InstallKind, number>>,
+  bootstrap: null as { stage: string; percent: number } | null,
   pluginConsole: [] as string[],
   activePlugins: new Map<string, PluginHandle>(),
   polling: 0,
@@ -154,6 +154,7 @@ function deviceCard(): string {
            </div>`
         : ""
     }
+    ${bootstrapPanel()}
     <div class="flex items-center gap-1.5 mt-4">
       <button class="btn-primary flex-1" id="btn-start" ${running || state.busy || !ready ? "disabled" : ""}>
         ${icon("play", 14)}${state.busy ? "启动中…" : "启动"}
@@ -337,41 +338,8 @@ function pluginsPage(): string {
 
 /* ------------------------------- Settings ------------------------------ */
 
-function installCard(kind: InstallKind, title: string, done: boolean, desc: string): string {
-  const progress = state.install[kind];
-  const busy = progress !== undefined && progress < 100;
-  const statusText = done ? "已安装" : busy ? "正在安装…" : "未安装";
-  const dot = done ? "dot-running" : busy ? "dot-starting" : "dot-stopped";
-
-  const tone = kind === "system" ? "border-l-info" : kind === "houdini" ? "border-l-accent" : "border-l-warn";
-
-  return `
-  <div class="card p-4 border-l-2 ${tone}">
-    <div class="flex items-start justify-between gap-3">
-      <div>
-        <h3 class="text-[14px] font-semibold">${esc(title)}</h3>
-        <p class="text-[12px] text-zinc-500 mt-0.5">${esc(desc)}</p>
-      </div>
-      <span class="badge"><span class="dot ${dot}"></span>${statusText}</span>
-    </div>
-    ${
-      busy
-        ? `<div class="mt-3 h-1 rounded-full bg-surface-base overflow-hidden">
-             <div class="h-full bg-accent rounded-full transition-all duration-300" style="width:${progress}%"></div>
-           </div>`
-        : ""
-    }
-    <div class="mt-3">
-      <button class="btn-primary btn-sm" data-install="${kind}" ${busy ? "disabled" : ""}>
-        ${busy ? "安装中…" : done ? "重新安装" : "一键安装"}
-      </button>
-    </div>
-  </div>`;
-}
-
 function settingsPage(): string {
   const info = state.info!;
-  const env = info.environment;
 
   return `
   <header class="mb-6">
@@ -399,15 +367,6 @@ function settingsPage(): string {
     </div>
   </section>
 
-  <h2 class="text-[14px] font-semibold mb-3 flex items-center gap-2">
-    <span class="section-dot bg-info"></span>系统组件
-  </h2>
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-    ${installCard("system", "系统镜像", env.systemImagePresent, "LineageOS x86_64")}
-    ${installCard("houdini", "Libhoudini", env.translationLayerFiles > 0, "ARM 应用兼容层")}
-    ${installCard("libndk", "libndk", false, "ARM 应用兼容层")}
-  </div>
-
   <section class="card p-5">
     <h2 class="text-[14px] font-semibold mb-3">存储位置</h2>
     <div class="space-y-2 text-[12.5px]">
@@ -416,6 +375,24 @@ function settingsPage(): string {
     </div>
     <button class="btn-ghost btn-sm mt-4" id="btn-open-data">${icon("folder", 14)}打开目录</button>
   </section>`;
+}
+
+/** Progress panel shown on the device card while components download. */
+function bootstrapPanel(): string {
+  const job = state.bootstrap;
+  if (!job) return "";
+
+  return `
+  <div class="bootstrap-panel">
+    <div class="flex items-center justify-between gap-3 mb-2">
+      <span class="text-[12.5px] text-zinc-300">${esc(job.stage)}</span>
+      <span class="text-[12px] font-mono text-zinc-500">${job.percent}%</span>
+    </div>
+    <div class="h-1.5 rounded-full bg-surface-base overflow-hidden">
+      <div class="h-full rounded-full bg-gradient-to-r from-accent to-info transition-all duration-300"
+           style="width:${job.percent}%"></div>
+    </div>
+  </div>`;
 }
 
 /* -------------------------------- About -------------------------------- */
@@ -481,9 +458,7 @@ function attachDevices(): void {
       // One-click first run: if anything is missing, fetch it before booting.
       const env = state.info!.environment;
       if (!env.systemImagePresent || env.translationLayerFiles === 0) {
-        toast("正在自动下载系统组件，请稍候…");
-        await api.bootstrap();
-        await loadInfo();
+        await bootstrapComponents();
       }
       await api.startEmulator();
       state.startedAt = Date.now();
@@ -712,36 +687,24 @@ function attachSettings(): void {
     if (dir) void api.openPath(dir).catch((error) => toast(errorText(error), "error"));
   });
 
-  root.querySelectorAll<HTMLElement>("[data-install]").forEach((element) => {
-    element.addEventListener("click", () => {
-      const kind = element.dataset.install as InstallKind | undefined;
-      if (kind) void runInstall(kind);
-    });
-  });
 }
 
-async function runInstall(kind: InstallKind): Promise<void> {
-  if (state.install[kind] !== undefined) return;
-  state.install[kind] = 10;
+/**
+ * First-run bootstrap: download the system image and ARM compatibility layer
+ * with visible progress, then continue to the actual boot.
+ */
+async function bootstrapComponents(): Promise<void> {
+  state.bootstrap = { stage: "正在准备下载…", percent: 2 };
   render();
   try {
-    if (kind === "system") {
-      await api.installSystemImages({ acceptLicense: true });
-    } else {
-      await api.saveConfig({ ...state.info!.config, translationLayer: kind });
-      await api.installTranslationLayer({ kind, acceptLicense: true });
-    }
-    state.install[kind] = 100;
+    await api.bootstrap();
+    state.bootstrap = { stage: "下载完成", percent: 100 };
     await loadInfo();
-    toast("安装完成", "success");
-  } catch (error) {
-    delete state.install[kind];
-    toast(errorText(error), "error");
   } finally {
     window.setTimeout(() => {
-      delete state.install[kind];
-      if (state.tab === "settings") render();
-    }, 1500);
+      state.bootstrap = null;
+      render();
+    }, 900);
     render();
   }
 }
@@ -895,13 +858,24 @@ async function boot(): Promise<void> {
 
 async function watchInstallProgress(): Promise<void> {
   try {
-    await listen<{ component: string; percent: number }>("install-progress", (event) => {
-      const kind = event.payload.component as InstallKind;
-      if (kind in state.install || ["system", "houdini", "libndk"].includes(kind)) {
-        state.install[kind] = event.payload.percent;
-        if (state.tab === "settings") render();
-      }
-    });
+    await listen<{ component: string; stage: string; percent: number }>(
+      "install-progress",
+      (event) => {
+        if (!state.bootstrap) return;
+        const { component, stage, percent } = event.payload;
+        const label =
+          component === "system_images"
+            ? "正在下载系统镜像"
+            : component === "libndk"
+              ? "正在下载 libndk 兼容层"
+              : "正在下载 Libhoudini 兼容层";
+        state.bootstrap = {
+          stage: stage === "done" ? "安装完成" : `${label}…`,
+          percent: Math.max(state.bootstrap.percent, percent),
+        };
+        if (state.tab === "devices") render();
+      },
+    );
   } catch {
     /* best effort */
   }
