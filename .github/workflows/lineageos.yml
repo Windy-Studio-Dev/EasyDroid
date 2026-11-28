@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: LineageOS branch (for example lineage-20.0)
+        description: LineageOS branch
         required: true
-        default: "lineage-20.0"
+        default: "lineage-23.2"
+      runner:
+        description: Runner label (needs ~250 GB free disk for a full sync)
+        required: true
+        default: "ubuntu-latest"
       confirm:
         description: Type BUILD to acknowledge a multi-hour image build
         required: true
@@ -19,7 +23,7 @@ jobs:
   build:
     name: Build lineage_easydroid_x86_64
     if: ${{ inputs.confirm == 'BUILD' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 360
 
     steps:
@@ -33,6 +37,16 @@ jobs:
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "::notice::The easydroid_x86_64 device tree is not upstreamed yet; images build in a separate workspace. See system/README.md."
+          fi
+
+      - name: Check disk space
+        if: steps.device.outputs.present == 'true'
+        run: |
+          avail=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
+          echo "Available disk: ${avail} GB"
+          if [ "$avail" -lt 220 ]; then
+            echo "::error::Full LineageOS sync/build needs roughly 250 GB free. Use a larger/self-hosted runner via the runner input."
+            exit 1
           fi
 
       - name: Install build dependencies

@@ -28,7 +28,7 @@ graphics (virtio-gpu/gfxstream), SELinux policy, and the native-bridge hooks
 for the optional translation layer.
 
 1. Install the LineageOS build prerequisites and `repo`.
-2. `repo init -u https://github.com/LineageOS/android.git -b lineage-20.0`
+2. `repo init -u https://github.com/LineageOS/android.git -b lineage-23.2`
    (pin the branch in CI).
 3. Add a local manifest that includes the EasyDroid device tree. The tree is
    maintained separately until it is ready to publish; the intended name is
@@ -39,7 +39,8 @@ for the optional translation layer.
 
 The CI workflow (`.github/workflows/lineageos.yml`) is manual and refuses to
 run until `system/device/easydroid_x86_64/BoardConfig.mk` exists, rather than
-pretending to build.
+pretending to build. It also requires a runner with roughly 250 GB free disk;
+GitHub-hosted `ubuntu-latest` is not sufficient for a full sync/build.
 
 ## Licensing
 

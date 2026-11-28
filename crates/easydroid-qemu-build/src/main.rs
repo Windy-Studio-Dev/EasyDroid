@@ -322,6 +322,7 @@ fn build_qemu(
         "--enable-whpx".to_string(),
         "--enable-sdl".to_string(),
         "--enable-opengl".to_string(),
+        "--disable-fdt".to_string(),
         "--disable-werror".to_string(),
         "--disable-docs".to_string(),
         format!("--extra-cflags=-I{angle}/include"),
@@ -330,7 +331,7 @@ fn build_qemu(
     .join(" ");
 
     let script = format!(
-        "set -e\nexport PATH=/mingw64/bin:/usr/bin:$PATH\ncd {}\n../configure {configure}\nmake -j{jobs}\n",
+        "set -e\nexport PATH=/mingw64/bin:/usr/bin:$PATH\ncd {}\n../configure {configure}\nninja -j{jobs} qemu-system-x86_64.exe\n",
         shell_quote(&to_msys(&build_dir))
     );
     let pkgconfig = angle_root.join("lib").join("pkgconfig");
@@ -359,7 +360,40 @@ fn build_qemu(
     let destination = output_dir.join("qemu-system-x86_64.exe");
     fs::copy(&binary, &destination)
         .map_err(|error| format!("could not copy {}: {error}", destination.display()))?;
+    collect_runtime_dlls(bash, &build_dir, output_dir)?;
     Ok(destination)
+}
+
+fn collect_runtime_dlls(bash: &Path, build_dir: &Path, output_dir: &Path) -> Result<(), String> {
+    println!("Collecting QEMU runtime DLLs...");
+    let script = format!(
+        "cd {}\nshopt -s nullglob\nfor round in 1 2 3 4 5; do\n  for f in qemu-system-x86_64.exe *.dll; do ldd \"$f\" 2>/dev/null; done | awk '/=> \\/mingw64/ {{print $3}}' | sort -u | while read -r dep; do cp -f \"$dep\" .; done\ndone\n",
+        shell_quote(&to_msys(build_dir))
+    );
+    run_checked(
+        {
+            let mut cmd = Command::new(bash);
+            cmd.arg("-lc").arg(script);
+            cmd
+        },
+        "QEMU runtime DLL collection",
+    )?;
+
+    let mut copied = 0;
+    for entry in fs::read_dir(build_dir)
+        .map_err(|error| format!("could not list {}: {error}", build_dir.display()))?
+    {
+        let entry = entry.map_err(|error| format!("could not read build entry: {error}"))?;
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("dll") {
+            let destination = output_dir.join(path.file_name().unwrap_or_default());
+            fs::copy(&path, &destination)
+                .map_err(|error| format!("could not copy {}: {error}", destination.display()))?;
+            copied += 1;
+        }
+    }
+    println!("Collected {copied} runtime DLLs");
+    Ok(())
 }
 
 fn write_build_info(

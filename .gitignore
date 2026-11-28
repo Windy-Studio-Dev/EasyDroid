@@ -68,3 +68,6 @@ Desktop.ini
 # Local toolchain bootstrap used during development
 /.tools/
 /rust-check.log
+/angle/build/
+/angle/depot_tools/
+/angle/dist/

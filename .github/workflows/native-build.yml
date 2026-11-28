@@ -207,6 +207,13 @@ jobs:
           name: angle-dist
           path: angle-dist
 
+      - name: Add WHPX headers to MSYS2
+        shell: pwsh
+        run: |
+          $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Directory |
+            Sort-Object Name -Descending | Select-Object -First 1
+          Copy-Item (Join-Path $sdk.FullName 'um\WinHv*.h') 'C:\msys64\mingw64\include' -Force
+
       - name: Build QEMU
         shell: pwsh
         run: |

@@ -35,11 +35,11 @@ override), plus any runtime DLLs next to it.
 
 ## Windows build prerequisites
 
-- MSYS2 with the `mingw-w64-x86_64` toolchain (`gcc`, `pkg-config`, `make`,
-  `ninja`), installed at `C:\msys64` by default;
+- MSYS2 with the `mingw-w64-x86_64` toolchain (`gcc`, `make`, `ninja`,
+  `pkg-config`), installed at `C:\msys64` by default;
 - Python 3 for QEMU's build scripts;
-- ANGLE built for x64: headers plus `libEGL.dll`, `libGLESv2.dll` import
-  libraries (usually `libEGL.dll.a`, `libGLESv2.dll.a` from MinGW);
+- ANGLE built for x64: headers plus `libEGL.dll`, `libGLESv2.dll` and their
+  MSVC import libraries (`libEGL.dll.lib`, `libGLESv2.dll.lib`);
 - the QEMU source tarball for the pinned version;
 - `git` for applying the patch series.
 
@@ -53,17 +53,19 @@ mkdir build && cd build
   --target-list=x86_64-softmmu \
   --enable-whpx --enable-sdl --enable-opengl \
   --disable-werror
-make -j
+ninja qemu-system-x86_64.exe
 ```
+
+The Rust orchestrator runs the same target and copies the executable together
+with its MinGW runtime DLLs into the output directory.
 
 QEMU 9.1 uses libepoxy/OpenGL for its UI path; it does not link ANGLE's EGL/GLES
 directly. ANGLE is built as a separate runtime component. Direct ANGLE/GLES
 integration requires QEMU-side patches and is still on the roadmap.
 
-ANGLE exposes EGL/GLES entry points for QEMU's `ui/egl-helpers.c`. Confirm at
-runtime that the SDL display can create a GLES context
-(`-display sdl,gl=es`); if your QEMU/SDL build rejects `gl=es`, try `gl=on`
-with ANGLE's EGL selected via environment and report the exact versions.
+ANGLE is staged next to QEMU for SDL's EGL/GLES path. Stock QEMU's
+libepoxy/OpenGL UI still uses the desktop GL backend; direct ANGLE/GLES
+integration requires QEMU-side patches and is still on the roadmap.
 
 Run the Rust orchestrator:
 
