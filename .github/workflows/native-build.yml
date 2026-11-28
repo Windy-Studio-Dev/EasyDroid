@@ -47,6 +47,19 @@ jobs:
             throw 'depot_tools bootstrap did not create python3_bin_reldir.txt'
           }
 
+      - name: Configure Windows SDK environment
+        shell: pwsh
+        run: |
+          $kits = 'C:\Program Files (x86)\Windows Kits\10'
+          $sdk = Get-ChildItem (Join-Path $kits 'Include') -Directory -ErrorAction Stop |
+            Sort-Object Name -Descending | Select-Object -First 1
+          if (-not $sdk) { throw 'No Windows SDK include directory found' }
+          $include = @('ucrt', 'um', 'shared', 'winrt') |
+            ForEach-Object { Join-Path $sdk.FullName $_ } |
+            Where-Object { Test-Path $_ }
+          "INCLUDE=$($include -join ';')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          Write-Host "Using Windows SDK $($sdk.Name)"
+
       - name: Build ANGLE
         shell: pwsh
         run: |
