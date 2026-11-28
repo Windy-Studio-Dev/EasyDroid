@@ -20,7 +20,7 @@ use easydroid_reports::analyze;
 use easydroid_translation::{install_archive, TranslationKind};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use tauri::State;
+use tauri::{Emitter, State};
 
 use crate::state::{AppState, Grant};
 
@@ -235,6 +235,42 @@ pub fn tail_log(
 }
 
 #[tauri::command]
+pub fn remove_plugin(state: State<'_, AppState>, id: String) -> Result<PluginCatalog, String> {
+    let catalog = state.plugins.catalog().map_err(|error| error.to_string())?;
+    let plugin = catalog
+        .plugins
+        .into_iter()
+        .find(|plugin| plugin.manifest.id == id)
+        .ok_or_else(|| format!("plugin {id:?} is not installed"))?;
+    let dir = PathBuf::from(&plugin.dir);
+    let root = state.paths.plugins_dir();
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|error| format!("could not resolve {}: {error}", root.display()))?;
+    let canonical_dir = dir
+        .canonicalize()
+        .map_err(|error| format!("could not resolve {}: {error}", dir.display()))?;
+    if !canonical_dir.starts_with(&canonical_root) || canonical_dir == canonical_root {
+        return Err("refusing to remove a directory outside the plugins folder".into());
+    }
+    std::fs::remove_dir_all(&canonical_dir)
+        .map_err(|error| format!("could not remove {}: {error}", canonical_dir.display()))?;
+    state.plugins.catalog().map_err(|error| error.to_string())
+}
+
+/// Read a user-picked text file for the diagnostics input. Capped so a huge
+/// file cannot stall the webview.
+#[tauri::command]
+pub fn read_text_file(path: String) -> Result<String, String> {
+    const MAX_TEXT_BYTES: u64 = 32 * 1024 * 1024;
+    let path = PathBuf::from(path);
+    if !path.is_file() {
+        return Err(format!("{} is not a file", path.display()));
+    }
+    read_text_limited(&path, MAX_TEXT_BYTES)
+}
+
+#[tauri::command]
 pub fn list_plugins(state: State<'_, AppState>) -> Result<PluginCatalog, String> {
     state.plugins.catalog().map_err(|error| error.to_string())
 }
@@ -392,8 +428,9 @@ pub async fn install_translation_layer(
     kind: String,
     archive_path: Option<String>,
     url: Option<String>,
-    sha256: String,
+    sha256: Option<String>,
     accept_license: bool,
+    window: tauri::Window,
 ) -> Result<TranslationInstallResult, String> {
     if !accept_license {
         return Err(
@@ -403,12 +440,19 @@ pub async fn install_translation_layer(
     let kind = TranslationKind::parse(&kind).map_err(|error| error.to_string())?;
     let target = state.paths.translation_dir();
     tauri::async_runtime::spawn_blocking(move || {
+        let emit = |stage: &str, percent: u8| {
+            let _ = window.emit(
+                "install-progress",
+                json!({ "component": kind.as_str(), "stage": stage, "percent": percent }),
+            );
+        };
         install_translation_blocking(
             kind,
             archive_path.as_deref(),
             url.as_deref(),
-            &sha256,
+            sha256.as_deref(),
             &target,
+            &emit,
         )
     })
     .await
@@ -425,8 +469,9 @@ pub async fn install_system_images(
     state: State<'_, AppState>,
     archive_path: Option<String>,
     url: Option<String>,
-    sha256: String,
+    sha256: Option<String>,
     accept_license: bool,
+    window: tauri::Window,
 ) -> Result<ImageInstallResult, String> {
     if !accept_license {
         return Err(
@@ -435,7 +480,19 @@ pub async fn install_system_images(
     }
     let target = state.paths.images_dir();
     tauri::async_runtime::spawn_blocking(move || {
-        install_images_blocking(archive_path.as_deref(), url.as_deref(), &sha256, &target)
+        let emit = |stage: &str, percent: u8| {
+            let _ = window.emit(
+                "install-progress",
+                json!({ "component": "system_images", "stage": stage, "percent": percent }),
+            );
+        };
+        install_images_blocking(
+            archive_path.as_deref(),
+            url.as_deref(),
+            sha256.as_deref(),
+            &target,
+            &emit,
+        )
     })
     .await
     .map_err(|error| format!("image installer task failed: {error}"))?
@@ -444,20 +501,49 @@ pub async fn install_system_images(
 fn install_images_blocking(
     archive_path: Option<&str>,
     url: Option<&str>,
-    sha256: &str,
+    sha256: Option<&str>,
     target_root: &Path,
+    emit: &dyn Fn(&str, u8),
 ) -> Result<ImageInstallResult, String> {
-    let (archive, temporary) =
-        if let Some(path) = archive_path.filter(|path| !path.trim().is_empty()) {
-            (PathBuf::from(path), None)
-        } else if let Some(url) = url.filter(|url| !url.trim().is_empty()) {
-            let path = download_image_archive(url.trim())?;
-            (path.clone(), Some(path))
-        } else {
-            return Err("Choose a prebuilt image ZIP or provide an HTTPS download URL.".into());
-        };
+    // The UI normally passes nothing: the built-in catalogue supplies the
+    // mirror and hash so users never paste URLs.
+    let mut resolved_url = url.map(str::to_string);
+    let mut resolved_sha = sha256.map(str::to_string);
 
-    let result = install_images(&archive, sha256, target_root);
+    let local_archive = archive_path
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+
+    if local_archive.is_none() && resolved_url.is_none() {
+        let source = easydroid_images::source_for(easydroid_images::ComponentKind::SystemImages);
+        let mirror = source
+            .mirrors
+            .into_iter()
+            .find(|mirror| mirror.sha256.is_some())
+            .ok_or_else(|| "系统镜像下载源尚未配置".to_string())?;
+        resolved_url = Some(mirror.url);
+        resolved_sha = mirror.sha256;
+    }
+
+    let (archive, temporary) = if let Some(path) = local_archive {
+        (path, None)
+    } else if let Some(url) = resolved_url.as_deref().filter(|url| !url.trim().is_empty()) {
+        emit("downloading", 15);
+        let path = download_image_archive(url.trim())?;
+        (path.clone(), Some(path))
+    } else {
+        return Err("没有可用的系统镜像下载源".into());
+    };
+
+    let sha = resolved_sha
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "缺少系统镜像的 SHA-256 校验值".to_string())?;
+
+    emit("verifying", 55);
+    let result = install_images(&archive, sha, target_root);
+    emit("installing", 80);
     if let Some(path) = temporary {
         let _ = std::fs::remove_file(path);
     }
@@ -517,20 +603,50 @@ fn install_translation_blocking(
     kind: TranslationKind,
     archive_path: Option<&str>,
     url: Option<&str>,
-    sha256: &str,
+    sha256: Option<&str>,
     target_root: &Path,
+    emit: &dyn Fn(&str, u8),
 ) -> Result<TranslationInstallResult, String> {
-    let (archive, temporary) =
-        if let Some(path) = archive_path.filter(|path| !path.trim().is_empty()) {
-            (PathBuf::from(path), None)
-        } else if let Some(url) = url.filter(|url| !url.trim().is_empty()) {
-            let path = download_translation_archive(url.trim())?;
-            (path.clone(), Some(path))
-        } else {
-            return Err("Choose an official ZIP archive or provide an HTTPS download URL.".into());
-        };
+    let mut resolved_url = url.map(str::to_string);
+    let mut resolved_sha = sha256.map(str::to_string);
 
-    let result = install_archive(kind, &archive, sha256, target_root);
+    let local_archive = archive_path
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+
+    if local_archive.is_none() && resolved_url.is_none() {
+        let component = match kind {
+            TranslationKind::Houdini => easydroid_images::ComponentKind::Houdini,
+            TranslationKind::LibNdk => easydroid_images::ComponentKind::LibNdk,
+        };
+        let source = easydroid_images::source_for(component);
+        let mirror = source
+            .mirrors
+            .into_iter()
+            .find(|mirror| mirror.sha256.is_some())
+            .ok_or_else(|| format!("{} 下载源尚未配置", kind.as_str()))?;
+        resolved_url = Some(mirror.url);
+        resolved_sha = mirror.sha256;
+    }
+
+    let (archive, temporary) = if let Some(path) = local_archive {
+        (path, None)
+    } else if let Some(url) = resolved_url.as_deref().filter(|url| !url.trim().is_empty()) {
+        emit("downloading", 20);
+        let path = download_translation_archive(url.trim())?;
+        (path.clone(), Some(path))
+    } else {
+        return Err("没有可用的兼容层下载源".into());
+    };
+
+    let sha = resolved_sha
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "缺少兼容层的 SHA-256 校验值".to_string())?;
+
+    emit("installing", 70);
+    let result = install_archive(kind, &archive, sha, target_root);
     if let Some(path) = temporary {
         let _ = std::fs::remove_file(path);
     }

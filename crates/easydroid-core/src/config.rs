@@ -39,8 +39,28 @@ pub enum RendererKind {
     /// ANGLE: OpenGL ES over Direct3D 11, handed to QEMU through EGL/GLES.
     #[default]
     Angle,
+    /// ANGLE with the Vulkan backend instead of D3D11.
+    Vulkan,
     /// Plain QEMU software rendering, useful as a fallback and for debugging.
     Software,
+}
+
+impl RendererKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Angle => "angle",
+            Self::Vulkan => "vulkan",
+            Self::Software => "software",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Angle => "DirectX (ANGLE / D3D11)",
+            Self::Vulkan => "Vulkan (ANGLE)",
+            Self::Software => "软件渲染",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

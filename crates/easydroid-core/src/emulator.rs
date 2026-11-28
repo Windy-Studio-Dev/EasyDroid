@@ -95,14 +95,23 @@ pub fn build_launch_spec(
 
     if config.headless {
         push_pair(&mut args, "-display", "none");
-    } else if config.renderer == RendererKind::Angle {
-        push_pair(&mut args, "-display", "sdl,gl=es,show-cursor=off");
-    } else {
+    } else if config.renderer == RendererKind::Software {
         push_pair(&mut args, "-display", "sdl,show-cursor=off");
+    } else {
+        push_pair(&mut args, "-display", "sdl,gl=es,show-cursor=off");
+    }
+
+    // Select the ANGLE backend inside the guest-visible GL implementation.
+    // D3D11 is ANGLE's default; Vulkan must be requested explicitly.
+    if config.renderer == RendererKind::Vulkan {
+        args.push("-set".to_string());
+        args.push("egl.angle_backend=vulkan".to_string());
     }
 
     match config.renderer {
-        RendererKind::Angle => push_pair(&mut args, "-device", "virtio-vga-gl"),
+        RendererKind::Angle | RendererKind::Vulkan => {
+            push_pair(&mut args, "-device", "virtio-vga-gl")
+        }
         RendererKind::Software => push_pair(&mut args, "-device", "virtio-vga"),
     }
 

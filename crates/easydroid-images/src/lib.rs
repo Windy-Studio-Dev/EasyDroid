@@ -15,6 +15,10 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod catalog;
+
+pub use catalog::{catalogue, source_for, ComponentKind, ComponentSource, Mirror};
+
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;

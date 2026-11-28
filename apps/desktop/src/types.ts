@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EasyDroid contributors
 
-export type RendererKind = "angle" | "software";
+export type RendererKind = "angle" | "vulkan" | "software";
 export type AccelKind = "whpx" | "tcg";
 export type TranslationLayer = "none" | "houdini" | "libndk";
 

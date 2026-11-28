@@ -33,20 +33,22 @@ export const api = {
     invoke<PluginCatalog>("install_plugin", { source, overwrite }),
   setPluginEnabled: (id: string, enabled: boolean) =>
     invoke<PluginCatalog>("set_plugin_enabled", { id, enabled }),
+  removePlugin: (id: string) => invoke<PluginCatalog>("remove_plugin", { id }),
+  readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
   pluginSession: (id: string) => invoke<PluginSession>("plugin_session", { id }),
   analyzeReport: (logText: string | null, logPath: string | null) =>
     invoke<ReportPayload>("analyze_report", { logText, logPath, meta: null }),
   installTranslationLayer: (params: {
     kind: string;
-    archivePath: string | null;
-    url: string | null;
-    sha256: string;
+    archivePath?: string | null;
+    url?: string | null;
+    sha256?: string | null;
     acceptLicense: boolean;
   }) => invoke<TranslationInstallResult>("install_translation_layer", params),
   installSystemImages: (params: {
-    archivePath: string | null;
-    url: string | null;
-    sha256: string;
+    archivePath?: string | null;
+    url?: string | null;
+    sha256?: string | null;
     acceptLicense: boolean;
   }) => invoke<ImageInstallResult>("install_system_images", params),
   openPath: (path: string) => invoke<void>("open_path", { path }),

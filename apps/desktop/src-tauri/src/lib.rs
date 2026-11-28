@@ -36,6 +36,8 @@ pub fn run() {
             commands::install_translation_layer,
             commands::install_system_images,
             commands::send_key,
+            commands::remove_plugin,
+            commands::read_text_file,
             commands::open_path,
         ])
         .run(tauri::generate_context!())
