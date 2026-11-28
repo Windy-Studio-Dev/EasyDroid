@@ -97,5 +97,5 @@ Keep patches minimal, describe upstream status, and publish them under
 GPL-2.0-or-later. Do not add proprietary code or borrowed obfuscated binaries.
 See `qemu/patches/README.md`.
 
-SPDX-License-Identifier: MIT for original text; QEMU-derived patches are
+SPDX-License-Identifier: GPL-2.0-or-later for original text; QEMU-derived patches are
 GPL-2.0-or-later.

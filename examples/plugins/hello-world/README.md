@@ -24,4 +24,4 @@ API surface in this version: `api.pluginId`, `api.permissions`,
 Note: plugins share the app webview in this version. Only install plugins you
 trust; see [`docs/plugins.md`](../../../docs/plugins.md).
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later

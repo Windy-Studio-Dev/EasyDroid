@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 import "./styles.css";
@@ -6,25 +6,21 @@ import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
 import { icon, type IconName } from "./icons";
-import { attachKeyOverlay, renderKeyOverlay } from "./key-overlay";
-import type { PluginHandle } from "./plugin-host";
-import { applyTheme, loadPrefs, savePrefs, type Locale, type Theme } from "./prefs";
+import { t, setLocale, type MessageKey } from "./i18n";
+import { applyTheme, loadPrefs, savePrefs, watchSystemTheme, type Locale, type Theme } from "./prefs";
 import { escapeHtml as esc, toast } from "./toast";
 import type { AppConfig, AppInfo } from "./types";
 
 type Tab = "devices" | "plugins" | "settings" | "about";
-
-
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("missing #app root element");
 const root = app;
 
 const prefs = loadPrefs();
+setLocale(prefs.locale);
 applyTheme(prefs.theme);
-window
-  .matchMedia("(prefers-color-scheme: light)")
-  .addEventListener("change", () => prefs.theme === "system" && applyTheme("system"));
+watchSystemTheme(() => renderShell());
 
 const state = {
   tab: "devices" as Tab,
@@ -33,12 +29,11 @@ const state = {
   busy: false,
   startedAt: null as number | null,
   configOpen: false,
-  recording: null as string | null,
   bootstrap: null as { stage: string; percent: number } | null,
-  pluginConsole: [] as string[],
-  activePlugins: new Map<string, PluginHandle>(),
   polling: 0,
   crashSeen: false,
+  scrcpyBusy: false,
+  dataLocation: null as import("./api").DataLocation | null,
 };
 
 /* ------------------------------- Helpers ------------------------------- */
@@ -51,33 +46,39 @@ function on(id: string, type: string, handler: (event: Event) => void): void {
   byId(id)?.addEventListener(type, handler);
 }
 
-function navButton(id: Tab, name: IconName, label: string): string {
+function navButton(id: Tab, name: IconName, labelKey: MessageKey): string {
   const active = state.tab === id;
-  return `<button data-tab="${id}" title="${esc(label)}"
+  return `<button data-tab="${id}" title="${esc(t(labelKey))}" aria-label="${esc(t(labelKey))}"
     class="group relative flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-200
-      ${active ? "bg-accent-soft text-accent" : "text-zinc-500 hover:text-zinc-200 hover:bg-surface-hover/60 active:scale-95"}">
+      ${active ? "bg-accent-soft text-accent" : "text-content-muted hover:text-content hover:bg-surface-hover/60 active:scale-95"}">
     ${active ? '<span class="absolute -left-2 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-full bg-accent"></span>' : ""}
     ${icon(name, 20)}
   </button>`;
 }
 
+/**
+ * Shell + page. Key mapping is deliberately *not* a tab: like MuMu, it lives on
+ * the emulator window (the floating panel and the overlay), not in the app's
+ * navigation. The main window only carries device management, plugins,
+ * settings and about.
+ */
 function shell(page: string): string {
   const running = state.info?.emulator.running ?? false;
   return `
   <div class="flex h-full">
     <aside class="w-[76px] shrink-0 flex flex-col items-center py-4 gap-1">
       <nav class="flex flex-col items-center gap-1">
-        ${navButton("devices", "devices", "设备")}
-        ${navButton("plugins", "plugins", "插件商店")}
+        ${navButton("devices", "devices", "nav.devices")}
+        ${navButton("plugins", "plugins", "nav.plugins")}
       </nav>
       <div class="mt-auto flex flex-col items-center gap-1">
-        ${navButton("settings", "settings", "设置")}
-        ${navButton("about", "about", "关于")}
+        ${navButton("settings", "settings", "nav.settings")}
+        ${navButton("about", "about", "nav.about")}
       </div>
-      <span class="mt-2 w-1.5 h-1.5 rounded-full ${running ? "bg-emerald-500" : "bg-zinc-700"}"></span>
+      <span class="mt-2 w-1.5 h-1.5 rounded-full ${running ? "bg-success" : "bg-content-faint"}"></span>
     </aside>
-    <main class="flex-1 min-w-0 overflow-y-auto px-7 py-6">
-      ${state.bootError ? `<div class="mb-4 card border-amber-500/30 px-4 py-3 text-[13px] text-amber-400">${esc(state.bootError)}</div>` : ""}
+    <main class="page-scroll">
+      ${state.bootError ? `<div class="mb-4 card border-warn/30 px-4 py-3 text-[13px] text-warn">${esc(state.bootError)}</div>` : ""}
       ${page}
     </main>
   </div>`;
@@ -91,29 +92,35 @@ function uptime(): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+    : `${m}:${String(s).padStart(2, "0")}`;
 }
 
 function deviceStatus(): { dot: string; label: string } {
-  if (state.busy) return { dot: "dot-starting", label: "启动中" };
-  if (state.info?.emulator.running) return { dot: "dot-running", label: "运行中" };
+  if (state.busy) return { dot: "dot-starting", label: t("devices.startingStatus") };
+  if (state.info?.emulator.running) return { dot: "dot-running", label: t("devices.running") };
   if (!state.info?.environment.systemImagePresent) {
-    return { dot: "dot-stopped", label: "待安装" };
+    return { dot: "dot-stopped", label: t("devices.install") };
   }
-  return { dot: "dot-stopped", label: "已停止" };
+  return { dot: "dot-stopped", label: t("devices.stopped") };
 }
 
 function rendererLabel(value: AppConfig["renderer"]): string {
   switch (value) {
     case "angle":
-      return "DirectX（较高性能）";
+      return t("renderer.angle");
     case "vulkan":
-      return "Vulkan（极致性能）";
+      return t("renderer.vulkan");
     default:
-      return "软件渲染（兼容）";
+      return t("renderer.software");
   }
 }
 
+/**
+ * The device card. The emulator picture is *not* here: the device opens in its
+ * own window, and the key-mapping floating panel is anchored to that window.
+ */
 function deviceCard(): string {
   const info = state.info!;
   const cfg = info.config;
@@ -121,49 +128,77 @@ function deviceCard(): string {
   const status = deviceStatus();
 
   return `
-  <article class="card p-5 transition-all duration-200 hover:border-zinc-700 hover:shadow-lift">
+  <article class="card p-5 transition-all duration-200 hover:border-surface-border-strong">
     <div class="flex items-start gap-4">
       <div class="device-badge ${running ? "device-badge-on" : ""}">
         ${icon("smartphone", 22)}
       </div>
       <div class="flex-1 min-w-0">
         <div class="flex items-center gap-2">
-          <h3 class="text-[15px] font-semibold text-zinc-100 truncate">EasyDroid x86_64</h3>
-          <span class="badge"><span class="dot ${status.dot}"></span>${status.label}</span>
-          ${running && state.startedAt ? `<span class="chip font-mono">${uptime()}</span>` : ""}
+          <h3 class="text-[15px] font-semibold text-content truncate">${esc(t("devices.name"))}</h3>
+          <span class="badge"><span class="dot ${status.dot}"></span>${esc(status.label)}</span>
+          <span class="chip font-mono" id="uptime-timer" data-started="${state.startedAt ?? ""}">${uptime()}</span>
         </div>
-        <p class="text-[12px] text-zinc-500 mt-0.5">LineageOS · x86_64</p>
+        <p class="text-[12px] text-content-muted mt-0.5">${esc(t("devices.os"))}</p>
         <div class="flex flex-wrap gap-1.5 mt-3">
-          <span class="chip">${cfg.ramMb / 1024} GB 内存</span>
-          <span class="chip">${cfg.cpuCores} 核</span>
+          <span class="chip">${esc(t("devices.ram", { gb: cfg.ramMb / 1024 }))}</span>
+          <span class="chip">${esc(t("devices.cores", { n: cfg.cpuCores }))}</span>
           <span class="chip">${cfg.resolution.width}×${cfg.resolution.height}</span>
           <span class="chip">${esc(rendererLabel(cfg.renderer))}</span>
         </div>
       </div>
     </div>
-    ${
-      running
-        ? `<div class="emulator-surface mt-4" id="emulator-surface">
-             <div class="emulator-placeholder">
-               <span class="text-[12px] text-zinc-500">模拟器画面</span>
-             </div>
-             ${renderKeyOverlay({
-               config: () => state.info!.config,
-               update: (keyMap, persist = true) => updateKeyMap(keyMap, persist),
-               port: () => state.info!.config.adbPort,
-             })}
-           </div>`
-        : ""
-    }
+    ${displayPanel()}
     ${bootstrapPanel()}
     <div class="flex items-center gap-1.5 mt-4">
       <button class="btn-primary flex-1" id="btn-start" ${running || state.busy ? "disabled" : ""}>
-        ${icon("play", 14)}${state.busy ? "启动中…" : "启动"}
+        ${icon("play", 14)}${esc(state.busy ? t("devices.starting") : t("devices.start"))}
       </button>
-      <button class="btn-ghost" id="btn-stop" ${!running || state.busy ? "disabled" : ""}>${icon("stop", 14)}停止</button>
-      <button class="btn-ghost" id="btn-configure">${icon("sliders", 14)}配置</button>
+      <button class="btn-ghost" id="btn-stop" ${!running || state.busy ? "disabled" : ""}>${icon("stop", 14)}${esc(t("devices.stop"))}</button>
+      <button class="btn-ghost" id="btn-configure">${icon("sliders", 14)}${esc(t("devices.configure"))}</button>
     </div>
   </article>`;
+}
+
+/**
+ * While the emulator runs, this row is the only key-mapping affordance in the
+ * main window: a button that opens the floating panel over the device window.
+ * Everything else happens there, exactly like MuMu.
+ */
+function displayPanel(): string {
+  const env = state.info!.environment;
+  const running = state.info!.emulator.running;
+  if (!running) return "";
+
+  const scrcpy = env.scrcpy;
+  const ready = scrcpy.present;
+
+  return `
+  <div class="mt-4 rounded-xl border border-surface-border bg-surface-base p-3">
+    <div class="flex items-center gap-2 flex-wrap">
+      <span class="flex items-center gap-1.5 text-[12.5px] font-medium text-content">
+        ${icon("monitor", 14)}${esc(t("devices.display"))}
+      </span>
+      <span class="chip">${esc(scrcpy.version ?? (ready ? scrcpy.path ?? "" : t("devices.scrcpyMissing")))}</span>
+      <span class="ml-auto flex items-center gap-1.5">
+        ${
+          ready
+            ? `<button class="btn-ghost btn-sm" id="btn-open-display">${icon("monitor", 13)}${esc(t("devices.openDisplay"))}</button>
+               <button class="btn-primary btn-sm" id="btn-key-panel">${icon("keymap", 13)}${esc(t("devices.keyPanel"))}</button>`
+            : `<button class="btn-primary btn-sm" id="btn-download-scrcpy" ${state.scrcpyBusy ? "disabled" : ""}>${icon("download", 13)}${esc(state.scrcpyBusy ? t("devices.scrcpyDownloading") : t("devices.downloadScrcpy"))}</button>`
+        }
+      </span>
+    </div>
+    <p class="text-[11.5px] text-content-faint mt-2 leading-relaxed">
+      ${esc(
+        env.adb.present
+          ? env.adb.deviceOnline
+            ? `${env.adb.serial} · online`
+            : `${env.adb.serial} · ${t("keymap.adbOffline")}`
+          : t("keymap.noAdb"),
+      )}
+    </p>
+  </div>`;
 }
 
 function devicesPage(): string {
@@ -173,14 +208,14 @@ function devicesPage(): string {
   return `
   <header class="flex items-start justify-between gap-4 mb-6">
     <div>
-      <h1 class="text-[22px] font-semibold tracking-tight bg-gradient-to-r from-zinc-100 to-zinc-400 bg-clip-text text-transparent">设备</h1>
-      <p class="text-[13px] text-zinc-500 mt-1">
-        ${envOk ? "环境就绪" : "尚未安装系统镜像"} · QEMU ${env.qemuPresent ? "✓" : "✕"} · WHPX ${env.whpxLibraryPresent ? "✓" : "✕"}
+      <h1 class="text-[22px] font-semibold tracking-tight title-gradient">${esc(t("devices.title"))}</h1>
+      <p class="text-[13px] text-content-muted mt-1">
+        ${esc(envOk ? t("devices.envReady") : t("devices.noImage"))} · QEMU ${env.qemuPresent ? "✓" : "✕"} · WHPX ${env.whpxLibraryPresent ? "✓" : "✕"} · adb ${env.adb.present ? "✓" : "✕"} · scrcpy ${env.scrcpy.present ? "✓" : "✕"}
       </p>
     </div>
     <div class="flex items-center gap-1">
-      <button class="btn-ghost btn-sm" id="btn-import">${icon("import", 14)}导入</button>
-      <button class="btn-primary btn-sm" id="btn-add">${icon("plus", 14)}添加设备</button>
+      <button class="btn-ghost btn-sm" id="btn-import">${icon("import", 14)}${esc(t("devices.import"))}</button>
+      <button class="btn-primary btn-sm" id="btn-add">${icon("plus", 14)}${esc(t("devices.add"))}</button>
     </div>
   </header>
   <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
@@ -198,73 +233,83 @@ function configModal(): string {
   <div class="modal-backdrop" id="modal-backdrop">
     <div class="modal">
       <div class="flex items-center justify-between">
-        <h2 class="text-[16px] font-semibold">配置设备</h2>
+        <h2 class="text-[16px] font-semibold">${esc(t("config.title"))}</h2>
         <button class="icon-btn" id="cfg-cancel">${icon("close", 16)}</button>
       </div>
 
       <section>
-        <h3 class="section-title"><span class="section-dot bg-accent"></span>性能</h3>
+        <h3 class="section-title"><span class="section-dot bg-accent"></span>${esc(t("config.performance"))}</h3>
         <div class="space-y-4 mt-3">
           <div>
             <div class="flex items-baseline justify-between mb-2">
-              <label class="field-label mb-0">内存</label>
-              <span class="text-[13px] font-medium text-zinc-200" id="cfg-ram-value">${ramGb} GB${ramGb === 4 ? "（推荐）" : ""}</span>
+              <label class="field-label mb-0">${esc(t("config.ram"))}</label>
+              <span class="text-[13px] font-medium text-content" id="cfg-ram-value">${esc(
+                t("config.ramValue", {
+                  gb: ramGb,
+                  recommended: ramGb === 4 ? t("config.recommended") : "",
+                }),
+              )}</span>
             </div>
             <input class="range" id="cfg-ram" type="range" min="1" max="16" step="1" value="${ramGb}" />
           </div>
           <div>
             <div class="flex items-baseline justify-between mb-2">
-              <label class="field-label mb-0">CPU 核心</label>
-              <span class="text-[13px] font-medium text-zinc-200" id="cfg-cores-value">${cfg.cpuCores} 核${cfg.cpuCores === 4 ? "（推荐）" : ""}</span>
+              <label class="field-label mb-0">${esc(t("config.cores"))}</label>
+              <span class="text-[13px] font-medium text-content" id="cfg-cores-value">${esc(
+                t("config.coresValue", {
+                  n: cfg.cpuCores,
+                  recommended: cfg.cpuCores === 4 ? t("config.recommended") : "",
+                }),
+              )}</span>
             </div>
             <input class="range" id="cfg-cores" type="range" min="1" max="16" step="1" value="${cfg.cpuCores}" />
           </div>
           <div>
-            <label class="field-label">加速方式</label>
+            <label class="field-label">${esc(t("config.accel"))}</label>
             <select class="input" id="cfg-accel">
-              <option value="whpx" ${cfg.accel === "whpx" ? "selected" : ""}>WHPX — 硬件加速（推荐）</option>
-              <option value="tcg" ${cfg.accel === "tcg" ? "selected" : ""}>TCG — 纯软件，性能最低</option>
+              <option value="whpx" ${cfg.accel === "whpx" ? "selected" : ""}>${esc(t("config.accelWhpx"))}</option>
+              <option value="tcg" ${cfg.accel === "tcg" ? "selected" : ""}>${esc(t("config.accelTcg"))}</option>
             </select>
           </div>
         </div>
       </section>
 
       <section>
-        <h3 class="section-title"><span class="section-dot bg-info"></span>图形</h3>
+        <h3 class="section-title"><span class="section-dot bg-info"></span>${esc(t("config.graphics"))}</h3>
         <div class="mt-3">
-          <label class="field-label">图形后端</label>
+          <label class="field-label">${esc(t("config.renderer"))}</label>
           <select class="input" id="cfg-renderer">
-            <option value="angle" ${cfg.renderer === "angle" ? "selected" : ""}>DirectX — 兼容性最好，性能较高</option>
-            <option value="vulkan" ${cfg.renderer === "vulkan" ? "selected" : ""}>Vulkan — 极致性能，需较新显卡</option>
-            <option value="software" ${cfg.renderer === "software" ? "selected" : ""}>软件渲染 — 兼容性优先，性能最低</option>
+            <option value="angle" ${cfg.renderer === "angle" ? "selected" : ""}>${esc(t("config.rendererAngle"))}</option>
+            <option value="vulkan" ${cfg.renderer === "vulkan" ? "selected" : ""}>${esc(t("config.rendererVulkan"))}</option>
+            <option value="software" ${cfg.renderer === "software" ? "selected" : ""}>${esc(t("config.rendererSoftware"))}</option>
           </select>
         </div>
         <div class="grid grid-cols-3 gap-3 mt-3">
-          <div><label class="field-label">宽度</label><input class="input" id="cfg-width" type="number" value="${cfg.resolution.width}" /></div>
-          <div><label class="field-label">高度</label><input class="input" id="cfg-height" type="number" value="${cfg.resolution.height}" /></div>
-          <div><label class="field-label">DPI</label><input class="input" id="cfg-dpi" type="number" value="${cfg.resolution.dpi}" /></div>
+          <div><label class="field-label">${esc(t("config.width"))}</label><input class="input" id="cfg-width" type="number" value="${cfg.resolution.width}" /></div>
+          <div><label class="field-label">${esc(t("config.height"))}</label><input class="input" id="cfg-height" type="number" value="${cfg.resolution.height}" /></div>
+          <div><label class="field-label">${esc(t("config.dpi"))}</label><input class="input" id="cfg-dpi" type="number" value="${cfg.resolution.dpi}" /></div>
         </div>
       </section>
 
       <section>
-        <h3 class="section-title"><span class="section-dot bg-warn"></span>系统</h3>
+        <h3 class="section-title"><span class="section-dot bg-warn"></span>${esc(t("config.system"))}</h3>
         <div class="mt-3">
-          <label class="field-label">ARM 兼容层</label>
+          <label class="field-label">${esc(t("config.translation"))}</label>
           <select class="input" id="cfg-translation">
-            <option value="none" ${cfg.translationLayer === "none" ? "selected" : ""}>不启用</option>
-            <option value="houdini" ${cfg.translationLayer === "houdini" ? "selected" : ""}>Libhoudini — Intel 方案</option>
-            <option value="libndk" ${cfg.translationLayer === "libndk" ? "selected" : ""}>libndk — Google 方案</option>
+            <option value="none" ${cfg.translationLayer === "none" ? "selected" : ""}>${esc(t("config.translationNone"))}</option>
+            <option value="houdini" ${cfg.translationLayer === "houdini" ? "selected" : ""}>${esc(t("config.translationHoudini"))}</option>
+            <option value="libndk" ${cfg.translationLayer === "libndk" ? "selected" : ""}>${esc(t("config.translationLibndk"))}</option>
           </select>
         </div>
         <div class="mt-3">
-          <label class="field-label">ADB 端口</label>
+          <label class="field-label">${esc(t("config.adbPort"))}</label>
           <input class="input" id="cfg-adb" type="number" value="${cfg.adbPort}" />
         </div>
       </section>
 
       <div class="flex justify-end gap-2 pt-1">
-        <button class="btn-ghost" id="cfg-close">取消</button>
-        <button class="btn-primary" id="cfg-save">保存</button>
+        <button class="btn-ghost" id="cfg-close">${esc(t("config.cancel"))}</button>
+        <button class="btn-primary" id="cfg-save">${esc(t("config.save"))}</button>
       </div>
     </div>
   </div>`;
@@ -286,16 +331,16 @@ function pluginsPage(): string {
           <div class="flex items-center gap-2">
             <h3 class="text-[14px] font-semibold truncate">${esc(plugin.manifest.name)}</h3>
             <span class="chip">v${esc(plugin.manifest.version)}</span>
-            <span class="chip !bg-success-soft !text-success">已安装</span>
+            <span class="chip !bg-success-soft !text-success">${esc(t("plugins.installed"))}</span>
           </div>
-          <p class="text-[12px] text-zinc-500 mt-1">${esc(plugin.manifest.description ?? plugin.manifest.id)}</p>
+          <p class="text-[12px] text-content-muted mt-1">${esc(plugin.manifest.description ?? plugin.manifest.id)}</p>
           <div class="flex flex-wrap gap-1 mt-2">
             ${plugin.manifest.permissions.map((p) => `<span class="chip">${esc(p.replace(/_/g, " "))}</span>`).join("")}
           </div>
         </div>
         <div class="flex flex-col gap-1">
-          <button class="btn-ghost btn-sm" data-plugin-toggle="${esc(plugin.manifest.id)}">${plugin.enabled ? "禁用" : "启用"}</button>
-          <button class="btn-danger btn-sm" data-plugin-remove="${esc(plugin.manifest.id)}">卸载</button>
+          <button class="btn-ghost btn-sm" data-plugin-toggle="${esc(plugin.manifest.id)}">${esc(plugin.enabled ? t("plugins.disable") : t("plugins.enable"))}</button>
+          <button class="btn-danger btn-sm" data-plugin-remove="${esc(plugin.manifest.id)}">${esc(t("plugins.uninstall"))}</button>
         </div>
       </div>`,
     )
@@ -306,7 +351,7 @@ function pluginsPage(): string {
       (entry) => `
       <div class="card p-4 border-danger/30">
         <p class="text-[13px] text-danger">${esc(entry.dir)}</p>
-        <p class="text-[12px] text-zinc-500 mt-1">${esc(entry.error)}</p>
+        <p class="text-[12px] text-content-muted mt-1">${esc(entry.error)}</p>
       </div>`,
     )
     .join("");
@@ -316,21 +361,23 @@ function pluginsPage(): string {
   return `
   <header class="flex items-start justify-between gap-4 mb-6">
     <div>
-      <h1 class="text-[22px] font-semibold tracking-tight">插件</h1>
-      <p class="text-[13px] text-zinc-500 mt-1">把插件文件夹放到项目的 <code class="text-zinc-400">Plugins/</code> 目录即可被识别。</p>
+      <h1 class="text-[22px] font-semibold tracking-tight">${esc(t("plugins.title"))}</h1>
+      <p class="text-[13px] text-content-muted mt-1">${esc(
+        t("plugins.hint", { dir: "Plugins/" }),
+      )}</p>
     </div>
-    <button class="btn-ghost btn-sm" id="btn-install-local">${icon("import", 14)}从文件夹安装</button>
+    <button class="btn-ghost btn-sm" id="btn-install-local">${icon("import", 14)}${esc(t("plugins.installFromFolder"))}</button>
   </header>
 
   ${
     empty
       ? `<div class="card p-10 flex flex-col items-center justify-center text-center gap-3">
-           <div class="w-12 h-12 grid place-items-center rounded-xl bg-surface-hover text-zinc-600">
+           <div class="w-12 h-12 grid place-items-center rounded-xl bg-surface-hover text-content-faint">
              ${icon("plugins", 24)}
            </div>
            <div>
-             <p class="text-[14px] font-medium text-zinc-300">还没有安装任何插件</p>
-             <p class="text-[12.5px] text-zinc-500 mt-1">插件可以提供额外的设备控制、截图或调试能力。</p>
+             <p class="text-[14px] font-medium text-content">${esc(t("plugins.empty"))}</p>
+             <p class="text-[12.5px] text-content-muted mt-1">${esc(t("plugins.emptyHint"))}</p>
            </div>
          </div>`
       : `<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${installed}${broken}</div>`
@@ -341,40 +388,83 @@ function pluginsPage(): string {
 
 function settingsPage(): string {
   const info = state.info!;
+  const env = info.environment;
+  const dataLocation = state.dataLocation;
 
   return `
   <header class="mb-6">
-    <h1 class="text-[22px] font-semibold tracking-tight">设置</h1>
+    <h1 class="text-[22px] font-semibold tracking-tight">${esc(t("settings.title"))}</h1>
   </header>
 
   <section class="card p-5 mb-4">
-    <h2 class="text-[14px] font-semibold mb-4">外观</h2>
+    <h2 class="text-[14px] font-semibold mb-4">${esc(t("settings.appearance"))}</h2>
     <div class="grid grid-cols-2 gap-4">
       <div>
-        <label class="field-label">语言</label>
+        <label class="field-label">${esc(t("settings.language"))}</label>
         <select class="input" id="pref-locale">
           <option value="zh" ${prefs.locale === "zh" ? "selected" : ""}>简体中文</option>
           <option value="en" ${prefs.locale === "en" ? "selected" : ""}>English</option>
         </select>
       </div>
       <div>
-        <label class="field-label">主题</label>
+        <label class="field-label">${esc(t("settings.theme"))}</label>
         <select class="input" id="pref-theme">
-          <option value="system" ${prefs.theme === "system" ? "selected" : ""}>跟随系统</option>
-          <option value="dark" ${prefs.theme === "dark" ? "selected" : ""}>深色</option>
-          <option value="light" ${prefs.theme === "light" ? "selected" : ""}>浅色</option>
+          <option value="system" ${prefs.theme === "system" ? "selected" : ""}>${esc(t("settings.themeSystem"))}</option>
+          <option value="dark" ${prefs.theme === "dark" ? "selected" : ""}>${esc(t("settings.themeDark"))}</option>
+          <option value="light" ${prefs.theme === "light" ? "selected" : ""}>${esc(t("settings.themeLight"))}</option>
         </select>
       </div>
     </div>
   </section>
 
-  <section class="card p-5">
-    <h2 class="text-[14px] font-semibold mb-3">存储位置</h2>
+  <section class="card p-5 mb-4">
+    <h2 class="text-[14px] font-semibold mb-3">${esc(t("settings.display"))}</h2>
     <div class="space-y-2 text-[12.5px]">
-      <div class="flex justify-between gap-4"><span class="text-zinc-500">数据目录</span><span class="font-mono text-zinc-400 truncate">${esc(info.dirs.root)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-zinc-500">镜像目录</span><span class="font-mono text-zinc-400 truncate">${esc(info.dirs.images)}</span></div>
+      <div class="flex justify-between gap-4">
+        <span class="text-content-muted">scrcpy</span>
+        <span class="font-mono truncate ${env.scrcpy.present ? "text-success" : "text-content-faint"}">
+          ${esc(
+            env.scrcpy.present
+              ? t("settings.scrcpyInstalled", { path: env.scrcpy.path ?? "" })
+              : t("settings.scrcpyMissing"),
+          )}
+        </span>
+      </div>
+      <div class="flex justify-between gap-4">
+        <span class="text-content-muted">adb</span>
+        <span class="font-mono truncate text-content-muted">${esc(env.adb.path ?? t("settings.scrcpyMissing"))}</span>
+      </div>
     </div>
-    <button class="btn-ghost btn-sm mt-4" id="btn-open-data">${icon("folder", 14)}打开目录</button>
+    <div class="flex items-center gap-2 mt-4">
+      <button class="btn-ghost btn-sm" id="btn-download-scrcpy-settings" ${state.scrcpyBusy ? "disabled" : ""}>
+        ${icon("download", 14)}${esc(state.scrcpyBusy ? t("settings.downloading") : t("settings.scrcpyDownload"))}
+      </button>
+      <button class="btn-ghost btn-sm" id="btn-open-scrcpy">${icon("folder", 14)}${esc(t("settings.openDir"))}</button>
+    </div>
+    <p class="text-[11.5px] text-content-faint mt-3">${esc(t("settings.proxyHint"))}</p>
+  </section>
+
+  <section class="card p-5">
+    <h2 class="text-[14px] font-semibold mb-3">${esc(t("settings.storage"))}</h2>
+    <div class="space-y-2 text-[12.5px]">
+      <div class="flex justify-between gap-4"><span class="text-content-muted">${esc(t("settings.dataDir"))}</span><span class="font-mono text-content-muted truncate" title="${esc(info.dirs.root)}">${esc(info.dirs.root)}</span></div>
+      <div class="flex justify-between gap-4"><span class="text-content-muted">${esc(t("settings.imageDir"))}</span><span class="font-mono text-content-muted truncate" title="${esc(info.dirs.images)}">${esc(info.dirs.images)}</span></div>
+    </div>
+    <div class="flex items-center gap-2 mt-4 flex-wrap">
+      <button class="btn-ghost btn-sm" id="btn-open-data">${icon("folder", 14)}${esc(t("settings.openDir"))}</button>
+      <button class="btn-ghost btn-sm" id="btn-move-data">${icon("move", 14)}${esc(t("settings.moveData"))}</button>
+      ${dataLocation?.relocated ? `<button class="btn-ghost btn-sm" id="btn-reset-data">${icon("refresh", 14)}${esc(t("settings.resetData"))}</button>` : ""}
+    </div>
+    <p class="text-[11.5px] text-content-faint mt-3 leading-relaxed">
+      ${esc(
+        dataLocation?.freeMb != null
+          ? t("settings.freeSpace", {
+              gb: Math.round((dataLocation.freeMb / 1024) * 10) / 10,
+            })
+          : "",
+      )}
+      ${esc(t("settings.moveDataHint"))}
+    </p>
   </section>`;
 }
 
@@ -386,8 +476,8 @@ function bootstrapPanel(): string {
   return `
   <div class="bootstrap-panel">
     <div class="flex items-center justify-between gap-3 mb-2">
-      <span class="text-[12.5px] text-zinc-300">${esc(job.stage)}</span>
-      <span class="text-[12px] font-mono text-zinc-500">${job.percent}%</span>
+      <span class="text-[12.5px] text-content">${esc(job.stage)}</span>
+      <span class="text-[12px] font-mono text-content-muted">${job.percent}%</span>
     </div>
     <div class="h-1.5 rounded-full bg-surface-base overflow-hidden">
       <div class="h-full rounded-full bg-gradient-to-r from-accent to-info transition-all duration-300"
@@ -402,47 +492,42 @@ function aboutPage(): string {
   const info = state.info!;
   return `
   <header class="mb-6">
-    <h1 class="text-[22px] font-semibold tracking-tight">关于</h1>
+    <h1 class="text-[22px] font-semibold tracking-tight">${esc(t("about.title"))}</h1>
   </header>
 
   <section class="card p-6 mb-4 about-hero">
     <div class="flex items-center gap-4">
       <div class="text-[20px] font-semibold tracking-tight leading-none">
-        <span class="text-zinc-100">Easy</span><span class="bg-gradient-to-r from-accent to-info bg-clip-text text-transparent">Droid</span>
+        <span class="text-content">Easy</span><span class="bg-gradient-to-r from-accent to-info bg-clip-text text-transparent">Droid</span>
       </div>
       <span class="chip">v${esc(info.appVersion)}</span>
     </div>
-    <p class="text-[13px] text-zinc-400 mt-3 leading-relaxed">
-      开源 Android 模拟器前端，让 LineageOS 在 Windows 上开箱即用。
-    </p>
+    <p class="text-[13px] text-content-muted mt-3 leading-relaxed">${esc(t("about.tagline"))}</p>
     <div class="flex flex-wrap gap-2 mt-4">
-      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/easydroid" target="_blank" rel="noreferrer">GitHub 仓库</a>
-      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/easydroid/issues/new" target="_blank" rel="noreferrer">反馈问题</a>
+      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/easydroid" target="_blank" rel="noreferrer">${esc(t("about.repo"))}</a>
+      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/easydroid/issues/new" target="_blank" rel="noreferrer">${esc(t("about.feedback"))}</a>
     </div>
   </section>
 
   <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
     <section class="card p-5">
-      <h2 class="text-[14px] font-semibold mb-3">技术栈</h2>
-      <ul class="space-y-1.5 text-[12.5px] text-zinc-400">
-        <li>QEMU — 虚拟机（GPL-2.0-or-later）</li>
-        <li>ANGLE — OpenGL ES → DirectX/Vulkan（BSD 类）</li>
-        <li>LineageOS — 客户机系统（Apache-2.0 为主）</li>
-        <li>Tauri 2 + Rust — 桌面外壳</li>
-        <li>Tailwind CSS — 界面样式</li>
-        <li>Lucide — 图标（ISC）</li>
+      <h2 class="text-[14px] font-semibold mb-3">${esc(t("about.stack"))}</h2>
+      <ul class="space-y-1.5 text-[12.5px] text-content-muted">
+        <li>QEMU — GPL-2.0-or-later</li>
+        <li>scrcpy — Apache-2.0</li>
+        <li>ANGLE — BSD 类</li>
+        <li>LineageOS — Apache-2.0 为主</li>
+        <li>Tauri 2 + Rust — MIT OR Apache-2.0</li>
+        <li>Tailwind CSS — MIT</li>
+        <li>Lucide — ISC</li>
       </ul>
     </section>
 
     <section class="card p-5">
-      <h2 class="text-[14px] font-semibold mb-3">许可证</h2>
-      <p class="text-[12.5px] text-zinc-400 leading-relaxed">
-        EasyDroid 代码以 <strong class="text-zinc-200">MIT</strong> 许可发布；
-        “EasyDroid” 名称与图标保留商标权。第三方项目保留各自许可证，
-        本项目不附带任何专有二进制。
-      </p>
-      <p class="text-[12.5px] text-zinc-500 mt-3">
-        开发者：<span class="text-zinc-300">Windy-Xiaofei</span> 与 EasyDroid 贡献者
+      <h2 class="text-[14px] font-semibold mb-3">${esc(t("about.license"))}</h2>
+      <p class="text-[12.5px] text-content-muted leading-relaxed">${esc(t("about.licenseText"))}</p>
+      <p class="text-[12.5px] text-content-muted mt-3">
+        ${esc(t("about.author", { name: "Windy-Xiaofei" }))}
       </p>
     </section>
   </div>`;
@@ -454,78 +539,113 @@ function attachDevices(): void {
   on("btn-start", "click", async () => {
     if (state.busy) return;
     state.busy = true;
-    render();
+    renderShell();
     try {
-      // One-click first run. QEMU itself must already be present (it is not a
-      // download), but images and the ARM layer are fetched automatically.
       const env = state.info!.environment;
-      if (!env.qemuPresent) {
-        toast("缺少 QEMU 可执行文件，请重新安装 EasyDroid", "error");
-        return;
-      }
-      if (!env.systemImagePresent || env.translationLayerFiles === 0) {
+      // The emulator package is not optional: upstream QEMU cannot boot these
+      // images under WHPX, so install it together with the images.
+      if (!env.qemuPresent || !env.systemImagePresent || env.translationLayerFiles === 0) {
         await bootstrapComponents();
       }
-      await api.startEmulator();
+      const started = await api.startEmulator();
       state.startedAt = Date.now();
       state.crashSeen = false;
       await loadInfo();
-      void embedEmulator();
-      toast("模拟器已启动", "success");
+      if (!started.gpuAccelerated) {
+        // Be explicit: this build has no virglrenderer, so ANGLE/Vulkan fell
+        // back to a plain virtio adapter.
+        toast(
+          t("devices.gpuDowngraded", { device: started.displayDevice }),
+          "warn",
+        );
+      }
+      toast(t("devices.started"), "success");
+      await openDisplay();
     } catch (error) {
+      // The host returns QEMU's own error text when it exits immediately.
       toast(errorText(error), "error");
     } finally {
       state.busy = false;
-      render();
+      renderShell();
     }
   });
 
   on("btn-stop", "click", async () => {
     if (state.busy) return;
     state.busy = true;
-    render();
+    renderShell();
     try {
+      await api.closeDisplay().catch(() => undefined);
       await api.stopEmulator();
-      await api.releaseEmbed().catch(() => undefined);
       state.startedAt = null;
       await loadInfo();
-      toast("模拟器已停止");
+      toast(t("devices.stoppedToast"));
     } catch (error) {
       toast(errorText(error), "error");
     } finally {
       state.busy = false;
-      render();
+      renderShell();
     }
   });
 
   on("btn-configure", "click", () => {
     state.configOpen = true;
-    render();
+    renderShell();
   });
 
   on("btn-add", "click", () => {
     state.configOpen = true;
-    render();
+    renderShell();
   });
 
   on("btn-import", "click", async () => {
     const selected = await open({
       multiple: false,
-      title: "导入设备配置",
-      filters: [{ name: "配置", extensions: ["json", "ini", "cfg"] }],
+      title: t("devices.import"),
+      filters: [{ name: "JSON", extensions: ["json"] }],
     });
-    if (typeof selected === "string") toast("导入功能即将上线", "warn");
+    if (typeof selected === "string") toast(t("devices.importSoon"), "warn");
   });
 
-  if (state.info?.emulator.running) {
-    attachKeyOverlay({
-      config: () => state.info!.config,
-      update: (keyMap, persist = true) => updateKeyMap(keyMap, persist),
-      port: () => state.info!.config.adbPort,
-    });
-  }
+  on("btn-open-display", "click", () => void openDisplay());
+  on("btn-key-panel", "click", () => void openKeyPanel());
+  on("btn-download-scrcpy", "click", () => void downloadScrcpy());
 
   attachModal();
+}
+
+async function openDisplay(): Promise<void> {
+  try {
+    const result = await api.openDisplay();
+    if (!result.launched) toast(result.message, "warn");
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+/** Open the MuMu-style floating panel anchored to the device window. */
+async function openKeyPanel(): Promise<void> {
+  try {
+    await api.showKeyPanel();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function downloadScrcpy(): Promise<void> {
+  if (state.scrcpyBusy) return;
+  state.scrcpyBusy = true;
+  renderShell();
+  try {
+    const info = await api.installScrcpy();
+    await loadInfo();
+    toast(t("settings.scrcpyInstalled", { path: info.path }), "success");
+  } catch (error) {
+    toast(errorText(error), "error");
+  } finally {
+    state.scrcpyBusy = false;
+    renderShell();
+  }
 }
 
 function attachModal(): void {
@@ -535,15 +655,13 @@ function attachModal(): void {
   backdrop.addEventListener("click", (event) => {
     if (event.target === backdrop) {
       state.configOpen = false;
-      state.recording = null;
-      render();
+      renderShell();
     }
   });
 
   const close = () => {
     state.configOpen = false;
-    state.recording = null;
-    render();
+    renderShell();
   };
   on("cfg-cancel", "click", close);
   on("cfg-close", "click", close);
@@ -552,14 +670,24 @@ function attachModal(): void {
   ram?.addEventListener("input", () => {
     const label = byId<HTMLElement>("cfg-ram-value");
     const gb = Number(ram.value);
-    if (label) label.textContent = `${gb} GB${gb === 4 ? "（推荐）" : ""}`;
+    if (label) {
+      label.textContent = t("config.ramValue", {
+        gb,
+        recommended: gb === 4 ? t("config.recommended") : "",
+      });
+    }
   });
 
   const cores = byId<HTMLInputElement>("cfg-cores");
   cores?.addEventListener("input", () => {
     const label = byId<HTMLElement>("cfg-cores-value");
     const value = Number(cores.value);
-    if (label) label.textContent = `${value} 核${value === 4 ? "（推荐）" : ""}`;
+    if (label) {
+      label.textContent = t("config.coresValue", {
+        n: value,
+        recommended: value === 4 ? t("config.recommended") : "",
+      });
+    }
   });
 
   on("cfg-save", "click", async () => {
@@ -590,47 +718,15 @@ function attachModal(): void {
       await api.saveConfig(next);
       await loadInfo();
       state.configOpen = false;
-      toast("配置已保存", "success");
+      toast(t("config.saved"), "success");
     } catch (error) {
       toast(errorText(error), "error");
     }
-    render();
+    renderShell();
   });
 }
-
-async function updateKeyMap(
-  keyMap: AppConfig["keyMap"],
-  persist = true,
-): Promise<void> {
-  const cfg = { ...state.info!.config, keyMap };
-  state.info!.config = cfg;
-  if (persist) {
-    try {
-      await api.saveConfig(cfg);
-    } catch (error) {
-      toast(errorText(error), "error");
-    }
-  }
-  render();
-}
-
 
 function attachPlugins(): void {
-  root.querySelectorAll<HTMLElement>("[data-plugin-install]").forEach((element) => {
-    element.addEventListener("click", async () => {
-      const id = element.dataset.pluginInstall!;
-      const selected = await open({ directory: true, multiple: false, title: `安装 ${id}` });
-      if (typeof selected !== "string") return;
-      try {
-        state.info!.plugins = await api.installPlugin(selected, false);
-        toast("插件已安装", "success");
-      } catch (error) {
-        toast(errorText(error), "error");
-      }
-      render();
-    });
-  });
-
   root.querySelectorAll<HTMLElement>("[data-plugin-toggle]").forEach((element) => {
     element.addEventListener("click", async () => {
       const id = element.dataset.pluginToggle!;
@@ -638,39 +734,42 @@ function attachPlugins(): void {
       if (!plugin) return;
       try {
         state.info!.plugins = await api.setPluginEnabled(id, !plugin.enabled);
-        toast(plugin.enabled ? "插件已禁用" : "插件已启用");
+        toast(plugin.enabled ? t("plugins.disabledToast") : t("plugins.enabledToast"));
       } catch (error) {
         toast(errorText(error), "error");
       }
-      render();
+      renderShell();
     });
   });
 
   root.querySelectorAll<HTMLElement>("[data-plugin-remove]").forEach((element) => {
     element.addEventListener("click", async () => {
       const id = element.dataset.pluginRemove!;
-      const ok = await confirm(`卸载插件 ${id}？`, { title: "卸载插件", kind: "warning" });
+      const ok = await confirm(t("plugins.uninstallConfirm", { id }), {
+        title: t("plugins.uninstallTitle"),
+        kind: "warning",
+      });
       if (!ok) return;
       try {
         state.info!.plugins = await api.removePlugin(id);
-        toast("插件已卸载");
+        toast(t("plugins.removedToast"));
       } catch (error) {
         toast(errorText(error), "error");
       }
-      render();
+      renderShell();
     });
   });
 
   on("btn-install-local", "click", async () => {
-    const selected = await open({ directory: true, multiple: false, title: "选择插件目录" });
+    const selected = await open({ directory: true, multiple: false, title: t("plugins.installFromFolder") });
     if (typeof selected !== "string") return;
     try {
       state.info!.plugins = await api.installPlugin(selected, false);
-      toast("插件已安装", "success");
+      toast(t("plugins.installedToast"), "success");
     } catch (error) {
       toast(errorText(error), "error");
     }
-    render();
+    renderShell();
   });
 }
 
@@ -678,14 +777,15 @@ function attachSettings(): void {
   on("pref-locale", "change", () => {
     prefs.locale = (byId<HTMLSelectElement>("pref-locale")?.value as Locale) ?? "zh";
     savePrefs(prefs);
-    render();
+    setLocale(prefs.locale);
+    renderShell();
   });
 
   on("pref-theme", "change", () => {
     prefs.theme = (byId<HTMLSelectElement>("pref-theme")?.value as Theme) ?? "system";
     savePrefs(prefs);
     applyTheme(prefs.theme);
-    render();
+    renderShell();
   });
 
   on("btn-open-data", "click", () => {
@@ -693,6 +793,50 @@ function attachSettings(): void {
     if (dir) void api.openPath(dir).catch((error) => toast(errorText(error), "error"));
   });
 
+  on("btn-download-scrcpy-settings", "click", () => void downloadScrcpy());
+  on("btn-open-scrcpy", "click", () => {
+    const dir = state.info?.dirs.scrcpy;
+    if (dir) void api.openPath(dir).catch((error) => toast(errorText(error), "error"));
+  });
+
+  on("btn-move-data", "click", () => void moveDataDir());
+  on("btn-reset-data", "click", () => void resetDataDir());
+}
+
+/**
+ * Move the data directory (images alone are several gigabytes) to a folder the
+ * user picks, then tell them a restart is needed: the running process keeps its
+ * original paths.
+ */
+async function moveDataDir(): Promise<void> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: t("settings.moveDataTitle"),
+  });
+  if (typeof selected !== "string") return;
+  if (state.info?.emulator.running) {
+    toast(t("settings.stopFirst"), "warn");
+    return;
+  }
+  toast(t("settings.movingData"));
+  try {
+    state.dataLocation = await api.relocateDataDir(selected);
+    toast(t("settings.movedData", { path: state.dataLocation.root }), "success");
+    renderShell();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function resetDataDir(): Promise<void> {
+  try {
+    state.dataLocation = await api.resetDataDir();
+    toast(t("settings.resetDone"), "success");
+    renderShell();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
 }
 
 /**
@@ -700,63 +844,26 @@ function attachSettings(): void {
  * with visible progress, then continue to the actual boot.
  */
 async function bootstrapComponents(): Promise<void> {
-  state.bootstrap = { stage: "正在准备下载…", percent: 2 };
-  render();
+  state.bootstrap = { stage: t("common.bootstrap"), percent: 2 };
+  renderShell();
   try {
     await api.bootstrap();
-    state.bootstrap = { stage: "下载完成", percent: 100 };
+    state.bootstrap = { stage: t("common.bootstrapDone"), percent: 100 };
     await loadInfo();
   } finally {
     window.setTimeout(() => {
       state.bootstrap = null;
-      render();
+      renderShell();
     }, 900);
-    render();
+    renderShell();
   }
 }
 
 /* ------------------------------ Crash watch ---------------------------- */
 
-/**
- * Ask the host to reparent QEMU's window into the emulator surface, then keep
- * it sized to that area. Failure is non-fatal: QEMU just keeps its own window.
- */
-async function embedEmulator(): Promise<void> {
-  try {
-    const result = await api.embedEmulator();
-    if (!result.embedded) {
-      toast("未能嵌入模拟器窗口，已使用独立窗口", "warn");
-      return;
-    }
-    observeSurface();
-  } catch {
-    /* keep the standalone window */
-  }
-}
-
-function observeSurface(): void {
-  const surface = byId<HTMLElement>("emulator-surface");
-  if (!surface) return;
-  const sync = () => {
-    const rect = surface.getBoundingClientRect();
-    void api
-      .resizeEmbed(Math.round(rect.width), Math.round(rect.height))
-      .catch(() => undefined);
-  };
-  sync();
-  const observer = new ResizeObserver(sync);
-  observer.observe(surface);
-}
-
-/**
- * Watch the emulator process. When it exits while we believed it was running,
- * copy the tail of the log and tell the user where to report it. While things
- * run normally, no log UI is shown at all.
- */
 async function checkForCrash(): Promise<void> {
   if (!state.info || state.crashSeen) return;
-  const wasRunning = state.startedAt !== null;
-  if (!wasRunning) return;
+  if (state.startedAt === null) return;
 
   try {
     const status = await api.emulatorStatus();
@@ -784,11 +891,11 @@ async function checkForCrash(): Promise<void> {
 
     try {
       await navigator.clipboard.writeText(report);
-      toast("模拟器崩溃，崩溃日志已复制，请前往 GitHub Issues 反馈", "error");
+      toast(t("devices.crash"), "error");
     } catch {
-      toast("模拟器崩溃，请前往 GitHub Issues 反馈", "error");
+      toast(t("devices.crashNoClipboard"), "error");
     }
-    render();
+    renderShell();
   } catch {
     /* transient */
   }
@@ -796,21 +903,34 @@ async function checkForCrash(): Promise<void> {
 
 /* -------------------------------- Render ------------------------------- */
 
-function render(): void {
+/**
+ * Rebuild the shell and the active page.
+ *
+ * This is only called for *structural* changes (tab switch, device start/stop,
+ * configuration saved). Interactive state inside a page is updated in place by
+ * its own handlers, because replacing `innerHTML` on every click resets the
+ * scroll position — which is exactly what made the old key-map editor jump to
+ * the top on every click.
+ */
+function renderShell(): void {
   if (!isTauri()) {
-    root.innerHTML = `<div class="grid place-items-center h-full text-zinc-500 text-[13px]">请在 EasyDroid 桌面应用中打开</div>`;
+    root.innerHTML = `<div class="grid place-items-center h-full text-content-muted text-[13px]">${esc(t("app.requiresDesktop"))}</div>`;
     return;
   }
 
   if (!state.info) {
     root.innerHTML = `<div class="grid place-items-center h-full">
       <div class="flex flex-col items-center gap-3">
-        <div class="w-5 h-5 rounded-full border-2 border-zinc-700 border-t-accent animate-spin"></div>
-        <p class="text-[13px] text-zinc-500">${state.bootError ? esc(state.bootError) : "正在启动…"}</p>
+        <div class="w-5 h-5 rounded-full border-2 border-surface-border border-t-accent animate-spin"></div>
+        <p class="text-[13px] text-content-muted">${esc(state.bootError ? state.bootError : t("app.loading"))}</p>
       </div>
     </div>`;
     return;
   }
+
+  // Preserve the scroll offset across a re-render; without this, a status
+  // refresh while the user is reading further down would still jump.
+  const previousScroll = root.querySelector<HTMLElement>(".page-scroll")?.scrollTop ?? 0;
 
   const pages: Record<Tab, () => string> = {
     devices: devicesPage,
@@ -822,13 +942,16 @@ function render(): void {
   root.innerHTML = shell(pages[state.tab]());
   if (state.configOpen) root.insertAdjacentHTML("beforeend", configModal());
 
+  const scroller = root.querySelector<HTMLElement>(".page-scroll");
+  if (scroller && previousScroll > 0) scroller.scrollTop = previousScroll;
+
   root.querySelectorAll<HTMLElement>("[data-tab]").forEach((element) => {
     element.addEventListener("click", () => {
       const tab = element.dataset.tab as Tab | undefined;
       if (!tab || tab === state.tab) return;
       state.tab = tab;
       state.configOpen = false;
-      render();
+      renderShell();
     });
   });
 
@@ -853,12 +976,20 @@ async function boot(): Promise<void> {
   try {
     await loadInfo();
     if (state.info?.emulator.running) state.startedAt = Date.now();
-    render();
+    // Best effort: the settings page shows storage details from this.
+    void api
+      .dataLocation()
+      .then((location) => {
+        state.dataLocation = location;
+        if (state.tab === "settings") renderShell();
+      })
+      .catch(() => undefined);
+    renderShell();
     startPolling();
     void watchInstallProgress();
   } catch (error) {
     state.bootError = errorText(error);
-    render();
+    renderShell();
   }
 }
 
@@ -869,17 +1000,15 @@ async function watchInstallProgress(): Promise<void> {
       (event) => {
         if (!state.bootstrap) return;
         const { component, stage, percent } = event.payload;
-        const label =
-          component === "system_images"
-            ? "正在下载系统镜像"
-            : component === "libndk"
-              ? "正在下载 libndk 兼容层"
-              : "正在下载 Libhoudini 兼容层";
         state.bootstrap = {
-          stage: stage === "done" ? "安装完成" : `${label}…`,
+          stage: stage === "done" ? t("common.bootstrapDone") : `${component} · ${stage}`,
           percent: Math.max(state.bootstrap.percent, percent),
         };
-        if (state.tab === "devices") render();
+        // Update the panel in place instead of re-rendering the page.
+        const label = root.querySelector<HTMLElement>(".bootstrap-panel span");
+        if (label) label.textContent = state.bootstrap.stage;
+        const bar = root.querySelector<HTMLElement>(".bootstrap-panel .bg-gradient-to-r");
+        if (bar) bar.style.width = `${state.bootstrap.percent}%`;
       },
     );
   } catch {
@@ -890,12 +1019,11 @@ async function watchInstallProgress(): Promise<void> {
 function startPolling(): void {
   if (state.polling) window.clearInterval(state.polling);
   state.polling = window.setInterval(() => {
-    if (state.tab === "devices") {
-      void checkForCrash();
-      const timer = byId<HTMLElement>("uptime-timer");
-      if (timer && state.startedAt) timer.textContent = uptime();
-    }
-    if (state.tab === "devices" && state.startedAt) render();
+    if (state.tab === "devices") void checkForCrash();
+    // The uptime chip is patched directly: re-rendering on a timer would fight
+    // the user's scrolling.
+    const timer = byId<HTMLElement>("uptime-timer");
+    if (timer && state.startedAt) timer.textContent = uptime();
   }, 2000);
 }
 
