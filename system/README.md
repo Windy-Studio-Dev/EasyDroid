@@ -30,9 +30,10 @@ for the optional translation layer.
 1. Install the LineageOS build prerequisites and `repo`.
 2. `repo init -u https://github.com/LineageOS/android.git -b lineage-23.2`
    (pin the branch in CI).
-3. Add a local manifest that includes the EasyDroid device tree. The tree is
-   maintained separately until it is ready to publish; the intended name is
-   `easydroid_x86_64`.
+3. Copy `system/device/easydroid_x86_64` into the checkout as
+   `device/easydroid/easydroid_x86_64` (the CI workflow does this). The tree is
+   a thin wrapper around the AOSP goldfish board plus the LineageOS mini phone
+   product; it removes optional apps and limits locales.
 4. `source build/envsetup.sh && breakfast easydroid_x86_64 && m -j`.
 5. Collect `system.img`, `vendor.img`, `userdata.img`, `kernel`, `initrd.img`
    from the out tree into the app's images directory.

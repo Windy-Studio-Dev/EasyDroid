@@ -36,7 +36,7 @@ jobs:
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::The easydroid_x86_64 device tree is not upstreamed yet; images build in a separate workspace. See system/README.md."
+            echo "::notice::The easydroid_x86_64 device tree is present in system/device and will be copied into the LineageOS checkout."
           fi
 
       - name: Check disk space
@@ -71,6 +71,12 @@ jobs:
           cp "$GITHUB_WORKSPACE/system/local_manifest.xml" .repo/local_manifests/easydroid.xml 2>/dev/null || true
           repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
 
+      - name: Stage device tree
+        if: steps.device.outputs.present == 'true'
+        run: |
+          mkdir -p lineage/device/easydroid
+          cp -a "$GITHUB_WORKSPACE/system/device/easydroid_x86_64" lineage/device/easydroid/
+
       - name: Build
         if: steps.device.outputs.present == 'true'
         run: |
@@ -85,9 +91,11 @@ jobs:
         with:
           name: lineage-easydroid-x86_64
           path: |
+            lineage/out/target/product/easydroid_x86_64/super.img
             lineage/out/target/product/easydroid_x86_64/system.img
             lineage/out/target/product/easydroid_x86_64/vendor.img
             lineage/out/target/product/easydroid_x86_64/userdata.img
-            lineage/out/target/product/easydroid_x86_64/kernel
-            lineage/out/target/product/easydroid_x86_64/initrd.img
+            lineage/out/target/product/easydroid_x86_64/boot.img
+            lineage/out/target/product/easydroid_x86_64/vendor_boot.img
+            lineage/out/target/product/easydroid_x86_64/kernel-ranchu
           if-no-files-found: warn

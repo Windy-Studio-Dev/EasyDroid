@@ -1,0 +1,20 @@
+# EasyDroid x86_64 emulator properties
+
+# The guest is always running under QEMU; the Android framework uses this to
+# select emulator-friendly code paths.
+ro.kernel.qemu=1
+ro.kernel.qemu.gles=1
+
+# Hardware navigation keys are not exposed by the default QEMU window.
+qemu.hw.mainkeys=0
+
+# Do not force the setup wizard; the app launches straight into the launcher.
+ro.setupwizard.mode=OPTIONAL
+
+# Keep the normal (non-Go) launcher and rendering path; the image is trimmed at
+# the package level instead of running in low-RAM mode.
+ro.config.low_ram=false
+
+# adb is the only USB function needed by the desktop app.
+persist.sys.usb.config=adb
+ro.adb.secure=0
