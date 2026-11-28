@@ -37,6 +37,15 @@ jobs:
           if (-not (Test-Path (Join-Path $depot 'gclient.py'))) {
             git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git $depot
           }
+          Push-Location $depot
+          try {
+            cmd /c update_depot_tools.bat
+          } finally {
+            Pop-Location
+          }
+          if (-not (Test-Path (Join-Path $depot 'python3_bin_reldir.txt'))) {
+            throw 'depot_tools bootstrap did not create python3_bin_reldir.txt'
+          }
 
       - name: Build ANGLE
         shell: pwsh
