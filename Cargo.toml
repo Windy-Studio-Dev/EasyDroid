@@ -10,6 +10,7 @@ members = [
   "crates/easydroid-reports",
   "crates/easydroid-translation",
   "crates/easydroid-qemu-build",
+  "crates/easydroid-images",
 ]
 # Upstream source checkouts are never workspaces.
 exclude = ["qemu/upstream", "angle/upstream", "system/lineageos"]

@@ -22,26 +22,29 @@ See [`docs/architecture.md`](../docs/architecture.md) for the QEMU argv and
 
 ## Build approach
 
-LineageOS builds need a full source tree (hundreds of GB with ccache) and a
-device tree that describes the emulator target: partitions, kernel, init,
-graphics (virtio-gpu/gfxstream), SELinux policy, and the native-bridge hooks
-for the optional translation layer.
+EasyDroid itself does not build LineageOS. The supported path is to build (or
+obtain) a prebuilt image set elsewhere, then install it from **Settings →
+Prebuilt system images** with its SHA-256. The Rust installer verifies the
+archive, extracts only the known image files into the images directory, and
+writes a `manifest.json`.
+
+For reference, an image set is produced from a full LineageOS tree (hundreds of
+GB with ccache) plus a device tree describing the emulator target:
 
 1. Install the LineageOS build prerequisites and `repo`.
 2. `repo init -u https://github.com/LineageOS/android.git -b lineage-23.2`
-   (pin the branch in CI).
+   (pin the branch).
 3. Copy `system/device/easydroid_x86_64` into the checkout as
-   `device/easydroid/easydroid_x86_64` (the CI workflow does this). The tree is
-   a thin wrapper around the AOSP goldfish board plus the LineageOS mini phone
-   product; it removes optional apps and limits locales.
+   `device/easydroid/easydroid_x86_64`. The tree is a thin wrapper around the
+   AOSP goldfish board plus the LineageOS mini phone product; it removes
+   optional apps and limits locales.
 4. `source build/envsetup.sh && breakfast easydroid_x86_64 && m -j`.
-5. Collect `system.img`, `vendor.img`, `userdata.img`, `kernel`, `initrd.img`
-   from the out tree into the app's images directory.
+5. Zip `system.img`, `vendor.img`, `userdata.img`, `kernel`, `initrd.img` from
+   the out tree and publish that archive with a SHA-256.
 
-The CI workflow (`.github/workflows/lineageos.yml`) is manual and refuses to
-run until `system/device/easydroid_x86_64/BoardConfig.mk` exists, rather than
-pretending to build. It also requires a runner with roughly 250 GB free disk;
-GitHub-hosted `ubuntu-latest` is not sufficient for a full sync/build.
+`.github/workflows/lineageos.yml` can do this on a runner with roughly 250 GB
+free disk. GitHub-hosted `ubuntu-latest` is not sufficient, so the workflow is
+manual and checks the disk before starting.
 
 ## Licensing
 

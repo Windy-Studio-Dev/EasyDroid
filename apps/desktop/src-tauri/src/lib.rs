@@ -34,6 +34,7 @@ pub fn run() {
             commands::refresh_environment,
             commands::analyze_report,
             commands::install_translation_layer,
+            commands::install_system_images,
             commands::open_path,
         ])
         .run(tauri::generate_context!())

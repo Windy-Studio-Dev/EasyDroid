@@ -136,6 +136,13 @@ export interface TranslationInstallResult {
   archiveSha256: string;
 }
 
+export interface ImageInstallResult {
+  directory: string;
+  manifestPath: string;
+  images: string[];
+  archiveSha256: string;
+}
+
 export interface Signal {
   id: string;
   evidence: string;

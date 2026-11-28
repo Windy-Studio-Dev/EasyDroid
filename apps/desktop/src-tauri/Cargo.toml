@@ -26,3 +26,4 @@ easydroid-core = { path = "../../../crates/easydroid-core" }
 easydroid-plugin = { path = "../../../crates/easydroid-plugin" }
 easydroid-reports = { path = "../../../crates/easydroid-reports" }
 easydroid-translation = { path = "../../../crates/easydroid-translation" }
+easydroid-images = { path = "../../../crates/easydroid-images" }

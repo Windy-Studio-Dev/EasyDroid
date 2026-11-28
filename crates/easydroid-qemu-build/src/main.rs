@@ -331,17 +331,41 @@ fn build_qemu(
     .join(" ");
 
     let script = format!(
-        "set -e\nexport PATH=/mingw64/bin:/usr/bin:$PATH\ncd {}\n../configure {configure}\nninja -j{jobs} qemu-system-x86_64.exe\n",
+        "set -e\nexport PATH=/mingw64/bin:/usr/bin:$PATH\ncd {}\n../configure {configure}\n",
         shell_quote(&to_msys(&build_dir))
     );
     let pkgconfig = angle_root.join("lib").join("pkgconfig");
-    println!("Configuring and building QEMU (this can take a long time)...");
+    println!("Running QEMU configure...");
+    let env_pkgconfig = if pkgconfig.is_dir() {
+        Some(to_msys(&pkgconfig))
+    } else {
+        None
+    };
     run_checked(
         {
             let mut cmd = Command::new(bash);
             cmd.arg("-lc").arg(script);
-            if pkgconfig.is_dir() {
-                cmd.env("PKG_CONFIG_PATH", to_msys(&pkgconfig));
+            if let Some(value) = env_pkgconfig.as_deref() {
+                cmd.env("PKG_CONFIG_PATH", value);
+            }
+            cmd
+        },
+        "QEMU configure",
+    )?;
+
+    // ninja is invoked separately so its progress lines stream to the log
+    // instead of being buffered behind a multi-minute configure step.
+    println!("Compiling QEMU with ninja -j{jobs} (this takes a while)...");
+    let ninja_script = format!(
+        "set -e\nexport PATH=/mingw64/bin:/usr/bin:$PATH\ncd {}\nninja -j{jobs} qemu-system-x86_64.exe\n",
+        shell_quote(&to_msys(&build_dir))
+    );
+    run_checked(
+        {
+            let mut cmd = Command::new(bash);
+            cmd.arg("-lc").arg(ninja_script);
+            if let Some(value) = env_pkgconfig.as_deref() {
+                cmd.env("PKG_CONFIG_PATH", value);
             }
             cmd
         },

@@ -14,8 +14,8 @@ permissions:
 # Full QEMU builds need ANGLE (built with MSVC/GN/Ninja) and a long MSYS2
 # build. Hosted runners do not provide the pinned ANGLE tree, so this workflow
 # validates the build scaffold and plan instead of pretending to build.
-# Maintainers with a larger/self-hosted runner can run the Rust orchestrator
-# without --check-only after staging ANGLE and the QEMU toolchain.
+# Building QEMU locally with the Rust orchestrator is the primary path; this
+# workflow only validates the plan. Use native-build.yml for a full build.
 jobs:
   plan:
     name: Validate QEMU build scaffold

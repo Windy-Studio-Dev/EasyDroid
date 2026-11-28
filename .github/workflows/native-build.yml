@@ -205,10 +205,14 @@ jobs:
         run: |
           $angle = Join-Path $env:GITHUB_WORKSPACE 'angle-dist'
           $out = Join-Path $env:GITHUB_WORKSPACE 'artifacts\qemu'
+          # Ninja progress must reach the log, so do not treat the step as
+          # buffered output only.
+          $env:PYTHONUNBUFFERED = '1'
           cargo run --release -p easydroid-qemu-build -- `
             --qemu-version 9.1.3 `
             --angle-root $angle `
-            --output-dir $out
+            --output-dir $out `
+            --jobs 2
           Copy-Item (Join-Path $angle 'bin\*.dll') $out -Force -ErrorAction SilentlyContinue
 
       - name: Upload QEMU

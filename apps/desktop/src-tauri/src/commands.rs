@@ -12,6 +12,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use easydroid_core::{build_launch_spec, AppConfig, CoreError, EmulatorStatus};
+use easydroid_images::install_archive as install_images;
 use easydroid_plugin::{
     resolve_asset, InstalledPlugin, Permission, PluginCatalog, SUPPORTED_API_VERSION,
 };
@@ -110,6 +111,15 @@ pub struct TranslationInstallResult {
     pub directory: String,
     pub manifest_path: String,
     pub files: Vec<String>,
+    pub archive_sha256: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageInstallResult {
+    pub directory: String,
+    pub manifest_path: String,
+    pub images: Vec<String>,
     pub archive_sha256: String,
 }
 
@@ -338,6 +348,102 @@ pub async fn install_translation_layer(
 }
 
 const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Prebuilt LineageOS image archives are much larger than translation layers.
+const MAX_IMAGE_DOWNLOAD_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+
+#[tauri::command]
+pub async fn install_system_images(
+    state: State<'_, AppState>,
+    archive_path: Option<String>,
+    url: Option<String>,
+    sha256: String,
+    accept_license: bool,
+) -> Result<ImageInstallResult, String> {
+    if !accept_license {
+        return Err(
+            "You must accept the LineageOS/AOSP license terms before installing images.".into(),
+        );
+    }
+    let target = state.paths.images_dir();
+    tauri::async_runtime::spawn_blocking(move || {
+        install_images_blocking(archive_path.as_deref(), url.as_deref(), &sha256, &target)
+    })
+    .await
+    .map_err(|error| format!("image installer task failed: {error}"))?
+}
+
+fn install_images_blocking(
+    archive_path: Option<&str>,
+    url: Option<&str>,
+    sha256: &str,
+    target_root: &Path,
+) -> Result<ImageInstallResult, String> {
+    let (archive, temporary) =
+        if let Some(path) = archive_path.filter(|path| !path.trim().is_empty()) {
+            (PathBuf::from(path), None)
+        } else if let Some(url) = url.filter(|url| !url.trim().is_empty()) {
+            let path = download_image_archive(url.trim())?;
+            (path.clone(), Some(path))
+        } else {
+            return Err("Choose a prebuilt image ZIP or provide an HTTPS download URL.".into());
+        };
+
+    let result = install_images(&archive, sha256, target_root);
+    if let Some(path) = temporary {
+        let _ = std::fs::remove_file(path);
+    }
+    let outcome = result.map_err(|error| error.to_string())?;
+
+    Ok(ImageInstallResult {
+        directory: outcome.directory.display().to_string(),
+        manifest_path: outcome.manifest_path.display().to_string(),
+        images: outcome.images.into_iter().map(|image| image.path).collect(),
+        archive_sha256: outcome.archive_sha256,
+    })
+}
+
+fn download_image_archive(url: &str) -> Result<PathBuf, String> {
+    if !url.starts_with("https://") {
+        return Err("Image downloads must use an absolute HTTPS URL.".into());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(3600))
+        .build()
+        .map_err(|error| format!("could not create the HTTP client: {error}"))?;
+    let response = client
+        .get(url)
+        .send()
+        .map_err(|error| format!("download failed: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "download failed with HTTP status {}",
+            response.status()
+        ));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_IMAGE_DOWNLOAD_BYTES)
+    {
+        return Err("download is larger than the 16 GiB safety limit".into());
+    }
+
+    let path = std::env::temp_dir().join(format!(
+        "easydroid-images-{}-{}.zip",
+        std::process::id(),
+        epoch_millis()
+    ));
+    let mut file = File::create(&path)
+        .map_err(|error| format!("could not create {}: {error}", path.display()))?;
+    let mut limited = response.take(MAX_IMAGE_DOWNLOAD_BYTES + 1);
+    let copied = std::io::copy(&mut limited, &mut file)
+        .map_err(|error| format!("could not save the download: {error}"))?;
+    if copied > MAX_IMAGE_DOWNLOAD_BYTES {
+        let _ = std::fs::remove_file(&path);
+        return Err("download is larger than the 16 GiB safety limit".into());
+    }
+    Ok(path)
+}
 
 fn install_translation_blocking(
     kind: TranslationKind,

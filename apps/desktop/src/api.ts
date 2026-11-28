@@ -11,6 +11,7 @@ import type {
   PluginSession,
   ReportPayload,
   StartResult,
+  ImageInstallResult,
   TranslationInstallResult,
 } from "./types";
 
@@ -42,6 +43,12 @@ export const api = {
     sha256: string;
     acceptLicense: boolean;
   }) => invoke<TranslationInstallResult>("install_translation_layer", params),
+  installSystemImages: (params: {
+    archivePath: string | null;
+    url: string | null;
+    sha256: string;
+    acceptLicense: boolean;
+  }) => invoke<ImageInstallResult>("install_system_images", params),
   openPath: (path: string) => invoke<void>("open_path", { path }),
 };
 

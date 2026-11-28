@@ -70,26 +70,34 @@ notices with distributions.
 
 ## LineageOS images
 
-See [`system/README.md`](../system/README.md). The guest target and device tree
-are not upstreamed yet; the expected outputs are `system.img`, `vendor.img`,
-optionally `userdata.img`, `kernel`, and `initrd.img` in the images directory.
-Images are build artifacts and are never committed.
+EasyDroid does not compile LineageOS. Images are prebuilt elsewhere and
+installed from **Settings → Prebuilt system images** as a ZIP whose SHA-256 you
+supply. The Rust installer extracts only known files (`system.img` required;
+`vendor.img`, `userdata.img`, `super.img`, `boot.img`, `vendor_boot.img`,
+`kernel`, `kernel-ranchu`, `initrd.img` optional) into the images directory and
+writes a `manifest.json`.
+
+See [`system/README.md`](../system/README.md) for the device tree used by
+external builds. Images are artifacts and are never committed.
 
 ## Packaging
 
-The release artifact is Tauri's NSIS installer; optional translation layers are
-installed from the app UI by the Rust host. See
+The release artifact is Tauri's NSIS installer; optional translation layers and
+system images are installed from the app UI by the Rust host. See
 [`docs/packaging.md`](packaging.md).
 
 ## CI
 
 - `.github/workflows/ci.yml` – frontend build, Rust fmt/clippy/test, including
-  report and patch/plugin contract tests.
+  report, patch, plugin and image-installer contract tests.
 - `.github/workflows/release.yml` – tagged Windows NSIS release via
   `tauri-action`; no proprietary binaries.
-- `.github/workflows/qemu.yml` – manual, heavy QEMU build (experimental).
-- `.github/workflows/lineageos.yml` – manual LineageOS build; requires a
-  device tree that is not in the repo yet, and fails with a clear message.
+- `.github/workflows/native-build.yml` – manual ANGLE + QEMU build on
+  `windows-2022`. Useful when you have no local MSVC/MSYS2 toolchain; a full
+  QEMU build takes tens of minutes.
+- `.github/workflows/lineageos.yml` – manual LineageOS image build. Needs a
+  runner with roughly 250 GB free disk, so it is not run on hosted
+  `ubuntu-latest`.
 
 ## Troubleshooting
 

@@ -35,6 +35,8 @@ const state = {
   reportBusy: false,
   translationZipPath: null as string | null,
   translationBusy: false,
+  imagesZipPath: null as string | null,
+  imagesBusy: false,
   pluginConsole: [] as string[],
   activePlugins: new Map<string, PluginHandle>(),
   polling: 0,
@@ -436,6 +438,29 @@ function settingsPage(): string {
       <button class="primary small" id="btn-install-translation">Install translation layer</button>
       <span class="hint">Current selection: <code>${esc(cfg.translationLayer === "none" ? "none — choose a layer above and save" : cfg.translationLayer)}</code></span>
     </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Prebuilt system images</h2>
+      <span class="pill ${env.systemImagePresent ? "running" : "stopped"}"><i></i>${env.systemImagePresent ? "images installed" : "no images"}</span>
+    </div>
+    <p class="hint">EasyDroid does not compile LineageOS. Install a prebuilt x86_64 image ZIP (<code>system.img</code> plus optional <code>vendor.img</code>, <code>userdata.img</code>, kernel) from a verified official build. The archive's SHA-256 is mandatory; only known image files are extracted into the images directory.</p>
+    <div class="form-grid">
+      <label class="field wide"><span>Image ZIP (optional)</span>
+        <div class="file-row">
+          <button class="ghost small" id="btn-pick-images-zip">Choose ZIP…</button>
+          <span class="mono muted" id="images-zip-path">${esc(state.imagesZipPath ?? "No local archive selected")}</span>
+        </div>
+      </label>
+      <label class="field wide"><span>Download URL (optional, HTTPS)</span><input id="images-url" type="text" placeholder="https://…/lineage-easydroid-x86_64.zip" /></label>
+      <label class="field wide"><span>SHA-256 of the archive (required)</span><input id="images-sha" type="text" spellcheck="false" placeholder="64 hexadecimal characters" /></label>
+    </div>
+    <label class="check"><input id="images-license" type="checkbox" /> <span>I accept the LineageOS/AOSP license terms for these images.</span></label>
+    <div class="actions">
+      <button class="primary small" id="btn-install-images">Install system images</button>
+      <span class="hint">Target directory: <code>${esc(state.info!.dirs.images)}</code></span>
+    </div>
   </section>`;
 }
 
@@ -770,6 +795,60 @@ function attachSettings(): void {
       notify(errorText(error), "error");
     } finally {
       state.translationBusy = false;
+      render();
+    }
+  });
+
+  on("btn-pick-images-zip", "click", async () => {
+    const selected = await open({
+      multiple: false,
+      title: "Choose a prebuilt LineageOS image ZIP",
+      filters: [{ name: "ZIP archives", extensions: ["zip"] }],
+    });
+    if (typeof selected === "string") {
+      state.imagesZipPath = selected;
+      render();
+    }
+  });
+
+  on("btn-install-images", "click", async () => {
+    if (state.imagesBusy) return;
+    const url = byId<HTMLInputElement>("images-url")?.value.trim() ?? "";
+    const sha256 = byId<HTMLInputElement>("images-sha")?.value.trim() ?? "";
+    const accepted = byId<HTMLInputElement>("images-license")?.checked ?? false;
+    if (!accepted) {
+      notify("Accept the LineageOS/AOSP license terms before installing.", "warn");
+      return;
+    }
+    if (!state.imagesZipPath && !url) {
+      notify("Choose a prebuilt image ZIP or provide an HTTPS URL.", "warn");
+      return;
+    }
+    if (!/^[0-9a-fA-F]{64}$/.test(sha256)) {
+      notify("Paste the archive's 64-character SHA-256.", "warn");
+      return;
+    }
+
+    state.imagesBusy = true;
+    const button = byId<HTMLButtonElement>("btn-install-images");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Installing…";
+    }
+    try {
+      const result = await api.installSystemImages({
+        archivePath: state.imagesZipPath,
+        url: url || null,
+        sha256,
+        acceptLicense: true,
+      });
+      state.imagesZipPath = null;
+      state.info = await api.appInfo();
+      notify(`Installed ${result.images.length} image file(s) into ${result.directory}`);
+    } catch (error) {
+      notify(errorText(error), "error");
+    } finally {
+      state.imagesBusy = false;
       render();
     }
   });

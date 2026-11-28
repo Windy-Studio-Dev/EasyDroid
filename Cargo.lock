@@ -805,6 +805,7 @@ name = "easydroid-desktop"
 version = "0.1.0"
 dependencies = [
  "easydroid-core",
+ "easydroid-images",
  "easydroid-plugin",
  "easydroid-reports",
  "easydroid-translation",
@@ -815,6 +816,18 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+]
+
+[[package]]
+name = "easydroid-images"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "time",
+ "zip",
 ]
 
 [[package]]
