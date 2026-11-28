@@ -108,6 +108,27 @@ SHA-256。
 - EasyDroid 自有源码：**MIT**，见 [`LICENSE`](LICENSE)。
 - **EasyDroid 名称与 Logo 不作为商标授权**，分支需重命名，见
   [`TRADEMARK.md`](TRADEMARK.md)。
-- QEMU 为 GPL-2.0-or-later；ANGLE、LineageOS、Tauri 遵循各自许可证。详见
-  [`NOTICE`](NOTICE) 与 [`docs/licensing.md`](docs/licensing.md)。
+- QEMU 为 **GPL-2.0-or-later**；ANGLE、LineageOS、Tauri 遵循各自许可证。详见
+  [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md) 与
+  [`docs/licensing.md`](docs/licensing.md)。
 - libhoudini / libndk 为专有软件，本项目不重新分发。
+
+### 分发含 QEMU 的构建
+
+`qemu-system-x86_64.exe` 是 GPL 作品。**如果你把包含它的压缩包转发给别人，
+你就成为 GPL 意义上的分发者**，必须同时提供对应源码。本仓库已准备好材料：
+
+| 文件 | 作用 |
+| --- | --- |
+| [`LICENSES/GPL-2.0.txt`](LICENSES/GPL-2.0.txt) | GPL 全文 |
+| [`LICENSES/LGPL-2.1.txt`](LICENSES/LGPL-2.1.txt) | LGPL 全文（QEMU 内含 LGPL 组件） |
+| [`LICENSES/SOURCE-OFFER.txt`](LICENSES/SOURCE-OFFER.txt) | 源码获取方式与书面承诺 |
+| [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md) | 全部第三方组件清单 |
+
+生成对应源码归档（上传到 Release 后填入 `SOURCE-OFFER.txt`）：
+
+```powershell
+./scripts/make-qemu-source.ps1 -QemuSource ./qemu/work/qemu-9.1.3 -Version 9.1.3
+```
+
+EasyDroid 应用本体是 MIT，通过独立进程调用 QEMU，不构成 QEMU 的衍生作品。

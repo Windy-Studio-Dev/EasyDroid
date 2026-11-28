@@ -1,0 +1,89 @@
+EasyDroid — Corresponding Source Offer for QEMU
+================================================
+
+This distribution includes a binary of QEMU:
+
+    qemu-system-x86_64.exe
+
+QEMU is free software licensed under the GNU General Public License, version 2
+or (at your option) any later version (GPL-2.0-or-later). The full license text
+is in LICENSES/GPL-2.0.txt. QEMU also contains components under the GNU Lesser
+General Public License; LICENSES/LGPL-2.1.txt is included for those.
+
+Because we distribute a QEMU binary, GPL section 3 requires us to give you the
+"corresponding source": the exact source code used to build this binary,
+including the build configuration and any patches.
+
+How to obtain the corresponding source
+--------------------------------------
+
+Option A — Download an archive
+
+    Corresponding source archive:
+    https://github.com/Windy-Xiaofei/easydroid/releases/tag/qemu-9.1.3-easydroid
+
+    The archive contains:
+      - the complete QEMU 9.1.3 upstream source tree,
+      - every patch applied by this project (qemu/patches/ at the tagged
+        commit, currently none),
+      - the exact configure invocation and environment notes used,
+      - the scripts needed to reproduce the binary.
+
+Option B — Rebuild it yourself
+
+    The build is fully scripted. From the repository:
+
+        cargo run -p easydroid-qemu-build -- --qemu-version 9.1.3 --angle-root <angle-dist>
+
+    See qemu/README.md for prerequisites (MSYS2 toolchain, Windows SDK, ANGLE).
+    The build downloads the pristine upstream tarball from download.qemu.org,
+    verifies it, applies qemu/patches/*.patch, and produces the same binary.
+
+Option C — Written offer
+
+    If neither of the above is reachable, send a written request to:
+
+        easydroid@users.noreply.github.com
+
+    and we will provide the corresponding source on a physical medium for no
+    more than our cost of physically performing the distribution. This offer is
+    valid for three (3) years from the date you received this binary.
+
+Build details for this binary
+-----------------------------
+
+    QEMU version    : 9.1.3
+    Built at (UTC)  : 2026-11-28T04:14:06Z
+    Target          : x86_64-softmmu
+    Accelerator     : WHPX (Windows Hypervisor Platform)
+    Display         : SDL2, OpenGL/OpenGL ES via ANGLE
+    Configure flags :
+
+        --target-list=x86_64-softmmu
+        --enable-whpx
+        --enable-sdl
+        --enable-opengl
+        --disable-fdt
+        --disable-werror
+        --disable-docs
+        --extra-cflags=-I<angle>/include
+        --extra-ldflags=-L<angle>/lib -L<angle>/lib64
+
+    Patches applied : none (qemu/patches/ is empty at this revision)
+    Toolchain       : MSYS2 mingw-w64 GCC, built on Windows x86_64
+
+Your rights
+-----------
+
+QEMU is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See LICENSES/GPL-2.0.txt for details.
+
+You may copy, modify and redistribute this QEMU binary under the terms of the
+GPL. If you redistribute it, you take on the same obligation to provide the
+corresponding source to your recipients.
+
+Note that the GPL applies to QEMU itself. EasyDroid's own application code is
+MIT-licensed and is a separate work that invokes QEMU as an independent process.
+
+SPDX-License-Identifier: MIT for this notice text.

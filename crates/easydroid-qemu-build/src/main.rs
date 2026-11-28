@@ -31,6 +31,8 @@ struct Options {
     msys_root: PathBuf,
     check_only: bool,
     sha256: Option<String>,
+    /// Directory holding the patch series (defaults to <repo>/qemu/patches).
+    patch_dir: PathBuf,
 }
 
 impl Options {
@@ -46,6 +48,7 @@ impl Options {
             msys_root: PathBuf::from(DEFAULT_MSYS_ROOT),
             check_only: false,
             sha256: None,
+            patch_dir: PathBuf::new(),
         };
 
         let mut args = args;
@@ -68,6 +71,7 @@ impl Options {
                 }
                 "--msys-root" => options.msys_root = PathBuf::from(take_value(&mut args, &arg)?),
                 "--sha256" => options.sha256 = Some(take_value(&mut args, &arg)?),
+                "--patch-dir" => options.patch_dir = PathBuf::from(take_value(&mut args, &arg)?),
                 "--check-only" => options.check_only = true,
                 "--help" | "-h" => {
                     print_help();
@@ -436,25 +440,76 @@ fn write_build_info(
         now.minute(),
         now.second()
     );
+    // Record everything a GPL redistribution needs: what was built, how, and
+    // where the corresponding source lives. This file ships next to the binary.
+    let configure = [
+        "--target-list=x86_64-softmmu",
+        "--enable-whpx",
+        "--enable-sdl",
+        "--enable-opengl",
+        "--disable-fdt",
+        "--disable-werror",
+        "--disable-docs",
+    ];
+    let patches = list_patches(&options.patch_dir)?;
+    let patch_list = if patches.is_empty() {
+        "none".to_string()
+    } else {
+        patches
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
     let info = format!(
-        "QEMU version: {}\nANGLE root: {}\nBuilt at: {timestamp}\nBinary: {}\nLicense: GPL-2.0-or-later (QEMU). Keep the corresponding source available.\n",
+        "EasyDroid QEMU build\n\
+         ====================\n\n\
+         QEMU version : {}\n\
+         Built at     : {timestamp}\n\
+         Binary       : {}\n\n\
+         License\n\
+         -------\n\
+         This binary is QEMU, licensed under GPL-2.0-or-later.\n\
+         See LICENSES/GPL-2.0.txt and LICENSES/SOURCE-OFFER.txt in the\n\
+         distribution for the license text and how to obtain the\n\
+         corresponding source.\n\n\
+         Build configuration\n\
+         -------------------\n\
+         Configure : {}\n\
+         Patches   : {}\n\
+         ANGLE root: {}\n\
+         Toolchain : MSYS2 mingw-w64 GCC on Windows x86_64\n\n\
+         Redistribution\n\
+         --------------\n\
+         If you pass this binary on, GPL section 3 requires you to supply the\n\
+         corresponding source (or a valid written offer) to your recipients.\n\
+         The source for this exact build is the QEMU {} tree plus the patch\n\
+         series listed above.\n",
         options.qemu_version,
+        binary.display(),
+        configure.join(" "),
+        patch_list,
         angle_root.display(),
-        binary.display()
+        options.qemu_version,
     );
     let path = output_dir.join("BUILD-INFO.txt");
     fs::write(&path, info).map_err(|error| format!("could not write {}: {error}", path.display()))
 }
 
 fn run() -> Result<(), String> {
-    let options = Options::parse(std::env::args().skip(1))?;
+    let mut options = Options::parse(std::env::args().skip(1))?;
     if !cfg!(windows) {
         return Err("this build orchestrator targets Windows (MSYS2/WHPX)".into());
     }
 
     let repo = repo_root()?;
     let qemu_dir = repo.join("qemu");
-    let patches = list_patches(&qemu_dir.join("patches"))?;
+    if options.patch_dir.as_os_str().is_empty() {
+        options.patch_dir = qemu_dir.join("patches");
+    }
+    let patches = list_patches(&options.patch_dir)?;
     let bash = options.msys_root.join("usr").join("bin").join("bash.exe");
 
     println!("QEMU / WHPX / ANGLE build (experimental)");
