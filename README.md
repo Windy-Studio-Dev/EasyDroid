@@ -8,8 +8,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![Platform: cross-platform](https://img.shields.io/badge/platform-cross--platform-4B5563.svg)](#)
 
-EasyDroid 是一个开源的 Android 模拟器：QEMU 提供虚拟化，ANGLE 提供 OpenGL ES
-渲染，LineageOS 提供系统，Rust + Tauri 提供桌面界面。项目以 **Windows
+EasyDroid 是一个开源的 Android 模拟器
+LineageOS 提供系统，Rust + Tauri 提供桌面界面。项目以 **Windows
 x86_64** 为首个目标平台，但主机层、渲染后端和界面保持可替换，不局限于单一平台。
 
 [English](README.en.md) · [文档](docs/README.md) · [路线图](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md)
@@ -132,3 +132,5 @@ SHA-256。
 ```
 
 EasyDroid 应用本体是 MIT，通过独立进程调用 QEMU，不构成 QEMU 的衍生作品。
+鸣谢
+- Deepseek V4.1 Flash
