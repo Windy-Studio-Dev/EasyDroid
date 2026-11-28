@@ -15,7 +15,7 @@ pub const DEFAULT_ADB_PORT: u16 = 5555;
 /// plus a few convenience shortcuts. Keys are host keyboard names; values are
 /// Android keycodes understood by `adb shell input keyevent`.
 fn default_key_map() -> Vec<KeyBinding> {
-    [
+    let defaults = [
         ("Escape", "KEYCODE_BACK"),
         ("F2", "KEYCODE_HOME"),
         ("F3", "KEYCODE_APP_SWITCH"),
@@ -24,13 +24,18 @@ fn default_key_map() -> Vec<KeyBinding> {
         ("F6", "KEYCODE_VOLUME_UP"),
         ("F7", "KEYCODE_VOLUME_DOWN"),
         ("F8", "KEYCODE_WAKEUP"),
-    ]
-    .into_iter()
-    .map(|(key, keycode)| KeyBinding {
-        key: key.to_string(),
-        keycode: keycode.to_string(),
-    })
-    .collect()
+    ];
+    defaults
+        .into_iter()
+        .enumerate()
+        .map(|(index, (key, keycode))| KeyBinding {
+            key: key.to_string(),
+            keycode: keycode.to_string(),
+            // Lay the default buttons out along the right edge.
+            x: 92.0,
+            y: 20.0 + index as f32 * 8.0,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -142,13 +147,19 @@ impl Resolution {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KeyBinding {
     /// Keyboard key that triggers the action, e.g. `W`, `Space`, `F1`.
     pub key: String,
     /// Android key event name, e.g. `KEYCODE_BACK`.
     pub keycode: String,
+    /// Where the button sits over the emulator window, in percent of width and
+    /// height (0-100). The UI places it there while the emulator runs.
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
 }
 
 impl KeyBinding {
@@ -170,11 +181,16 @@ impl KeyBinding {
                 "key bindings need an Android KEYCODE_* name".into(),
             ));
         }
+        if !(0.0..=100.0).contains(&self.x) || !(0.0..=100.0).contains(&self.y) {
+            return Err(CoreError::InvalidConfig(
+                "key overlay positions must be between 0 and 100 percent".into(),
+            ));
+        }
         Ok(())
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AppConfig {
     pub ram_mb: u32,

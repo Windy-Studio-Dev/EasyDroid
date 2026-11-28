@@ -1,0 +1,11 @@
+{
+  "id": "easydroid.adb-shell",
+  "name": "ADB Shell",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "description": "在设备运行时执行 adb 命令，快速查看设备状态。",
+  "author": "EasyDroid",
+  "license": "MIT",
+  "permissions": ["emulator_control", "emulator_logs"]
+}

@@ -20,6 +20,19 @@ export default {
           hover: "#818cf8",
           soft: "rgba(99, 102, 241, 0.12)",
         },
+        // Secondary hues so the UI is not one flat colour.
+        info: {
+          DEFAULT: "#38bdf8",
+          soft: "rgba(56, 189, 248, 0.12)",
+        },
+        success: {
+          DEFAULT: "#10b981",
+          soft: "rgba(16, 185, 129, 0.12)",
+        },
+        warn: {
+          DEFAULT: "#f59e0b",
+          soft: "rgba(245, 158, 11, 0.12)",
+        },
         danger: {
           DEFAULT: "#ef4444",
           soft: "rgba(239, 68, 68, 0.12)",

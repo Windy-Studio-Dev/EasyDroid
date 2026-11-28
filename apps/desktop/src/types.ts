@@ -29,6 +29,8 @@ export interface AppConfig {
 export interface KeyBinding {
   key: string;
   keycode: string;
+  x: number;
+  y: number;
 }
 
 export interface EmulatorStatus {

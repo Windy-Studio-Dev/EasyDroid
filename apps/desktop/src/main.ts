@@ -6,37 +6,15 @@ import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
 import { icon, type IconName } from "./icons";
+import { attachKeyOverlay, renderKeyOverlay } from "./key-overlay";
 import type { PluginHandle } from "./plugin-host";
 import { applyTheme, loadPrefs, savePrefs, type Locale, type Theme } from "./prefs";
 import { escapeHtml as esc, toast } from "./toast";
-import type { AppConfig, AppInfo, InstalledPlugin } from "./types";
+import type { AppConfig, AppInfo } from "./types";
 
 type Tab = "devices" | "plugins" | "settings" | "about";
 type InstallKind = "system" | "houdini" | "libndk";
 
-const KEYCODE_OPTIONS = [
-  "KEYCODE_BACK",
-  "KEYCODE_HOME",
-  "KEYCODE_APP_SWITCH",
-  "KEYCODE_MENU",
-  "KEYCODE_POWER",
-  "KEYCODE_WAKEUP",
-  "KEYCODE_VOLUME_UP",
-  "KEYCODE_VOLUME_DOWN",
-  "KEYCODE_CAMERA",
-  "KEYCODE_NOTIFICATION",
-  "KEYCODE_MEDIA_PLAY_PAUSE",
-  "KEYCODE_MEDIA_NEXT",
-  "KEYCODE_MEDIA_PREVIOUS",
-  "KEYCODE_ENTER",
-  "KEYCODE_TAB",
-  "KEYCODE_ESCAPE",
-  "KEYCODE_DPAD_UP",
-  "KEYCODE_DPAD_DOWN",
-  "KEYCODE_DPAD_LEFT",
-  "KEYCODE_DPAD_RIGHT",
-  "KEYCODE_DPAD_CENTER",
-];
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("missing #app root element");
@@ -77,7 +55,7 @@ function navButton(id: Tab, name: IconName, label: string): string {
   const active = state.tab === id;
   return `<button data-tab="${id}" title="${esc(label)}"
     class="group relative flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-200
-      ${active ? "bg-surface-hover text-zinc-100" : "text-zinc-500 hover:text-zinc-200 hover:bg-surface-hover/60 active:scale-95"}">
+      ${active ? "bg-accent-soft text-accent" : "text-zinc-500 hover:text-zinc-200 hover:bg-surface-hover/60 active:scale-95"}">
     ${active ? '<span class="absolute -left-2 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-full bg-accent"></span>' : ""}
     ${icon(name, 20)}
   </button>`;
@@ -88,10 +66,6 @@ function shell(page: string): string {
   return `
   <div class="flex h-full">
     <aside class="w-[76px] shrink-0 flex flex-col items-center py-4 gap-1">
-      <div class="mb-4 px-1 text-center">
-        <div class="text-[13px] font-semibold tracking-tight text-zinc-200 leading-none">Easy</div>
-        <div class="text-[13px] font-semibold tracking-tight text-accent leading-none mt-0.5">Droid</div>
-      </div>
       <nav class="flex flex-col items-center gap-1">
         ${navButton("devices", "devices", "设备")}
         ${navButton("plugins", "plugins", "插件商店")}
@@ -148,7 +122,7 @@ function deviceCard(): string {
   return `
   <article class="card p-5 transition-all duration-200 hover:border-zinc-700 hover:shadow-lift">
     <div class="flex items-start gap-4">
-      <div class="w-11 h-14 shrink-0 grid place-items-center rounded-lg bg-surface-base border border-surface-border ${running ? "text-emerald-500" : "text-zinc-600"}">
+      <div class="device-badge ${running ? "device-badge-on" : ""}">
         ${icon("smartphone", 22)}
       </div>
       <div class="flex-1 min-w-0">
@@ -166,6 +140,20 @@ function deviceCard(): string {
         </div>
       </div>
     </div>
+    ${
+      running
+        ? `<div class="emulator-surface mt-4" id="emulator-surface">
+             <div class="emulator-placeholder">
+               <span class="text-[12px] text-zinc-500">模拟器画面</span>
+             </div>
+             ${renderKeyOverlay({
+               config: () => state.info!.config,
+               update: (keyMap, persist = true) => updateKeyMap(keyMap, persist),
+               port: () => state.info!.config.adbPort,
+             })}
+           </div>`
+        : ""
+    }
     <div class="flex items-center gap-1.5 mt-4">
       <button class="btn-primary flex-1" id="btn-start" ${running || state.busy || !ready ? "disabled" : ""}>
         ${icon("play", 14)}${state.busy ? "启动中…" : "启动"}
@@ -183,7 +171,7 @@ function devicesPage(): string {
   return `
   <header class="flex items-start justify-between gap-4 mb-6">
     <div>
-      <h1 class="text-[22px] font-semibold tracking-tight">设备</h1>
+      <h1 class="text-[22px] font-semibold tracking-tight bg-gradient-to-r from-zinc-100 to-zinc-400 bg-clip-text text-transparent">设备</h1>
       <p class="text-[13px] text-zinc-500 mt-1">
         ${envOk ? "环境就绪" : "尚未安装系统镜像"} · QEMU ${env.qemuPresent ? "✓" : "✕"} · WHPX ${env.whpxLibraryPresent ? "✓" : "✕"}
       </p>
@@ -212,24 +200,36 @@ function configModal(): string {
         <button class="icon-btn" id="cfg-cancel">${icon("close", 16)}</button>
       </div>
 
-      <div class="space-y-5">
-        <div>
-          <div class="flex items-baseline justify-between mb-2">
-            <label class="field-label mb-0">内存</label>
-            <span class="text-[13px] font-medium text-zinc-200" id="cfg-ram-value">${ramGb} GB${ramGb === 4 ? "（推荐）" : ""}</span>
+      <section>
+        <h3 class="section-title"><span class="section-dot bg-accent"></span>性能</h3>
+        <div class="space-y-4 mt-3">
+          <div>
+            <div class="flex items-baseline justify-between mb-2">
+              <label class="field-label mb-0">内存</label>
+              <span class="text-[13px] font-medium text-zinc-200" id="cfg-ram-value">${ramGb} GB${ramGb === 4 ? "（推荐）" : ""}</span>
+            </div>
+            <input class="range" id="cfg-ram" type="range" min="1" max="16" step="1" value="${ramGb}" />
           </div>
-          <input class="range" id="cfg-ram" type="range" min="1" max="16" step="1" value="${ramGb}" />
-        </div>
-
-        <div>
-          <div class="flex items-baseline justify-between mb-2">
-            <label class="field-label mb-0">CPU 核心</label>
-            <span class="text-[13px] font-medium text-zinc-200" id="cfg-cores-value">${cfg.cpuCores} 核${cfg.cpuCores === 4 ? "（推荐）" : ""}</span>
+          <div>
+            <div class="flex items-baseline justify-between mb-2">
+              <label class="field-label mb-0">CPU 核心</label>
+              <span class="text-[13px] font-medium text-zinc-200" id="cfg-cores-value">${cfg.cpuCores} 核${cfg.cpuCores === 4 ? "（推荐）" : ""}</span>
+            </div>
+            <input class="range" id="cfg-cores" type="range" min="1" max="16" step="1" value="${cfg.cpuCores}" />
           </div>
-          <input class="range" id="cfg-cores" type="range" min="1" max="16" step="1" value="${cfg.cpuCores}" />
+          <div>
+            <label class="field-label">加速方式</label>
+            <select class="input" id="cfg-accel">
+              <option value="whpx" ${cfg.accel === "whpx" ? "selected" : ""}>WHPX — 硬件加速（推荐）</option>
+              <option value="tcg" ${cfg.accel === "tcg" ? "selected" : ""}>TCG — 纯软件，性能最低</option>
+            </select>
+          </div>
         </div>
+      </section>
 
-        <div>
+      <section>
+        <h3 class="section-title"><span class="section-dot bg-info"></span>图形</h3>
+        <div class="mt-3">
           <label class="field-label">图形后端</label>
           <select class="input" id="cfg-renderer">
             <option value="angle" ${cfg.renderer === "angle" ? "selected" : ""}>DirectX — 兼容性最好，性能较高</option>
@@ -237,51 +237,30 @@ function configModal(): string {
             <option value="software" ${cfg.renderer === "software" ? "selected" : ""}>软件渲染 — 兼容性优先，性能最低</option>
           </select>
         </div>
-
-        <div>
-          <label class="field-label">加速方式</label>
-          <select class="input" id="cfg-accel">
-            <option value="whpx" ${cfg.accel === "whpx" ? "selected" : ""}>WHPX — 硬件加速（推荐）</option>
-            <option value="tcg" ${cfg.accel === "tcg" ? "selected" : ""}>TCG — 纯软件，性能最低</option>
-          </select>
-        </div>
-
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-3 gap-3 mt-3">
           <div><label class="field-label">宽度</label><input class="input" id="cfg-width" type="number" value="${cfg.resolution.width}" /></div>
           <div><label class="field-label">高度</label><input class="input" id="cfg-height" type="number" value="${cfg.resolution.height}" /></div>
           <div><label class="field-label">DPI</label><input class="input" id="cfg-dpi" type="number" value="${cfg.resolution.dpi}" /></div>
         </div>
+      </section>
 
-        <div class="pt-2 border-t border-surface-border">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-[13px] font-medium">按键映射</span>
-            <button class="btn-ghost btn-sm" id="btn-add-key">${icon("plus", 13)}添加</button>
-          </div>
-          <div id="keymap-list" class="space-y-1.5">
-            ${cfg.keyMap
-              .map(
-                (binding, index) => `
-              <div class="flex items-center gap-2 bg-surface-base border border-surface-border rounded-lg px-2.5 py-1.5">
-                <button class="btn-ghost btn-sm min-w-[92px] justify-center font-mono" data-record="${index}">
-                  ${state.recording === String(index) ? "请按键盘…" : esc(binding.key)}
-                </button>
-                <span class="text-zinc-600 text-[12px]">→</span>
-                <select class="input flex-1 !py-1 !text-[12px]" data-keycode="${index}">
-                  ${KEYCODE_OPTIONS.map(
-                    (code) =>
-                      `<option value="${code}" ${code === binding.keycode ? "selected" : ""}>${code.replace("KEYCODE_", "")}</option>`,
-                  ).join("")}
-                </select>
-                <button class="icon-btn !w-7 !h-7 text-zinc-600 hover:text-danger" data-remove-key="${index}">${icon("trash", 13)}</button>
-              </div>`,
-              )
-              .join("")}
-          </div>
-          <p class="text-[11px] text-zinc-600 mt-2">点击按键名后直接按下键盘，即可自动录制。</p>
+      <section>
+        <h3 class="section-title"><span class="section-dot bg-warn"></span>系统</h3>
+        <div class="mt-3">
+          <label class="field-label">ARM 兼容层</label>
+          <select class="input" id="cfg-translation">
+            <option value="none" ${cfg.translationLayer === "none" ? "selected" : ""}>不启用</option>
+            <option value="houdini" ${cfg.translationLayer === "houdini" ? "selected" : ""}>Libhoudini — Intel 方案</option>
+            <option value="libndk" ${cfg.translationLayer === "libndk" ? "selected" : ""}>libndk — Google 方案</option>
+          </select>
         </div>
-      </div>
+        <div class="mt-3">
+          <label class="field-label">ADB 端口</label>
+          <input class="input" id="cfg-adb" type="number" value="${cfg.adbPort}" />
+        </div>
+      </section>
 
-      <div class="flex justify-end gap-2 pt-2">
+      <div class="flex justify-end gap-2 pt-1">
         <button class="btn-ghost" id="cfg-close">取消</button>
         <button class="btn-primary" id="cfg-save">保存</button>
       </div>
@@ -291,73 +270,69 @@ function configModal(): string {
 
 /* ------------------------------- Plugins ------------------------------- */
 
-const STORE: Array<{ id: string; name: string; desc: string; author: string; icon: IconName }> = [
-  {
-    id: "easydroid.adb-shell",
-    name: "ADB Shell",
-    desc: "在设备运行时直接执行 adb 命令，快速安装应用或抓取日志。",
-    author: "EasyDroid",
-    icon: "terminal",
-  },
-  {
-    id: "easydroid.keybridge",
-    name: "按键桥接",
-    desc: "把手柄或自定义宏映射为 Android 按键事件。",
-    author: "EasyDroid",
-    icon: "keymap",
-  },
-  {
-    id: "easydroid.screenshot",
-    name: "截图工具",
-    desc: "一键截取模拟器画面并保存到图片目录。",
-    author: "EasyDroid",
-    icon: "folder",
-  },
-];
-
-function storeCard(entry: (typeof STORE)[number], installed: InstalledPlugin | undefined): string {
-  const isInstalled = Boolean(installed);
-  return `
-  <article class="card p-4 flex flex-col gap-3 transition-all duration-200 hover:border-zinc-700">
-    <div class="flex items-start gap-3">
-      <div class="w-9 h-9 shrink-0 grid place-items-center rounded-lg bg-accent-soft text-accent">
-        ${icon(entry.icon, 18)}
-      </div>
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-2">
-          <h3 class="text-[14px] font-semibold truncate">${esc(entry.name)}</h3>
-          ${isInstalled ? `<span class="chip !bg-emerald-500/10 !text-emerald-400">已安装</span>` : ""}
-        </div>
-        <p class="text-[12px] text-zinc-500 mt-0.5">${esc(entry.author)}</p>
-      </div>
-    </div>
-    <p class="text-[12.5px] text-zinc-400 leading-relaxed flex-1">${esc(entry.desc)}</p>
-    <div class="flex items-center gap-1.5">
-      ${
-        isInstalled
-          ? `<button class="btn-ghost btn-sm flex-1" data-plugin-toggle="${esc(installed!.manifest.id)}">${installed!.enabled ? "禁用" : "启用"}</button>
-             <button class="btn-danger btn-sm" data-plugin-remove="${esc(installed!.manifest.id)}">卸载</button>`
-          : `<button class="btn-primary btn-sm flex-1" data-plugin-install="${esc(entry.id)}">安装</button>`
-      }
-    </div>
-  </article>`;
-}
-
 function pluginsPage(): string {
   const catalog = state.info!.plugins;
-  const installed = new Map(catalog.plugins.map((p) => [p.manifest.id, p]));
+
+  const installed = catalog.plugins
+    .map(
+      (plugin) => `
+      <div class="card p-4 flex items-start gap-3">
+        <div class="w-9 h-9 shrink-0 grid place-items-center rounded-lg bg-accent-soft text-accent">
+          ${icon("plugins", 18)}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <h3 class="text-[14px] font-semibold truncate">${esc(plugin.manifest.name)}</h3>
+            <span class="chip">v${esc(plugin.manifest.version)}</span>
+            <span class="chip !bg-success-soft !text-success">已安装</span>
+          </div>
+          <p class="text-[12px] text-zinc-500 mt-1">${esc(plugin.manifest.description ?? plugin.manifest.id)}</p>
+          <div class="flex flex-wrap gap-1 mt-2">
+            ${plugin.manifest.permissions.map((p) => `<span class="chip">${esc(p.replace(/_/g, " "))}</span>`).join("")}
+          </div>
+        </div>
+        <div class="flex flex-col gap-1">
+          <button class="btn-ghost btn-sm" data-plugin-toggle="${esc(plugin.manifest.id)}">${plugin.enabled ? "禁用" : "启用"}</button>
+          <button class="btn-danger btn-sm" data-plugin-remove="${esc(plugin.manifest.id)}">卸载</button>
+        </div>
+      </div>`,
+    )
+    .join("");
+
+  const broken = catalog.broken
+    .map(
+      (entry) => `
+      <div class="card p-4 border-danger/30">
+        <p class="text-[13px] text-danger">${esc(entry.dir)}</p>
+        <p class="text-[12px] text-zinc-500 mt-1">${esc(entry.error)}</p>
+      </div>`,
+    )
+    .join("");
+
+  const empty = !installed && !broken;
 
   return `
-  <header class="mb-6">
-    <h1 class="text-[22px] font-semibold tracking-tight">插件商店</h1>
-    <p class="text-[13px] text-zinc-500 mt-1">扩展 EasyDroid 的能力，安装后即可启用。</p>
+  <header class="flex items-start justify-between gap-4 mb-6">
+    <div>
+      <h1 class="text-[22px] font-semibold tracking-tight">插件</h1>
+      <p class="text-[13px] text-zinc-500 mt-1">把插件文件夹放到项目的 <code class="text-zinc-400">Plugins/</code> 目录即可被识别。</p>
+    </div>
+    <button class="btn-ghost btn-sm" id="btn-install-local">${icon("import", 14)}从文件夹安装</button>
   </header>
-  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-    ${STORE.map((entry) => storeCard(entry, installed.get(entry.id))).join("")}
-  </div>
-  <div class="mt-6">
-    <button class="btn-ghost btn-sm" id="btn-install-local">${icon("import", 14)}从本地文件夹安装</button>
-  </div>`;
+
+  ${
+    empty
+      ? `<div class="card p-10 flex flex-col items-center justify-center text-center gap-3">
+           <div class="w-12 h-12 grid place-items-center rounded-xl bg-surface-hover text-zinc-600">
+             ${icon("plugins", 24)}
+           </div>
+           <div>
+             <p class="text-[14px] font-medium text-zinc-300">还没有安装任何插件</p>
+             <p class="text-[12.5px] text-zinc-500 mt-1">插件可以提供额外的设备控制、截图或调试能力。</p>
+           </div>
+         </div>`
+      : `<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${installed}${broken}</div>`
+  }`;
 }
 
 /* ------------------------------- Settings ------------------------------ */
@@ -368,8 +343,10 @@ function installCard(kind: InstallKind, title: string, done: boolean, desc: stri
   const statusText = done ? "已安装" : busy ? "正在安装…" : "未安装";
   const dot = done ? "dot-running" : busy ? "dot-starting" : "dot-stopped";
 
+  const tone = kind === "system" ? "border-l-info" : kind === "houdini" ? "border-l-accent" : "border-l-warn";
+
   return `
-  <div class="card p-4">
+  <div class="card p-4 border-l-2 ${tone}">
     <div class="flex items-start justify-between gap-3">
       <div>
         <h3 class="text-[14px] font-semibold">${esc(title)}</h3>
@@ -422,7 +399,9 @@ function settingsPage(): string {
     </div>
   </section>
 
-  <h2 class="text-[14px] font-semibold mb-3">系统组件</h2>
+  <h2 class="text-[14px] font-semibold mb-3 flex items-center gap-2">
+    <span class="section-dot bg-info"></span>系统组件
+  </h2>
   <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
     ${installCard("system", "系统镜像", env.systemImagePresent, "LineageOS x86_64")}
     ${installCard("houdini", "Libhoudini", env.translationLayerFiles > 0, "ARM 应用兼容层")}
@@ -448,10 +427,10 @@ function aboutPage(): string {
     <h1 class="text-[22px] font-semibold tracking-tight">关于</h1>
   </header>
 
-  <section class="card p-6 mb-4">
+  <section class="card p-6 mb-4 about-hero">
     <div class="flex items-center gap-4">
       <div class="text-[20px] font-semibold tracking-tight leading-none">
-        <span class="text-zinc-200">Easy</span><span class="text-accent">Droid</span>
+        <span class="text-zinc-100">Easy</span><span class="bg-gradient-to-r from-accent to-info bg-clip-text text-transparent">Droid</span>
       </div>
       <span class="chip">v${esc(info.appVersion)}</span>
     </div>
@@ -548,6 +527,14 @@ function attachDevices(): void {
     if (typeof selected === "string") toast("导入功能即将上线", "warn");
   });
 
+  if (state.info?.emulator.running) {
+    attachKeyOverlay({
+      config: () => state.info!.config,
+      update: (keyMap, persist = true) => updateKeyMap(keyMap, persist),
+      port: () => state.info!.config.adbPort,
+    });
+  }
+
   attachModal();
 }
 
@@ -585,40 +572,6 @@ function attachModal(): void {
     if (label) label.textContent = `${value} 核${value === 4 ? "（推荐）" : ""}`;
   });
 
-  // Key recording: click a key button, then press any key.
-  root.querySelectorAll<HTMLElement>("[data-record]").forEach((element) => {
-    element.addEventListener("click", () => {
-      state.recording = element.dataset.record ?? null;
-      render();
-      const handler = (event: KeyboardEvent) => {
-        event.preventDefault();
-        const index = Number.parseInt(state.recording ?? "", 10);
-        if (Number.isFinite(index)) {
-          const cfg = state.info!.config;
-          cfg.keyMap[index].key = normalizeKey(event);
-        }
-        state.recording = null;
-        window.removeEventListener("keydown", handler, true);
-        render();
-      };
-      window.addEventListener("keydown", handler, true);
-    });
-  });
-
-  root.querySelectorAll<HTMLElement>("[data-remove-key]").forEach((element) => {
-    element.addEventListener("click", () => {
-      const index = Number.parseInt(element.dataset.removeKey ?? "", 10);
-      if (!Number.isFinite(index)) return;
-      state.info!.config.keyMap.splice(index, 1);
-      render();
-    });
-  });
-
-  on("btn-add-key", "click", () => {
-    state.info!.config.keyMap.push({ key: "F9", keycode: "KEYCODE_BACK" });
-    render();
-  });
-
   on("cfg-save", "click", async () => {
     const cfg = state.info!.config;
     const ramGb = Number(byId<HTMLInputElement>("cfg-ram")?.value ?? "4");
@@ -626,13 +579,6 @@ function attachModal(): void {
       const value = Number.parseInt(byId<HTMLInputElement>(id)?.value ?? "", 10);
       return Number.isFinite(value) ? value : fallback;
     };
-
-    const keyMap = Array.from(root.querySelectorAll<HTMLSelectElement>("[data-keycode]")).map(
-      (select, index) => ({
-        key: cfg.keyMap[index]?.key ?? "F9",
-        keycode: select.value,
-      }),
-    );
 
     const next: AppConfig = {
       ...cfg,
@@ -645,7 +591,9 @@ function attachModal(): void {
       },
       renderer: (byId<HTMLSelectElement>("cfg-renderer")?.value ?? cfg.renderer) as AppConfig["renderer"],
       accel: (byId<HTMLSelectElement>("cfg-accel")?.value ?? cfg.accel) as AppConfig["accel"],
-      keyMap,
+      translationLayer: (byId<HTMLSelectElement>("cfg-translation")?.value ??
+        cfg.translationLayer) as AppConfig["translationLayer"],
+      adbPort: num("cfg-adb", cfg.adbPort),
     };
 
     try {
@@ -660,11 +608,22 @@ function attachModal(): void {
   });
 }
 
-function normalizeKey(event: KeyboardEvent): string {
-  if (event.key === " ") return "Space";
-  if (event.key.length === 1) return event.key.toUpperCase();
-  return event.key;
+async function updateKeyMap(
+  keyMap: AppConfig["keyMap"],
+  persist = true,
+): Promise<void> {
+  const cfg = { ...state.info!.config, keyMap };
+  state.info!.config = cfg;
+  if (persist) {
+    try {
+      await api.saveConfig(cfg);
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  }
+  render();
 }
+
 
 function attachPlugins(): void {
   root.querySelectorAll<HTMLElement>("[data-plugin-install]").forEach((element) => {

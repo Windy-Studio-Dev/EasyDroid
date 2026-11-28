@@ -51,6 +51,8 @@ export const api = {
     sha256?: string | null;
     acceptLicense: boolean;
   }) => invoke<ImageInstallResult>("install_system_images", params),
+  sendKey: (keycode: string, adbPort: number) =>
+    invoke<void>("send_key", { keycode, adbPort }),
   openPath: (path: string) => invoke<void>("open_path", { path }),
 };
 
