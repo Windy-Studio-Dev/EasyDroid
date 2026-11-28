@@ -1,0 +1,25 @@
+{
+  "_comment": "Component manifest for EasyDroid. Copy this file to components.json and replace every placeholder. Generate the real hashes with: ./scripts/make-manifest.ps1 -InputDir <dir with archives> -BaseUrl https://... -Output components.json",
+  "schema_version": 1,
+  "generated_at": "1970-01-01T00:00:00Z",
+  "components": [
+    {
+      "component": "system_images",
+      "url": "https://example.invalid/system-images.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "note": "LineageOS x86_64 image set (system.img + optional vendor/userdata/kernel)"
+    },
+    {
+      "component": "houdini",
+      "url": "https://example.invalid/houdini.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "note": "ARM compatibility layer (proprietary, user-supplied)"
+    },
+    {
+      "component": "libndk",
+      "url": "https://example.invalid/libndk.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "note": "ARM compatibility layer (proprietary, user-supplied)"
+    }
+  ]
+}

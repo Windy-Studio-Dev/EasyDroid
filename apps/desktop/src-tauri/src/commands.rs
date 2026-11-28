@@ -1115,11 +1115,15 @@ fn resolve_component(
     data_root: Option<&Path>,
 ) -> Result<(String, String), String> {
     let manifest = easydroid_images::load_manifest(data_root).map_err(|error| {
-        format!(
-            "{}：{}。请使用官方发布版本，或设置 EASYDROID_MANIFEST 指向清单文件",
-            kind.label(),
-            error
-        )
+        // Keep this actionable and short: the toast is the only place users
+        // will see it.
+        match error {
+            easydroid_images::CatalogError::MissingManifest => format!(
+                "{} 尚未配置下载源。请把 components.json 放到数据目录，或设置 EASYDROID_MANIFEST 指向清单文件",
+                kind.label()
+            ),
+            other => format!("{} 清单无效：{other}", kind.label()),
+        }
     })?;
     let entry = manifest
         .entry(kind)

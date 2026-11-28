@@ -97,6 +97,9 @@ function uptime(): string {
 function deviceStatus(): { dot: string; label: string } {
   if (state.busy) return { dot: "dot-starting", label: "启动中" };
   if (state.info?.emulator.running) return { dot: "dot-running", label: "运行中" };
+  if (!state.info?.environment.systemImagePresent) {
+    return { dot: "dot-stopped", label: "待安装" };
+  }
   return { dot: "dot-stopped", label: "已停止" };
 }
 
@@ -114,9 +117,7 @@ function rendererLabel(value: AppConfig["renderer"]): string {
 function deviceCard(): string {
   const info = state.info!;
   const cfg = info.config;
-  const env = info.environment;
   const running = info.emulator.running;
-  const ready = env.qemuPresent && env.systemImagePresent;
   const status = deviceStatus();
 
   return `
@@ -156,7 +157,7 @@ function deviceCard(): string {
     }
     ${bootstrapPanel()}
     <div class="flex items-center gap-1.5 mt-4">
-      <button class="btn-primary flex-1" id="btn-start" ${running || state.busy || !ready ? "disabled" : ""}>
+      <button class="btn-primary flex-1" id="btn-start" ${running || state.busy ? "disabled" : ""}>
         ${icon("play", 14)}${state.busy ? "启动中…" : "启动"}
       </button>
       <button class="btn-ghost" id="btn-stop" ${!running || state.busy ? "disabled" : ""}>${icon("stop", 14)}停止</button>
@@ -455,8 +456,13 @@ function attachDevices(): void {
     state.busy = true;
     render();
     try {
-      // One-click first run: if anything is missing, fetch it before booting.
+      // One-click first run. QEMU itself must already be present (it is not a
+      // download), but images and the ARM layer are fetched automatically.
       const env = state.info!.environment;
+      if (!env.qemuPresent) {
+        toast("缺少 QEMU 可执行文件，请重新安装 EasyDroid", "error");
+        return;
+      }
       if (!env.systemImagePresent || env.translationLayerFiles === 0) {
         await bootstrapComponents();
       }
