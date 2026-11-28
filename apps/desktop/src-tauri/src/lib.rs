@@ -1,15 +1,30 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Tauri entry point. State is created in `setup` so a broken configuration or
 //! unwritable data directory fails with a real error instead of panicking
 //! inside the window.
+//!
+//! The app owns three windows, mirroring how MuMu organises the emulator:
+//!
+//! - `main`: the management UI (devices, plugins, settings). It is *not* where
+//!   key mapping is edited.
+//! - `keyoverlay`: a frameless, transparent, always-on-top layer glued to the
+//!   emulator's own window. It draws the key hints and, in edit mode, takes the
+//!   mouse so controls can be dragged.
+//! - `keypanel`: the small floating panel anchored to the device frame — scheme
+//!   list, hint visibility, opacity, sensitivity and the editor entry point.
+//!
+//! The emulator itself never runs inside any of them: scrcpy (or QEMU's SDL
+//! backend) opens a separate top-level window, which is what the other two
+//! windows track.
 
 mod commands;
-mod embed;
+mod hotkeys;
+mod overlay;
 mod state;
 
-use tauri::Manager;
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
     tauri::Builder::default()
@@ -18,6 +33,48 @@ pub fn run() {
             let state = state::AppState::initialize()
                 .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
             let _ = app.manage(state);
+
+            // Both auxiliary windows are created up front but stay hidden until
+            // a display window exists; creating them lazily would add a visible
+            // delay to every start.
+            if app.get_webview_window("keyoverlay").is_none() {
+                let overlay = WebviewWindowBuilder::new(
+                    app,
+                    "keyoverlay",
+                    WebviewUrl::App("overlay.html".into()),
+                )
+                .title("EasyDroid 按键浮层")
+                .decorations(false)
+                .transparent(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .focused(false)
+                .visible(false)
+                .shadow(false)
+                .build();
+                if let Err(error) = overlay {
+                    eprintln!("could not create the key overlay window: {error}");
+                }
+            }
+
+            if app.get_webview_window("keypanel").is_none() {
+                let panel = WebviewWindowBuilder::new(
+                    app,
+                    "keypanel",
+                    WebviewUrl::App("panel.html".into()),
+                )
+                .title("EasyDroid 按键方案")
+                .inner_size(296.0, 420.0)
+                .resizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .build();
+                if let Err(error) = panel {
+                    eprintln!("could not create the key panel window: {error}");
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -36,14 +93,26 @@ pub fn run() {
             commands::analyze_report,
             commands::install_translation_layer,
             commands::install_system_images,
-            commands::send_key,
+            commands::inject_key,
+            commands::inject_gesture,
+            commands::adb_ready,
             commands::remove_plugin,
             commands::read_text_file,
             commands::open_path,
             commands::bootstrap_components,
-            commands::embed_emulator,
-            commands::resize_embed,
-            commands::release_embed,
+            commands::open_display,
+            commands::close_display,
+            commands::install_scrcpy,
+            commands::show_key_overlay,
+            commands::move_key_overlay,
+            commands::hide_key_overlay,
+            commands::set_overlay_mode,
+            commands::notify_overlay,
+            commands::show_key_panel,
+            commands::hide_key_panel,
+            commands::data_location,
+            commands::relocate_data_dir,
+            commands::reset_data_dir,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run the EasyDroid desktop app");

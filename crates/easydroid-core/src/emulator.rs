@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! QEMU launch specification and process control.
@@ -31,6 +31,19 @@ pub struct LaunchSpec {
     pub working_dir: PathBuf,
     pub log_path: PathBuf,
     pub serial_log_path: PathBuf,
+    /// The display adapter that was actually selected.
+    pub display_device: String,
+    /// False when the requested GPU renderer was downgraded because the QEMU
+    /// build lacks virglrenderer. The UI surfaces this instead of pretending the
+    /// GPU path is active.
+    pub gpu_accelerated: bool,
+    /// Extra directories to prepend to `PATH` for the child.
+    pub path_dirs: Vec<PathBuf>,
+    /// Environment variables the child needs (the emulator launcher requires
+    /// `ANDROID_SDK_ROOT` and `ANDROID_AVD_HOME` to find its own layout).
+    pub env: Vec<(String, String)>,
+    /// The adb serial this backend will register.
+    pub adb_serial: String,
 }
 
 impl LaunchSpec {
@@ -73,6 +86,22 @@ pub fn build_launch_spec(
     program: &Path,
     stamp: &str,
 ) -> CoreResult<LaunchSpec> {
+    // Probing runs the binary once, so it is done here rather than per launch
+    // option and never in a hot path.
+    let caps = probe_display_caps(program);
+    build_launch_spec_with_caps(config, paths, program, stamp, caps)
+}
+
+/// Same as [`build_launch_spec`] but with the display capabilities supplied by
+/// the caller. Tests use this to exercise both the GL and the downgraded paths
+/// without needing a real QEMU binary on disk.
+pub fn build_launch_spec_with_caps(
+    config: &AppConfig,
+    paths: &AppPaths,
+    program: &Path,
+    stamp: &str,
+    caps: DisplayCaps,
+) -> CoreResult<LaunchSpec> {
     config.validate()?;
 
     let images = config.resolved_images_dir(paths);
@@ -85,82 +114,21 @@ pub fn build_launch_spec(
     let serial_log_path = paths.logs_dir().join(format!("serial-{stamp}.log"));
     let log_path = paths.logs_dir().join(format!("qemu-{stamp}.log"));
 
-    let mut args: Vec<String> = Vec::with_capacity(48);
-    push_pair(&mut args, "-name", "EasyDroid");
-    push_pair(&mut args, "-accel", accel_arg(config.accel));
-    push_pair(&mut args, "-machine", "q35");
-    push_pair(&mut args, "-cpu", "max");
-    push_pair(&mut args, "-smp", &config.cpu_cores.to_string());
-    push_pair(&mut args, "-m", &format!("{}M", config.ram_mb));
+    // The Android Emulator launcher is a different program with a different
+    // option language from upstream QEMU: it takes `-sysdir`/`-system`/`-data`
+    // and `-accel on|off|auto`, and it rejects `-machine`, `-smp`, `-m` and
+    // `-display`. Emitting QEMU flags to it fails at startup, so the two
+    // backends build entirely separate argument lists.
+    let using_emulator = is_emulator_launcher(program);
+    let (device, gl_ok) = caps.pick(config.renderer);
+    let want_window = !config.headless && !config.use_scrcpy;
 
-    if config.headless {
-        push_pair(&mut args, "-display", "none");
-    } else if config.renderer == RendererKind::Software {
-        push_pair(&mut args, "-display", "sdl,show-cursor=off");
+    let mut args: Vec<String> = Vec::with_capacity(40);
+    if using_emulator {
+        build_emulator_args(config, &images, paths, want_window, &mut args)?;
     } else {
-        push_pair(&mut args, "-display", "sdl,gl=es,show-cursor=off");
+        build_qemu_args(config, &images, program, want_window, device, &mut args);
     }
-
-    // Select the ANGLE backend inside the guest-visible GL implementation.
-    // D3D11 is ANGLE's default; Vulkan must be requested explicitly.
-    if config.renderer == RendererKind::Vulkan {
-        args.push("-set".to_string());
-        args.push("egl.angle_backend=vulkan".to_string());
-    }
-
-    match config.renderer {
-        RendererKind::Angle | RendererKind::Vulkan => {
-            push_pair(&mut args, "-device", "virtio-vga-gl")
-        }
-        RendererKind::Software => push_pair(&mut args, "-device", "virtio-vga"),
-    }
-
-    // Android consoles are noisy and useful; keep them out of the main log.
-    push_pair(
-        &mut args,
-        "-serial",
-        &format!("file:{}", serial_log_path.to_string_lossy()),
-    );
-    push_pair(&mut args, "-monitor", "none");
-    args.push("-no-user-config".to_string());
-
-    let kernel = images.join("kernel");
-    let initrd = images.join("initrd.img");
-    if kernel.is_file() {
-        let mut cmdline = BOOT_CMDLINE.to_string();
-        if let Some(layer) = config.translation_layer.directory_name() {
-            cmdline.push_str(&format!(" easydroid.translation={layer}"));
-        }
-        push_pair(&mut args, "-kernel", &kernel.to_string_lossy());
-        if initrd.is_file() {
-            push_pair(&mut args, "-initrd", &initrd.to_string_lossy());
-        }
-        push_pair(&mut args, "-append", &cmdline);
-    }
-
-    drive(&mut args, "system", &system_image, true);
-    let vendor = images.join("vendor.img");
-    if vendor.is_file() {
-        drive(&mut args, "vendor", &vendor, true);
-    }
-    let userdata = images.join("userdata.img");
-    if userdata.is_file() {
-        drive(&mut args, "userdata", &userdata, false);
-    }
-
-    push_pair(
-        &mut args,
-        "-netdev",
-        &format!(
-            "user,id=net0,hostfwd=tcp:127.0.0.1:{}-:5555",
-            config.adb_port
-        ),
-    );
-    push_pair(&mut args, "-device", "virtio-net-pci,netdev=net0");
-
-    // The translation layer itself is injected into the guest image, never
-    // linked into QEMU. The boot command line above records the selection for
-    // support.
 
     for extra in config.extra_args() {
         args.push(extra.to_string());
@@ -172,7 +140,318 @@ pub fn build_launch_spec(
         working_dir: paths.root().to_path_buf(),
         log_path,
         serial_log_path,
+        display_device: device.as_str().to_string(),
+        gpu_accelerated: gl_ok,
+        path_dirs: paths.emulator_lib_dirs(),
+        env: emulator_env(config, paths, program)?,
+        adb_serial: adb_serial(config, program),
     })
+}
+
+/// Environment the child process needs.
+///
+/// The emulator launcher refuses to start without a valid SDK root, and it
+/// finds its AVDs through `ANDROID_AVD_HOME`. Both point into the app's own data
+/// directory, so a user with no Android SDK installed can still run.
+fn emulator_env(
+    config: &AppConfig,
+    paths: &AppPaths,
+    program: &Path,
+) -> CoreResult<Vec<(String, String)>> {
+    if !is_emulator_launcher(program) {
+        return Ok(Vec::new());
+    }
+    let sdk = paths.ensure_sdk(config)?;
+    Ok(vec![
+        ("ANDROID_SDK_ROOT".to_string(), sdk.display().to_string()),
+        ("ANDROID_HOME".to_string(), sdk.display().to_string()),
+        (
+            "ANDROID_AVD_HOME".to_string(),
+            paths.avd_home().display().to_string(),
+        ),
+    ])
+}
+
+/// Arguments for Google's Android Emulator launcher.
+///
+/// Verified against emulator 37.4.2.0. The launcher:
+///
+/// - **requires a valid SDK root** (`platform-tools/` beside `emulator/`) and
+///   an AVD; without them it exits with "Cannot find valid sdk root path" or
+///   "Broken AVD system path";
+/// - resolves its own DLLs, which is why it must be used instead of invoking
+///   the package's QEMU directly — a direct QEMU call cannot find
+///   `libandroid-emu-*.dll` and shows a modal "was not found" dialog;
+/// - takes `-accel on|off|auto`, never `-accel whpx`;
+/// - rejects QEMU's `-machine`, `-smp`, `-m` and `-display`;
+/// - registers its guest with adb as `emulator-5554`.
+fn build_emulator_args(
+    config: &AppConfig,
+    _images: &Path,
+    paths: &AppPaths,
+    want_window: bool,
+    args: &mut Vec<String>,
+) -> CoreResult<()> {
+    let avd = paths.ensure_avd(config)?;
+    push_pair(args, "-avd", &avd);
+
+    // Headless: the device is shown by scrcpy, never by the launcher.
+    let _ = want_window;
+    args.push("-no-window".into());
+    args.push("-no-audio".into());
+    args.push("-no-snapshot".into());
+    push_pair(
+        args,
+        "-accel",
+        match config.accel {
+            AccelKind::Whpx => "on",
+            AccelKind::Tcg => "off",
+        },
+    );
+    // Software rendering: the GPU path needs host drivers a headless WHPX host
+    // may not expose, and the picture is captured over adb anyway.
+    push_pair(args, "-gpu", "swiftshader_indirect");
+
+    Ok(())
+}
+
+/// Arguments for a standalone upstream QEMU binary.
+fn build_qemu_args(
+    config: &AppConfig,
+    images: &Path,
+    program: &Path,
+    want_window: bool,
+    device: DisplayDevice,
+    args: &mut Vec<String>,
+) {
+    if let Some(bios) = bios_dir(program) {
+        push_pair(args, "-L", &bios.to_string_lossy());
+    }
+
+    push_pair(args, "-name", "EasyDroid");
+    push_pair(args, "-accel", accel_arg(config.accel));
+    push_pair(args, "-machine", "q35");
+    push_pair(args, "-cpu", "max");
+    push_pair(args, "-smp", &config.cpu_cores.to_string());
+    push_pair(args, "-m", &format!("{}M", config.ram_mb));
+
+    if !want_window {
+        push_pair(args, "-display", "none");
+    } else if config.renderer == RendererKind::Software {
+        push_pair(args, "-display", "sdl,show-cursor=off");
+    } else {
+        push_pair(args, "-display", "sdl,gl=es,show-cursor=off");
+    }
+
+    // Select the ANGLE backend inside the guest-visible GL implementation.
+    // D3D11 is ANGLE's default; Vulkan must be requested explicitly.
+    if config.renderer == RendererKind::Vulkan {
+        args.push("-set".into());
+        args.push("egl.angle_backend=vulkan".into());
+    }
+
+    push_pair(args, "-device", device.as_str());
+
+    // Android consoles are noisy and useful; keep them out of the main log.
+    push_pair(
+        args,
+        "-serial",
+        &format!("file:{}", images.join("serial.log").to_string_lossy()),
+    );
+    push_pair(args, "-monitor", "none");
+    args.push("-no-user-config".into());
+
+    // AOSP/LineageOS emulator images name the kernel `kernel-ranchu`; accept
+    // either that or a plain `kernel`.
+    let kernel = if images.join("kernel").is_file() {
+        images.join("kernel")
+    } else {
+        images.join("kernel-ranchu")
+    };
+    let initrd = images.join("initrd.img");
+    if kernel.is_file() {
+        let mut cmdline = BOOT_CMDLINE.to_string();
+        if let Some(layer) = config.translation_layer.directory_name() {
+            cmdline.push_str(&format!(" easydroid.translation={layer}"));
+        }
+        push_pair(args, "-kernel", &kernel.to_string_lossy());
+        if initrd.is_file() {
+            push_pair(args, "-initrd", &initrd.to_string_lossy());
+        }
+        push_pair(args, "-append", &cmdline);
+    }
+
+    drive(args, "system", &images.join("system.img"), true);
+    let vendor = images.join("vendor.img");
+    if vendor.is_file() {
+        drive(args, "vendor", &vendor, true);
+    }
+    let userdata = images.join("userdata.img");
+    if userdata.is_file() {
+        drive(args, "userdata", &userdata, false);
+    }
+
+    push_pair(
+        args,
+        "-netdev",
+        &format!(
+            "user,id=net0,hostfwd=tcp:127.0.0.1:{}-:5555",
+            config.adb_port
+        ),
+    );
+    push_pair(args, "-device", "virtio-net-pci,netdev=net0");
+}
+/// The adb serial a launcher registers its guest under.
+///
+/// Google's Android Emulator registers the device as `emulator-<console port>`,
+/// *not* as `127.0.0.1:<adb port>`: the two numbers differ and the emulator
+/// owns the mapping. Using the wrong serial is why adb-driven features (scrcpy,
+/// key injection) would never find the device even after a clean boot.
+pub fn adb_serial(config: &AppConfig, program: &Path) -> String {
+    if is_emulator_launcher(program) {
+        // 5554 is the first console port; each running emulator takes the next.
+        format!("emulator-{}", EMULATOR_CONSOLE_PORT)
+    } else {
+        format!("127.0.0.1:{}", config.adb_port)
+    }
+}
+
+/// First console port an Android Emulator instance claims.
+pub const EMULATOR_CONSOLE_PORT: u16 = 5554;
+
+/// True when `program` speaks the Android Emulator option language.
+///
+/// That covers both `emulator.exe` and the QEMU fork bundled inside the
+/// package: the fork lives under an `emulator/` directory and accepts
+/// `-sysdir`/`-system`/`-data`/`-accel on`, which upstream QEMU rejects.
+fn is_emulator_launcher(program: &Path) -> bool {
+    let is_launcher = program
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .map(|name| name.eq_ignore_ascii_case("emulator"))
+        .unwrap_or(false);
+    if is_launcher {
+        return true;
+    }
+    program.components().any(|part| {
+        part.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("emulator")
+    })
+}
+
+/// Firmware directory shipped with the QEMU binary, if it exists.
+///
+/// QEMU looks for its BIOS/ROM files under `<prefix>/share/qemu`. Our build
+/// places them in `share/qemu` next to the executable, so `-L` must point at
+/// that directory — pointing at `share` fails with "could not load PC BIOS".
+fn bios_dir(program: &Path) -> Option<PathBuf> {
+    let parent = program.parent()?;
+    let nested = parent.join("share").join("qemu");
+    if nested.is_dir() {
+        return Some(nested);
+    }
+    let flat = parent.join("share");
+    flat.is_dir().then_some(flat)
+}
+
+/// Which display devices a QEMU binary actually supports.
+///
+/// This matters: `virtio-vga-gl` only exists when QEMU was built with
+/// virglrenderer. Assuming it is present made the emulator fail to start with
+/// `'virtio-vga-gl' is not a valid device model name`. The capability is probed
+/// once per binary and cached, then used to pick a device that really works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DisplayCaps {
+    /// `virtio-vga-gl` (virglrenderer) is available.
+    pub virtio_vga_gl: bool,
+    /// `virtio-gpu-pci` is available (plain, no GL).
+    pub virtio_gpu: bool,
+    /// `virtio-vga` is available.
+    pub virtio_vga: bool,
+}
+
+impl DisplayCaps {
+    /// The best device for the requested renderer, given what the binary has.
+    ///
+    /// ANGLE and Vulkan both need a GL-capable virtio device. When the binary
+    /// cannot provide one, the launch falls back to plain `virtio-vga` and the
+    /// caller reports that the GPU path was downgraded — silently emitting a
+    /// device QEMU rejects is what broke startup.
+    pub fn pick(self, renderer: RendererKind) -> (DisplayDevice, bool) {
+        let wants_gl = matches!(renderer, RendererKind::Angle | RendererKind::Vulkan);
+        if wants_gl && self.virtio_vga_gl {
+            return (DisplayDevice::VirtioVgaGl, true);
+        }
+        if !wants_gl && self.virtio_vga {
+            // Software rendering wants a VGA-compatible adapter: virtio-gpu has
+            // no legacy framebuffer and shows nothing in an SDL window.
+            return (DisplayDevice::VirtioVga, true);
+        }
+        // Downgrade: no GL-capable device in this build.
+        let device = if self.virtio_vga {
+            DisplayDevice::VirtioVga
+        } else {
+            DisplayDevice::VirtioGpu
+        };
+        (device, !wants_gl)
+    }
+}
+
+/// The `-device` value used for the guest's display adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayDevice {
+    VirtioVgaGl,
+    VirtioGpu,
+    VirtioVga,
+}
+
+impl DisplayDevice {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::VirtioVgaGl => "virtio-vga-gl",
+            Self::VirtioGpu => "virtio-gpu-pci",
+            Self::VirtioVga => "virtio-vga",
+        }
+    }
+}
+
+/// Probe a QEMU binary for the display devices it supports.
+///
+/// Runs `-device help` once and scans the output. A probe failure is treated as
+/// "nothing but the safe default", so a broken probe degrades instead of
+/// producing an invalid command line.
+pub fn probe_display_caps(program: &Path) -> DisplayCaps {
+    let mut command = Command::new(program);
+    command.args(["-device", "help"]);
+    if let Some(bios) = bios_dir(program) {
+        command.arg("-L").arg(bios);
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let output = command.output();
+    let Ok(output) = output else {
+        return DisplayCaps {
+            virtio_vga_gl: false,
+            virtio_gpu: false,
+            virtio_vga: true,
+        };
+    };
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    DisplayCaps {
+        virtio_vga_gl: text.contains("virtio-vga-gl"),
+        virtio_gpu: text.contains("virtio-gpu-pci"),
+        virtio_vga: text.contains("virtio-vga"),
+    }
 }
 
 fn accel_arg(accel: AccelKind) -> &'static str {
@@ -300,6 +579,32 @@ impl EmulatorProcess {
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(log_err));
 
+        // The launcher must be able to find its own layout.
+        for (key, value) in &spec.env {
+            command.env(key, value);
+        }
+
+        // Run from the program's own directory and put it first on PATH. The
+        // emulator package resolves its DLLs relative to itself; starting it
+        // from the app's working directory makes Windows search the wrong
+        // places and pop a modal "…dll was not found" dialog.
+        if let Some(program_dir) = spec.program.parent() {
+            command.current_dir(program_dir);
+        }
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Some(program_dir) = spec.program.parent() {
+            dirs.push(program_dir.to_path_buf());
+        }
+        dirs.extend(spec.path_dirs.iter().cloned());
+        if !dirs.is_empty() {
+            if let Some(existing) = std::env::var_os("PATH") {
+                dirs.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(joined) = std::env::join_paths(dirs) {
+                command.env("PATH", joined);
+            }
+        }
+
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -378,14 +683,34 @@ mod tests {
         (temp, paths, AppConfig::default())
     }
 
+    /// Capabilities of a build that has virglrenderer (the ANGLE/Vulkan path).
+    fn gl_caps() -> DisplayCaps {
+        DisplayCaps {
+            virtio_vga_gl: true,
+            virtio_gpu: true,
+            virtio_vga: true,
+        }
+    }
+
+    /// Build a spec without probing a real binary.
+    fn gl_spec(
+        config: &AppConfig,
+        paths: &AppPaths,
+        program: &str,
+        stamp: &str,
+    ) -> CoreResult<LaunchSpec> {
+        build_launch_spec_with_caps(config, paths, Path::new(program), stamp, gl_caps())
+    }
+
     #[test]
     fn angle_whpx_argv_contains_expected_flags() {
         let (_temp, paths, mut config) = fixture();
         config.ram_mb = 2048;
         config.cpu_cores = 6;
         config.adb_port = 5580;
-        let spec = build_launch_spec(&config, &paths, Path::new("qemu-system-x86_64.exe"), "t1")
-            .expect("spec");
+        // The default display is scrcpy, which needs QEMU to stay windowless.
+        config.use_scrcpy = false;
+        let spec = gl_spec(&config, &paths, "qemu-system-x86_64.exe", "t1").expect("spec");
 
         let joined = spec.args.join(" ");
         assert!(joined.contains("-accel whpx"));
@@ -400,11 +725,34 @@ mod tests {
     }
 
     #[test]
+    fn scrcpy_display_runs_qemu_windowless() {
+        let (_temp, paths, mut config) = fixture();
+        config.use_scrcpy = true;
+        let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
+        let joined = spec.args.join(" ");
+        // No SDL window: the device is shown in scrcpy's own window instead.
+        assert!(joined.contains("-display none"));
+        assert!(!joined.contains("sdl"));
+        // The GPU device stays: the guest still renders through virtio-gpu.
+        assert!(joined.contains("virtio-vga-gl"));
+    }
+
+    #[test]
+    fn slirp_netdev_is_always_present() {
+        let (_temp, paths, config) = fixture();
+        let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
+        let joined = spec.args.join(" ");
+        // Without slirp QEMU refuses to start, so the adb forward must be there.
+        assert!(joined.contains("-netdev user,id=net0"));
+        assert!(joined.contains("-device virtio-net-pci,netdev=net0"));
+    }
+
+    #[test]
     fn software_headless_renderer_uses_none_display() {
         let (_temp, paths, mut config) = fixture();
         config.renderer = RendererKind::Software;
         config.headless = true;
-        let spec = build_launch_spec(&config, &paths, Path::new("qemu"), "t").expect("spec");
+        let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
         let joined = spec.args.join(" ");
         assert!(joined.contains("-display none"));
         assert!(joined.contains("-device virtio-vga "));
@@ -425,7 +773,7 @@ mod tests {
     fn extra_args_are_appended_verbatim() {
         let (_temp, paths, mut config) = fixture();
         config.extra_qemu_args = vec!["-device".into(), "virtio-tablet-pci".into()];
-        let spec = build_launch_spec(&config, &paths, Path::new("qemu"), "t").expect("spec");
+        let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
         assert_eq!(
             &spec.args[spec.args.len() - 2..],
             ["-device", "virtio-tablet-pci"]
@@ -440,7 +788,7 @@ mod tests {
         std::fs::write(paths.images_dir().join("kernel"), b"kernel").expect("kernel");
         std::fs::write(paths.images_dir().join("initrd.img"), b"initrd").expect("initrd");
 
-        let spec = build_launch_spec(&config, &paths, Path::new("qemu"), "t").expect("spec");
+        let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
         let joined = spec.args.join(" ");
         assert!(joined.contains("-kernel"));
         assert!(joined.contains("-initrd"));
@@ -456,8 +804,7 @@ mod tests {
         let paths = AppPaths::from_root(root);
         paths.ensure_layout().expect("layout");
         std::fs::write(paths.images_dir().join("system.img"), b"x").expect("image");
-        let spec =
-            build_launch_spec(&AppConfig::default(), &paths, Path::new("qemu"), "t").expect("spec");
+        let spec = gl_spec(&AppConfig::default(), &paths, "qemu", "t").expect("spec");
         let drive = spec
             .args
             .iter()
@@ -474,11 +821,118 @@ mod tests {
             working_dir: PathBuf::new(),
             log_path: PathBuf::new(),
             serial_log_path: PathBuf::new(),
+            display_device: "virtio-vga".into(),
+            gpu_accelerated: false,
+            path_dirs: Vec::new(),
+            env: Vec::new(),
+            adb_serial: "emulator-5554".into(),
         };
         assert_eq!(
             spec.display_command(),
             "\"C:\\Program Files\\qemu.exe\" -m 4G"
         );
+    }
+
+    #[test]
+    fn display_caps_downgrade_when_virgl_is_missing() {
+        // This is the exact situation that broke startup: the build has no
+        // virtio-vga-gl, so asking for the ANGLE path must not emit it.
+        let caps = DisplayCaps {
+            virtio_vga_gl: false,
+            virtio_gpu: true,
+            virtio_vga: true,
+        };
+        let (device, gl) = caps.pick(RendererKind::Angle);
+        assert_eq!(device, DisplayDevice::VirtioVga);
+        assert!(!gl, "the downgrade must be reported, not hidden");
+
+        let (device, gl) = caps.pick(RendererKind::Vulkan);
+        assert_eq!(device, DisplayDevice::VirtioVga);
+        assert!(!gl);
+
+        // Software rendering never needed GL in the first place, and it wants a
+        // VGA-compatible adapter so an SDL window actually shows something.
+        let (device, gl) = caps.pick(RendererKind::Software);
+        assert_eq!(device, DisplayDevice::VirtioVga);
+        assert!(gl);
+    }
+
+    #[test]
+    fn display_caps_use_gl_device_when_available() {
+        let caps = DisplayCaps {
+            virtio_vga_gl: true,
+            virtio_gpu: true,
+            virtio_vga: true,
+        };
+        let (device, gl) = caps.pick(RendererKind::Angle);
+        assert_eq!(device, DisplayDevice::VirtioVgaGl);
+        assert!(gl);
+    }
+
+    #[test]
+    fn bios_dir_points_at_the_nested_share_qemu() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let program = temp.path().join("qemu-system-x86_64.exe");
+        std::fs::write(&program, b"stub").expect("program");
+        let nested = temp.path().join("share").join("qemu");
+        std::fs::create_dir_all(&nested).expect("nested");
+        assert_eq!(bios_dir(&program), Some(nested));
+    }
+
+    #[test]
+    fn emulator_launcher_gets_its_own_option_language() {
+        // The launcher rejects `-machine`, `-smp`, `-m` and `-display`, and
+        // takes `-accel on|off|auto` instead of `-accel whpx`.
+        let (_temp, paths, mut config) = fixture();
+        config.accel = AccelKind::Whpx;
+        config.ram_mb = 2048;
+        let spec =
+            build_launch_spec_with_caps(&config, &paths, Path::new("emulator.exe"), "t", gl_caps())
+                .expect("spec");
+        let joined = spec.args.join(" ");
+
+        assert!(joined.contains("-accel on"), "got: {joined}");
+        assert!(!joined.contains("-accel whpx"));
+        assert!(!joined.contains("-machine"));
+        assert!(!joined.contains("-smp"));
+        assert!(!joined.contains("-display"));
+        // An AVD is mandatory: the launcher reads the image set from it.
+        assert!(joined.contains("-avd EasyDroid"), "got: {joined}");
+        assert!(!joined.contains("-drive"));
+        // QEMU-only flags must never reach the launcher.
+        assert!(!joined.contains("-kernel"));
+        assert!(!joined.contains("-system"));
+        assert!(!joined.contains("-sysdir"));
+    }
+
+    #[test]
+    fn emulator_launcher_prepares_its_sdk_layout() {
+        let (_temp, paths, config) = fixture();
+        let spec =
+            build_launch_spec_with_caps(&config, &paths, Path::new("emulator.exe"), "t", gl_caps())
+                .expect("spec");
+        // The launcher refuses to start without a valid SDK root, and it finds
+        // its AVDs through ANDROID_AVD_HOME.
+        let keys: Vec<&str> = spec.env.iter().map(|(key, _)| key.as_str()).collect();
+        assert!(keys.contains(&"ANDROID_SDK_ROOT"), "got: {keys:?}");
+        assert!(keys.contains(&"ANDROID_AVD_HOME"), "got: {keys:?}");
+        // The SDK layout and the AVD definition must exist on disk.
+        assert!(paths.sdk_root().join("platform-tools").is_dir());
+        let avd = paths.avd_home().join("EasyDroid.avd").join("config.ini");
+        assert!(avd.is_file(), "AVD config should be written");
+        let text = std::fs::read_to_string(&avd).expect("read avd config");
+        assert!(text.contains("system-images"));
+    }
+
+    #[test]
+    fn emulator_launcher_uses_on_off_not_whpx() {
+        let (_temp, paths, mut config) = fixture();
+        config.accel = AccelKind::Tcg;
+        let spec =
+            build_launch_spec_with_caps(&config, &paths, Path::new("emulator.exe"), "t", gl_caps())
+                .expect("spec");
+        let joined = spec.args.join(" ");
+        assert!(joined.contains("-accel off"), "got: {joined}");
     }
 
     #[test]
@@ -496,6 +950,6 @@ mod tests {
             height: 1,
             dpi: 160,
         };
-        assert!(build_launch_spec(&config, &paths, Path::new("qemu"), "t").is_err());
+        assert!(gl_spec(&config, &paths, "qemu", "t").is_err());
     }
 }

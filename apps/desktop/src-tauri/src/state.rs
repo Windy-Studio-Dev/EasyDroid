@@ -1,18 +1,24 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Process-wide state shared by Tauri commands. Locks are deliberately small:
-//! configuration and the emulator child are the only mutable pieces.
+//! configuration, the emulator child and the input injector are the only
+//! mutable pieces.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-use easydroid_core::{AppConfig, AppPaths, EmulatorProcess, EmulatorStatus};
+use easydroid_core::{
+    AdbInput, AppConfig, AppPaths, EmulatorProcess, EmulatorStatus, ScrcpyProcess,
+};
 use easydroid_plugin::{Permission, PluginManifest, PluginStore};
 
 use rand::distributions::Alphanumeric;
 use rand::Rng;
+
+use crate::hotkeys::HotkeyHandle;
+use crate::overlay::OverlayController;
 
 #[derive(Debug, Clone)]
 pub struct Grant {
@@ -23,10 +29,15 @@ pub struct Grant {
 pub struct AppState {
     pub paths: AppPaths,
     pub plugins: PluginStore,
-    pub embed: crate::embed::Embedder,
     pub startup_warnings: Vec<String>,
+    /// Always-on-top key overlay window.
+    pub overlay: OverlayController,
+    /// Global input capture + adb injection.
+    pub hotkeys: HotkeyHandle,
     config: Mutex<AppConfig>,
     emulator: Mutex<EmulatorProcess>,
+    display: Mutex<ScrcpyProcess>,
+    adb: Mutex<AdbInput>,
     grants: Mutex<HashMap<String, Grant>>,
 }
 
@@ -73,11 +84,14 @@ impl AppState {
 
         Ok(Self {
             plugins: PluginStore::new(paths.plugins_dir()),
-            embed: crate::embed::Embedder::new(),
+            overlay: OverlayController::new(),
+            hotkeys: HotkeyHandle::new(),
             paths,
             startup_warnings: warnings,
             config: Mutex::new(config),
             emulator: Mutex::new(EmulatorProcess::new()),
+            display: Mutex::new(ScrcpyProcess::new()),
+            adb: Mutex::new(AdbInput::new()),
             grants: Mutex::new(HashMap::new()),
         })
     }
@@ -106,6 +120,25 @@ impl AppState {
 
     pub fn emulator_status(&self) -> Result<EmulatorStatus, String> {
         Ok(self.emulator()?.status())
+    }
+
+    pub fn display(&self) -> Result<MutexGuard<'_, ScrcpyProcess>, String> {
+        self.display.lock().map_err(|_| lock_error("display"))
+    }
+
+    pub fn adb(&self) -> Result<MutexGuard<'_, AdbInput>, String> {
+        self.adb.lock().map_err(|_| lock_error("adb"))
+    }
+
+    /// The adb serial for the configured backend.
+    ///
+    /// Google's Android Emulator registers its guest as `emulator-5554`; a
+    /// standalone QEMU exposes adb through the `hostfwd` port instead. Getting
+    /// this wrong makes scrcpy and key injection silently find nothing.
+    pub fn adb_serial(&self) -> Result<String, String> {
+        let config = self.config()?;
+        let program = config.resolved_qemu_path(&self.paths);
+        Ok(easydroid_core::adb_serial(&config, &program))
     }
 
     /// Issues a fresh capability token for one plugin, invalidating older

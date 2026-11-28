@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Persistent, user-editable configuration. The frontend reads and writes the
@@ -7,36 +7,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
+use crate::keymap::KeyMapConfig;
 use crate::paths::AppPaths;
 
 pub const DEFAULT_ADB_PORT: u16 = 5555;
-
-/// Default key bindings for the emulator window: the Android navigation keys
-/// plus a few convenience shortcuts. Keys are host keyboard names; values are
-/// Android keycodes understood by `adb shell input keyevent`.
-fn default_key_map() -> Vec<KeyBinding> {
-    let defaults = [
-        ("Escape", "KEYCODE_BACK"),
-        ("F2", "KEYCODE_HOME"),
-        ("F3", "KEYCODE_APP_SWITCH"),
-        ("F4", "KEYCODE_MENU"),
-        ("F5", "KEYCODE_POWER"),
-        ("F6", "KEYCODE_VOLUME_UP"),
-        ("F7", "KEYCODE_VOLUME_DOWN"),
-        ("F8", "KEYCODE_WAKEUP"),
-    ];
-    defaults
-        .into_iter()
-        .enumerate()
-        .map(|(index, (key, keycode))| KeyBinding {
-            key: key.to_string(),
-            keycode: keycode.to_string(),
-            // Lay the default buttons out along the right edge.
-            x: 92.0,
-            y: 20.0 + index as f32 * 8.0,
-        })
-        .collect()
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -148,49 +122,6 @@ impl Resolution {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct KeyBinding {
-    /// Keyboard key that triggers the action, e.g. `W`, `Space`, `F1`.
-    pub key: String,
-    /// Android key event name, e.g. `KEYCODE_BACK`.
-    pub keycode: String,
-    /// Where the button sits over the emulator window, in percent of width and
-    /// height (0-100). The UI places it there while the emulator runs.
-    #[serde(default)]
-    pub x: f32,
-    #[serde(default)]
-    pub y: f32,
-}
-
-impl KeyBinding {
-    pub fn validate(&self) -> CoreResult<()> {
-        let key = self.key.trim();
-        if key.is_empty() || key.len() > 32 || !key.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(CoreError::InvalidConfig(
-                "key bindings need a short alphanumeric key name".into(),
-            ));
-        }
-        let keycode = self.keycode.trim();
-        if !keycode.starts_with("KEYCODE_")
-            || keycode.len() > 48
-            || !keycode
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        {
-            return Err(CoreError::InvalidConfig(
-                "key bindings need an Android KEYCODE_* name".into(),
-            ));
-        }
-        if !(0.0..=100.0).contains(&self.x) || !(0.0..=100.0).contains(&self.y) {
-            return Err(CoreError::InvalidConfig(
-                "key overlay positions must be between 0 and 100 percent".into(),
-            ));
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AppConfig {
     pub ram_mb: u32,
@@ -206,8 +137,12 @@ pub struct AppConfig {
     /// Overrides `<data>/images` (useful when images live on a large disk).
     pub image_dir: Option<String>,
     pub extra_qemu_args: Vec<String>,
-    /// Host-key → Android keycode mappings sent through adb while running.
-    pub key_map: Vec<KeyBinding>,
+    /// On-screen key mapping: schemes, overlay visibility and sensitivity.
+    pub key_map: KeyMapConfig,
+    /// Explicit scrcpy executable; `None` means "auto-detect".
+    pub scrcpy_path: Option<String>,
+    /// Launch the display through scrcpy instead of QEMU's own SDL window.
+    pub use_scrcpy: bool,
 }
 
 impl Default for AppConfig {
@@ -224,7 +159,9 @@ impl Default for AppConfig {
             qemu_path: None,
             image_dir: None,
             extra_qemu_args: Vec::new(),
-            key_map: default_key_map(),
+            key_map: KeyMapConfig::default(),
+            scrcpy_path: None,
+            use_scrcpy: true,
         }
     }
 }
@@ -263,19 +200,17 @@ impl AppConfig {
                 ));
             }
         }
-        if self.key_map.len() > 64 {
+        if self.key_map.schemes.len() > 32 {
             return Err(CoreError::InvalidConfig(
-                "at most 64 key bindings are supported".into(),
+                "at most 32 key-map schemes are supported".into(),
             ));
         }
-        let mut seen = std::collections::HashSet::new();
-        for binding in &self.key_map {
-            binding.validate()?;
-            if !seen.insert(binding.key.to_ascii_lowercase()) {
-                return Err(CoreError::InvalidConfig(format!(
-                    "duplicate key binding for {}",
-                    binding.key
-                )));
+        self.key_map.validate()?;
+        if let Some(value) = &self.scrcpy_path {
+            if value.trim().is_empty() || value.len() > 1024 || value.contains('\0') {
+                return Err(CoreError::InvalidConfig(
+                    "scrcpyPath must be a non-empty path without NUL bytes".into(),
+                ));
             }
         }
         Ok(())

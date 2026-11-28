@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! QEMU/WHPX + ANGLE build orchestrator for Windows.
@@ -326,6 +326,10 @@ fn build_qemu(
         "--enable-whpx".to_string(),
         "--enable-sdl".to_string(),
         "--enable-opengl".to_string(),
+        // Without libslirp, `-netdev user` is unavailable and QEMU refuses to
+        // start: the guest then has no adb endpoint and the key overlay has no
+        // way to inject input.
+        "--enable-slirp".to_string(),
         "--disable-fdt".to_string(),
         "--disable-werror".to_string(),
         "--disable-docs".to_string(),
@@ -447,6 +451,7 @@ fn write_build_info(
         "--enable-whpx",
         "--enable-sdl",
         "--enable-opengl",
+        "--enable-slirp",
         "--disable-fdt",
         "--disable-werror",
         "--disable-docs",

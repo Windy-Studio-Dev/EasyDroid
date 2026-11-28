@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Install an official libhoudini/libndk archive into the EasyDroid data
@@ -184,7 +184,18 @@ fn normalize_entry(name: &str) -> TranslationResult<String> {
         return Err(TranslationError::UnsafeEntry(name.to_string()));
     }
     let mut path = trimmed.to_string();
-    for prefix in ["system_root/", "system/", "root/"] {
+
+    // Archives exported from AOSP device trees (for example the
+    // supremegamers houdini/libndk prebuilts used by waydroid_script) wrap
+    // everything in a "<repo>-<commit>/" directory. Drop that wrapper so the
+    // allow-list matches the real layout below it.
+    if let Some(rest) = strip_export_wrapper(&path) {
+        path = rest;
+    }
+
+    // AOSP prebuilt export: everything lives under prebuilts/ which maps to
+    // the on-device root for these libraries.
+    for prefix in ["prebuilts/", "system_root/", "system/", "root/"] {
         if let Some(rest) = path.strip_prefix(prefix) {
             path = rest.to_string();
             break;
@@ -203,6 +214,16 @@ fn normalize_entry(name: &str) -> TranslationResult<String> {
         return Err(TranslationError::UnsafeEntry(name.to_string()));
     }
     Ok(path)
+}
+
+/// Strip a leading `<name>-<40-hex>/` directory produced by a git archive.
+fn strip_export_wrapper(path: &str) -> Option<String> {
+    let (first, rest) = path.split_once('/')?;
+    let (_, commit) = first.rsplit_once('-')?;
+    if commit.len() == 40 && commit.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(rest.to_string());
+    }
+    None
 }
 
 fn nonce() -> u128 {

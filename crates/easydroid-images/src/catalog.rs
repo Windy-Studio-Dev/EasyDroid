@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Built-in download catalogue for optional components.
@@ -22,14 +22,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ComponentKind {
+    /// Google's Android Emulator package (contains the WHPX-capable QEMU).
+    Emulator,
     SystemImages,
     Houdini,
+    #[serde(rename = "libndk", alias = "lib_ndk", alias = "ndk")]
     LibNdk,
 }
 
 impl ComponentKind {
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
+            "emulator" => Some(Self::Emulator),
             "system_images" | "system" | "lineageos" => Some(Self::SystemImages),
             "houdini" => Some(Self::Houdini),
             "libndk" | "lib_ndk" | "ndk" => Some(Self::LibNdk),
@@ -39,6 +43,7 @@ impl ComponentKind {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Emulator => "emulator",
             Self::SystemImages => "system_images",
             Self::Houdini => "houdini",
             Self::LibNdk => "libndk",
@@ -48,6 +53,7 @@ impl ComponentKind {
     /// Human label shown while downloading.
     pub fn label(self) -> &'static str {
         match self {
+            Self::Emulator => "Android Emulator",
             Self::SystemImages => "系统镜像",
             Self::Houdini => "Libhoudini 兼容层",
             Self::LibNdk => "libndk 兼容层",
@@ -107,10 +113,21 @@ impl Manifest {
     /// downloading something unverified.
     pub fn validate(&self) -> CatalogResult<()> {
         for entry in &self.components {
+            // An empty URL marks a component with no published source yet; the
+            // installer reports that clearly instead of failing the manifest.
+            if entry.url.trim().is_empty() {
+                continue;
+            }
             if !entry.url.starts_with("https://") {
                 return Err(CatalogError::InsecureUrl(entry.component.as_str()));
             }
+            // An empty hash means "pinned but not yet published". Such an entry
+            // is rejected at install time with a clear message rather than
+            // invalidating the whole manifest.
             let hash = entry.sha256.trim().to_ascii_lowercase();
+            if hash.is_empty() {
+                continue;
+            }
             if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
                 return Err(CatalogError::InvalidHash(entry.component.as_str()));
             }
@@ -118,10 +135,20 @@ impl Manifest {
         Ok(())
     }
 
+    /// True when the entry has a usable SHA-256.
+    pub fn is_installable(entry: &ManifestEntry) -> bool {
+        let hash = entry.sha256.trim();
+        hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit())
+    }
+
     pub fn entry(&self, kind: ComponentKind) -> Option<&ManifestEntry> {
         self.components.iter().find(|entry| entry.component == kind)
     }
 }
+
+/// Manifest shipped inside the binary. Keeps the default sources working even
+/// when the installer did not drop a file next to the executable.
+const EMBEDDED: &str = include_str!("../../../components.json");
 
 /// Candidate manifest locations, most specific first.
 pub fn manifest_candidates(data_root: Option<&Path>) -> Vec<PathBuf> {
@@ -140,6 +167,17 @@ pub fn manifest_candidates(data_root: Option<&Path>) -> Vec<PathBuf> {
     paths
 }
 
+/// Fall back to the manifest compiled into the app.
+fn embedded_manifest() -> CatalogResult<Manifest> {
+    let manifest: Manifest =
+        serde_json::from_str(EMBEDDED).map_err(|source| CatalogError::Parse {
+            path: PathBuf::from("<embedded>"),
+            source,
+        })?;
+    manifest.validate()?;
+    Ok(manifest)
+}
+
 /// Load the first manifest that exists and validates.
 pub fn load_manifest(data_root: Option<&Path>) -> CatalogResult<Manifest> {
     let mut last_error = None;
@@ -152,7 +190,9 @@ pub fn load_manifest(data_root: Option<&Path>) -> CatalogResult<Manifest> {
             Err(error) => last_error = Some(error),
         }
     }
-    Err(last_error.unwrap_or(CatalogError::MissingManifest))
+    let _ = last_error;
+    // Ships with the app so a normal install works without extra files.
+    embedded_manifest()
 }
 
 fn read_manifest(path: &Path) -> CatalogResult<Manifest> {
@@ -226,10 +266,26 @@ mod tests {
     }
 
     #[test]
-    fn missing_manifest_is_reported() {
+    fn falls_back_to_embedded_manifest() {
+        // With no manifest on disk the app still has usable defaults: the
+        // manifest compiled into the binary.
         let dir = temp_dir("missing");
-        let result = load_manifest(Some(&dir));
-        assert!(matches!(result, Err(CatalogError::MissingManifest)));
+        let manifest = load_manifest(Some(&dir)).expect("embedded fallback");
+        assert!(manifest.entry(ComponentKind::SystemImages).is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn embedded_manifest_has_verified_translation_layers() {
+        let manifest = load_manifest(None).expect("embedded");
+        for kind in [ComponentKind::Houdini, ComponentKind::LibNdk] {
+            let entry = manifest.entry(kind).expect("entry");
+            assert!(
+                Manifest::is_installable(entry),
+                "{} should ship a pinned SHA-256",
+                kind.as_str()
+            );
+            assert!(entry.url.starts_with("https://"));
+        }
     }
 }

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Install a prebuilt LineageOS image set into the EasyDroid data directory.
@@ -45,6 +45,9 @@ const OPTIONAL_IMAGES: &[&str] = &[
     "kernel",
     "kernel-ranchu",
     "initrd.img",
+    "ramdisk.img",
+    "encryptionkey.img",
+    "advancedFeatures.ini",
 ];
 
 #[derive(Debug, Error)]
@@ -161,6 +164,18 @@ fn is_known_image(leaf: &str) -> bool {
     leaf == REQUIRED_IMAGE || OPTIONAL_IMAGES.contains(&leaf)
 }
 
+/// Map an archive leaf to the file name the launcher expects.
+///
+/// AOSP emulator images ship `ramdisk.img` (the ramdisk) and, for older
+/// releases, a separate kernel. The launcher looks for `initrd.img`, so the
+/// ramdisk is stored under that name; a real `initrd.img` in the archive wins.
+fn target_name(leaf: &str) -> &str {
+    match leaf {
+        "ramdisk.img" => "initrd.img",
+        other => other,
+    }
+}
+
 fn nonce() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -240,7 +255,8 @@ pub fn install_archive(
             return Err(ImageError::TooLarge(MAX_TOTAL_BYTES / (1024 * 1024 * 1024)));
         }
 
-        let destination = stage.join(&leaf);
+        let stored = target_name(&leaf).to_string();
+        let destination = stage.join(&stored);
         let mut output =
             File::create(&destination).map_err(|error| ImageError::io(&destination, error))?;
         io::copy(&mut entry, &mut output).map_err(|error| ImageError::io(&destination, error))?;
@@ -248,11 +264,11 @@ pub fn install_archive(
 
         let sha256 = sha256_file(&destination)?;
         installed.push(InstalledImage {
-            path: leaf.clone(),
+            path: stored.clone(),
             sha256,
             size_bytes: size,
         });
-        seen.push(leaf);
+        seen.push(stored);
     }
 
     if !seen.iter().any(|leaf| leaf == REQUIRED_IMAGE) {

@@ -1,0 +1,550 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 EasyDroid contributors
+ *
+ * Styles for the key overlay window. Two modes share one document:
+ *
+ * - play: fully click-through, only the key hints are drawn over the device;
+ * - edit: the same hints plus selection outlines, the palette and the side
+ *   property panel. The host switches the window's click-through flag when the
+ *   mode changes, so this file only has to style the difference.
+ */
+
+:root,
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --bg-soft: #f4f5f8;
+  --bg-hover: #eceef3;
+  --border: #dfe3e9;
+  --text: #18181b;
+  --text-muted: #5b6472;
+  --text-faint: #8b94a3;
+  --accent: #2563eb;
+  --accent-fg: #ffffff;
+  --danger: #dc2626;
+  --warn: #b45309;
+  --chip-bg: rgba(255, 255, 255, 0.9);
+  --chip-fg: #18181b;
+  --chip-border: rgba(15, 23, 42, 0.28);
+  --panel-bg: rgba(255, 255, 255, 0.97);
+}
+
+:root[data-theme="dark"] {
+  --bg: #18181b;
+  --bg-soft: #101013;
+  --bg-hover: #232327;
+  --border: #2c2c31;
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --text-faint: #71717a;
+  --accent: #3b82f6;
+  --accent-fg: #ffffff;
+  --danger: #f87171;
+  --warn: #fbbf24;
+  --chip-bg: rgba(24, 24, 27, 0.78);
+  --chip-fg: #f4f4f5;
+  --chip-border: rgba(255, 255, 255, 0.28);
+  --panel-bg: rgba(24, 24, 27, 0.97);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--text);
+  font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  overflow: hidden;
+  user-select: none;
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+}
+
+/* --------------------------- play mode --------------------------- */
+
+body[data-mode="play"] {
+  pointer-events: none;
+}
+
+/* --------------------------- edit mode --------------------------- */
+
+body[data-mode="edit"] {
+  pointer-events: auto;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+/* ------------------------------ chips ----------------------------- */
+
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+body[data-mode="edit"] .stage {
+  outline: 1px dashed rgba(59, 130, 246, 0.5);
+  outline-offset: -1px;
+}
+
+.chip {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 34px;
+  min-height: 24px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  color: var(--chip-fg);
+  background: var(--chip-bg);
+  border: 1px solid var(--chip-border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.chip-key {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.chip-kind {
+  font-size: 9px;
+  opacity: 0.7;
+  line-height: 1.1;
+}
+
+.chip-region {
+  border-radius: 50%;
+  border-style: dashed;
+  background: rgba(37, 99, 235, 0.16);
+}
+
+body[data-mode="edit"] .chip {
+  cursor: grab;
+}
+
+body[data-mode="edit"] .chip:active {
+  cursor: grabbing;
+}
+
+.chip[data-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.5), 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.chip-remove {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--chip-border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.chip-remove:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.chip-resize {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  cursor: nwse-resize;
+}
+
+.stage-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.stage-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ----------------------------- palette ---------------------------- */
+
+.palette {
+  position: absolute;
+  z-index: 30;
+  min-width: 128px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-radius: 10px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  max-height: 70%;
+  overflow-y: auto;
+}
+
+.palette-item {
+  padding: 5px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palette-item:hover {
+  background: var(--bg-hover);
+}
+
+/* ------------------------------ editor ---------------------------- */
+
+.editor {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+}
+
+.editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--panel-bg);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+  flex: none;
+}
+
+.editor-title {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.editor-select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.mini {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mini:hover {
+  background: var(--bg-hover);
+}
+
+.mini.danger {
+  color: var(--danger);
+}
+
+.mini.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.editor-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  gap: 0;
+}
+
+.stage-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+}
+
+.stage-wrap .stage {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.props {
+  width: 268px;
+  flex: none;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+}
+
+.prop-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border);
+}
+
+.prop-group:last-of-type {
+  border-bottom: none;
+}
+
+.prop-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.prop-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-faint);
+  margin-top: 3px;
+}
+
+.prop-hint {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--text-faint);
+  line-height: 1.5;
+}
+
+.prop-warn {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--warn);
+  line-height: 1.5;
+}
+
+.props input[type="text"],
+.props input[type="number"],
+.props select {
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.props input:focus,
+.props select:focus {
+  border-color: var(--accent);
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.slider {
+  width: 100%;
+  height: 3px;
+  appearance: none;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  outline: none;
+  cursor: pointer;
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.switch {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.switch[data-on="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch[data-on="true"]::after {
+  transform: translateX(13px);
+  background: #fff;
+}
+
+.seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+
+.seg button {
+  flex: 1;
+  padding: 4px 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.seg button[data-active="true"] {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.bind-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.bind-btn:hover {
+  border-color: var(--accent);
+}
+
+.bind-btn .mono {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bind-btn .bind-state {
+  font-size: 10px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.danger-btn {
+  width: 100%;
+  padding: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--danger);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.danger-btn:hover {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: var(--danger);
+}

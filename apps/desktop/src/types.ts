@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 export type RendererKind = "angle" | "vulkan" | "software";
@@ -9,6 +9,115 @@ export interface Resolution {
   width: number;
   height: number;
   dpi: number;
+}
+
+/**
+ * Control types, one-to-one with MuMu's key-mapping palette
+ * (https://mumu.163.com/help/arm/use-keyboard-mouse-gamepad.html).
+ */
+export type KeyKind =
+  // 键鼠
+  | "tap" // 点击按键
+  | "repeat" // 连击按键
+  | "swipe" // 滑动键位
+  | "dpad" // 方向按键
+  | "aim" // 准星键
+  | "view_move" // 视角移动
+  | "fire" // 开火/攻击键
+  | "walk_right" // 右键行走
+  | "cast" // 技能施法
+  | "gravity" // 重力感应
+  | "scroll" // 滚动键
+  | "zoom" // 缩放键
+  | "observe" // 观察键
+  // 手柄
+  | "left_stick" // 左摇杆
+  | "right_stick" // 右摇杆
+  // 系统
+  | "system_key";
+
+export type TriggerMode = "press" | "hold";
+export type SwipeDirection = "up" | "down" | "left" | "right";
+export type DirectionMode = "tap" | "swipe";
+export type CastMode = "release" | "immediate" | "manual";
+export type DpadControl = "off" | "follow" | "independent";
+export type InputDevice = "keyboard_mouse" | "gamepad";
+
+export interface FourKeys {
+  up: string;
+  down: string;
+  left: string;
+  right: string;
+}
+
+export interface TwoKeys {
+  first: string;
+  second: string;
+}
+
+/** One on-screen control. Positions and sizes are percent of the surface. */
+export interface KeyBinding {
+  id: string;
+  key: string;
+  kind: KeyKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+
+  trigger: TriggerMode;
+  count: number;
+  intervalMs: number;
+
+  direction: SwipeDirection;
+  distance: number;
+  durationMs: number;
+
+  keys: FourKeys;
+  directionMode: DirectionMode;
+  radius: number;
+
+  axisX: number;
+  axisY: number;
+  sensitivity: number;
+  resetOutside: boolean;
+
+  castMode: CastMode;
+  castRadius: number;
+  wheelRadius: number;
+  cancelKey: string;
+  followDirection: boolean;
+  dpadControl: DpadControl;
+  castOpMode: DirectionMode;
+  stopWheelOnPress: boolean;
+
+  tiltDegrees: number;
+  step: number;
+
+  scrollKeys: TwoKeys;
+  scrollStep: number;
+  zoomKeys: TwoKeys;
+  zoomAmount: number;
+
+  keycode: string;
+}
+
+export interface KeyMapScheme {
+  id: string;
+  name: string;
+  bindings: KeyBinding[];
+  custom: boolean;
+}
+
+export interface KeyMapConfig {
+  active: string;
+  schemes: KeyMapScheme[];
+  showHints: boolean;
+  hintOpacity: number;
+  sensitivity: number;
+  device: InputDevice;
+  updatedAt: string | null;
 }
 
 export interface AppConfig {
@@ -23,14 +132,9 @@ export interface AppConfig {
   qemuPath: string | null;
   imageDir: string | null;
   extraQemuArgs: string[];
-  keyMap: KeyBinding[];
-}
-
-export interface KeyBinding {
-  key: string;
-  keycode: string;
-  x: number;
-  y: number;
+  keyMap: KeyMapConfig;
+  scrcpyPath: string | null;
+  useScrcpy: boolean;
 }
 
 export interface EmulatorStatus {
@@ -46,6 +150,10 @@ export interface StartResult {
   logPath: string;
   serialLogPath: string;
   status: EmulatorStatus;
+  /** The display adapter QEMU was actually told to use. */
+  displayDevice: string;
+  /** False when the GPU renderer was downgraded (no virglrenderer). */
+  gpuAccelerated: boolean;
 }
 
 export interface DirsInfo {
@@ -57,6 +165,21 @@ export interface DirsInfo {
   reports: string;
   translation: string;
   qemu: string;
+  scrcpy: string;
+}
+
+export interface ScrcpyInfo {
+  path: string | null;
+  present: boolean;
+  version: string | null;
+  bundled: boolean;
+}
+
+export interface AdbInfo {
+  path: string | null;
+  present: boolean;
+  serial: string;
+  deviceOnline: boolean;
 }
 
 export interface EnvironmentInfo {
@@ -68,6 +191,9 @@ export interface EnvironmentInfo {
   translationLayerDir: string | null;
   translationLayerFiles: number;
   adbPort: number;
+  adb: AdbInfo;
+  scrcpy: ScrcpyInfo;
+  proxy: string | null;
 }
 
 export interface PluginManifest {
@@ -151,6 +277,13 @@ export interface ImageInstallResult {
   archiveSha256: string;
 }
 
+export interface DisplayResult {
+  launched: boolean;
+  mode: string;
+  pid: number | null;
+  message: string;
+}
+
 export interface Signal {
   id: string;
   evidence: string;
@@ -191,6 +324,6 @@ export interface ReportDocument {
   crash: CrashInfo;
   findings: Finding[];
   suggestions: string[];
-  redactions: { enabled: boolean; count: number; kinds: string[] };
+  redactions: { enabled: boolean; count: number; keys: string[] };
   notes: string[];
 }

@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
+import { resolve } from "node:path";
 import process from "node:process";
 import { defineConfig } from "vite";
 
@@ -29,5 +30,16 @@ export default defineConfig({
     target: "chrome105",
     minify: debug ? false : "esbuild",
     sourcemap: debug,
+    rollupOptions: {
+      input: {
+        // The management window: devices, plugins, settings, about.
+        main: resolve(__dirname, "index.html"),
+        // The key overlay drawn over the emulator's own window. It hosts both
+        // play mode (click-through hints) and the key-mapping editor.
+        overlay: resolve(__dirname, "overlay.html"),
+        // The floating key-mapping panel anchored to the device frame.
+        panel: resolve(__dirname, "panel.html"),
+      },
+    },
   },
 });

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Tauri commands exposed to the webview. Everything a plugin can do goes
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use easydroid_core::{build_launch_spec, AppConfig, CoreError, EmulatorStatus};
+use easydroid_core::{build_launch_spec, AppConfig, CoreError, EmulatorStatus, ScrcpyInfo};
 use easydroid_images::install_archive as install_images;
 use easydroid_plugin::{
     resolve_asset, InstalledPlugin, Permission, PluginCatalog, SUPPORTED_API_VERSION,
@@ -20,9 +20,8 @@ use easydroid_reports::analyze;
 use easydroid_translation::{install_archive, TranslationKind};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 
-use crate::embed::EmbedState;
 use crate::state::{AppState, Grant};
 
 #[derive(Debug, Serialize)]
@@ -36,6 +35,17 @@ pub struct DirsInfo {
     pub reports: String,
     pub translation: String,
     pub qemu: String,
+    pub scrcpy: String,
+}
+
+/// What the UI needs to know about adb.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdbInfo {
+    pub path: Option<String>,
+    pub present: bool,
+    pub serial: String,
+    pub device_online: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -49,6 +59,10 @@ pub struct EnvironmentInfo {
     pub translation_layer_dir: Option<String>,
     pub translation_layer_files: usize,
     pub adb_port: u16,
+    pub adb: AdbInfo,
+    pub scrcpy: ScrcpyInfo,
+    /// Proxy that downloads will use, when one is configured.
+    pub proxy: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -73,6 +87,11 @@ pub struct StartResult {
     pub log_path: PathBuf,
     pub serial_log_path: PathBuf,
     pub status: EmulatorStatus,
+    /// The display adapter that was actually used.
+    pub display_device: String,
+    /// False when the GPU renderer was downgraded (no virglrenderer in this
+    /// QEMU build). The UI must say so instead of implying acceleration.
+    pub gpu_accelerated: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -127,69 +146,97 @@ pub struct ImageInstallResult {
 /// Resolve `adb` from the usual locations: PATH, then the common Android SDK
 /// platform-tools directory.
 fn resolve_adb() -> Option<PathBuf> {
-    if let Ok(exe) = std::env::var("EASYDROID_ADB") {
-        let path = PathBuf::from(exe);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    let names = if cfg!(windows) {
-        ["adb.exe", "adb"]
-    } else {
-        ["adb", "adb"]
-    };
-    for name in names {
-        if let Ok(path) = which(name) {
-            return Some(path);
-        }
-    }
-    None
-}
-
-fn which(name: &str) -> Result<PathBuf, ()> {
-    let path = std::env::var_os("PATH").ok_or(())?;
-    for dir in std::env::split_paths(&path) {
-        let candidate = dir.join(name);
-        if candidate.is_file() {
-            return Ok(candidate);
-        }
-    }
-    Err(())
+    easydroid_core::resolve_adb()
 }
 
 /// Send one Android key event to the running emulator over adb. Only
 /// `KEYCODE_*` identifiers are accepted, so the argument can never turn into a
 /// shell injection.
 #[tauri::command]
-pub fn send_key(keycode: String, adb_port: u16) -> Result<(), String> {
-    let keycode = keycode.trim();
-    if !keycode.starts_with("KEYCODE_")
-        || keycode.len() > 48
-        || !keycode
-            .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-    {
-        return Err("only Android KEYCODE_* names can be sent".into());
-    }
+pub fn inject_key(state: State<'_, AppState>, keycode: String) -> Result<(), String> {
+    easydroid_core::validate_keycode(&keycode).map_err(|error| error.to_string())?;
+    let serial = state.adb_serial()?;
     let adb = resolve_adb().ok_or_else(|| {
         "adb was not found; install Android platform-tools or set EASYDROID_ADB".to_string()
     })?;
+    let mut input = state.adb()?;
+    input.set_target(adb, serial);
+    input.keyevent(&keycode).map_err(|error| error.to_string())
+}
 
-    let status = Command::new(adb)
-        .args([
-            "-s",
-            &format!("127.0.0.1:{adb_port}"),
-            "shell",
-            "input",
-            "keyevent",
-            keycode,
-        ])
-        .status()
-        .map_err(|error| format!("could not run adb: {error}"))?;
-    if !status.success() {
-        return Err(format!("adb exited with {status}"));
+/// Inject one gesture produced by the key overlay.
+#[tauri::command]
+pub fn inject_gesture(
+    state: State<'_, AppState>,
+    kind: String,
+    x: f32,
+    y: f32,
+    x2: Option<f32>,
+    y2: Option<f32>,
+    duration_ms: Option<u32>,
+) -> Result<(), String> {
+    let config = state.config()?;
+    let width = config.resolution.width;
+    let height = config.resolution.height;
+    let serial = state.adb_serial()?;
+    let adb = resolve_adb().ok_or_else(|| {
+        "adb was not found; install Android platform-tools or set EASYDROID_ADB".to_string()
+    })?;
+    let mut input = state.adb()?;
+    input.set_target(adb, serial);
+    match kind.as_str() {
+        "tap" => input
+            .tap(width, height, x, y)
+            .map_err(|error| error.to_string()),
+        "swipe" => input
+            .swipe(
+                width,
+                height,
+                easydroid_core::SurfacePoint::new(x, y),
+                easydroid_core::SurfacePoint::new(x2.unwrap_or(x), y2.unwrap_or(y)),
+                duration_ms.unwrap_or(180),
+            )
+            .map_err(|error| error.to_string()),
+        other => Err(format!("unknown gesture kind {other:?}")),
     }
-    Ok(())
+}
+
+/// Whether input injection can work right now.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdbReady {
+    pub ready: bool,
+    pub message: String,
+}
+
+#[tauri::command]
+pub fn adb_ready(state: State<'_, AppState>) -> AdbReady {
+    let Some(adb) = resolve_adb() else {
+        return AdbReady {
+            ready: false,
+            message: "adb was not found; install Android platform-tools or set EASYDROID_ADB"
+                .into(),
+        };
+    };
+    let Ok(serial) = state.adb_serial() else {
+        return AdbReady {
+            ready: false,
+            message: "configuration is unavailable".into(),
+        };
+    };
+    if easydroid_core::device_online(&adb, &serial) {
+        state.hotkeys.set_adb_ready(true);
+        AdbReady {
+            ready: true,
+            message: format!("{serial} is online"),
+        }
+    } else {
+        state.hotkeys.set_adb_ready(false);
+        AdbReady {
+            ready: false,
+            message: format!("{serial} is not connected yet"),
+        }
+    }
 }
 
 #[tauri::command]
@@ -247,9 +294,14 @@ pub async fn bootstrap_components(
     let data_root = state.paths.root().to_path_buf();
     let images_target = state.paths.images_dir();
     let translation_target = state.paths.translation_dir();
+    let emulator_target = state.paths.root().join("emulator");
     let env = probe_environment(state.inner(), &state.config()?)?;
     let needs_images = !env.system_image_present;
     let needs_translation = env.translation_layer_files == 0;
+    // The emulator package carries Google's QEMU fork. Upstream QEMU cannot boot
+    // these images under WHPX (`Unexpected VP exit code 4`), so this component
+    // is not optional: without it the Start button always fails.
+    let needs_emulator = !state.paths.emulator_binary().is_file();
     let config = state.config()?;
     let kind = config.translation_layer;
 
@@ -262,6 +314,18 @@ pub async fn bootstrap_components(
         };
 
         let mut installed: Vec<String> = Vec::new();
+
+        if needs_emulator {
+            emit("emulator", "downloading", 5);
+            install_from_catalogue(
+                easydroid_images::ComponentKind::Emulator,
+                &emulator_target,
+                Some(data_root.as_path()),
+            )
+            .map_err(|error| format!("Android Emulator 安装失败：{error}"))?;
+            emit("emulator", "done", 100);
+            installed.push("Android Emulator".to_string());
+        }
 
         if needs_images {
             emit("system_images", "downloading", 10);
@@ -297,25 +361,415 @@ pub async fn bootstrap_components(
     .map_err(|error| format!("bootstrap task failed: {error}"))?
 }
 
-/// Reparent the QEMU SDL window into the placeholder window rendered by the
-/// UI. Best effort: if it fails the emulator keeps its own window.
+/// Where the emulator window is drawn. `scrcpy` means the guest surface lives
+/// in scrcpy's own top-level window; `qemu` means QEMU opened an SDL window.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayResult {
+    pub launched: bool,
+    pub mode: String,
+    pub pid: Option<u32>,
+    pub message: String,
+}
+
+/// Show the emulator in its own window.
+///
+/// Preferred path: scrcpy, which streams the framebuffer over adb into a
+/// resizable native window. If scrcpy is unavailable the caller keeps QEMU's
+/// own SDL window, so this returns `launched: false` with an explanation rather
+/// than failing the boot.
 #[tauri::command]
-pub fn embed_emulator(state: State<'_, AppState>) -> Result<EmbedState, String> {
-    let pid = match state.emulator_status()?.pid {
-        Some(pid) => pid,
-        None => return Err("emulator is not running".into()),
+pub async fn open_display(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<DisplayResult, String> {
+    let config = state.config()?;
+    if state.emulator_status()?.pid.is_none() {
+        return Ok(DisplayResult {
+            launched: false,
+            mode: "none".into(),
+            pid: None,
+            message: "the emulator is not running".into(),
+        });
+    }
+    let Some(scrcpy) = easydroid_core::resolve_scrcpy(config.scrcpy_path.as_deref(), &state.paths)
+    else {
+        return Ok(DisplayResult {
+            launched: false,
+            mode: "qemu".into(),
+            pid: None,
+            message: "scrcpy was not found; using the emulator's own window".into(),
+        });
     };
-    Ok(state.embed.embed(pid, std::time::Duration::from_secs(12)))
+
+    let serial = state.adb_serial()?;
+    // Wait for adbd, but only for a bounded time: a guest that never comes up
+    // must produce a clear message rather than a UI that looks frozen.
+    let mut online = false;
+    if let Some(adb_path) = resolve_adb() {
+        for _ in 0..20 {
+            if easydroid_core::device_online(&adb_path, &serial) {
+                online = true;
+                break;
+            }
+            tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_millis(500)))
+                .await
+                .map_err(|error| format!("wait task failed: {error}"))?;
+        }
+    }
+    if !online {
+        return Ok(DisplayResult {
+            launched: false,
+            mode: "qemu".into(),
+            pid: None,
+            message: format!(
+                "设备尚未在 adb 中上线（{serial}），已跳过 scrcpy。请确认 adb 可用且系统已启动完成"
+            ),
+        });
+    }
+
+    let args = easydroid_core::build_scrcpy_args(
+        &serial,
+        "EasyDroid",
+        Some(
+            config
+                .resolution
+                .width
+                .min(config.resolution.height)
+                .max(720),
+        ),
+    );
+    let pid = {
+        let mut display = state.display()?;
+        display.stop();
+        display
+            .start(&scrcpy, &args, state.paths.root())
+            .map_err(|error| error.to_string())?
+    };
+
+    // The overlay only makes sense once there is a window to track.
+    state.overlay.set_visible(true);
+    crate::overlay::spawn_tracker(
+        state.overlay.clone(),
+        pid,
+        app.get_webview_window("keyoverlay"),
+        app.get_webview_window("keypanel"),
+    );
+
+    Ok(DisplayResult {
+        launched: true,
+        mode: "scrcpy".into(),
+        pid: Some(pid),
+        message: "scrcpy window started".into(),
+    })
+}
+
+/// Close the display window (and therefore the visible emulator surface).
+#[tauri::command]
+pub fn close_display(state: State<'_, AppState>) -> Result<DisplayResult, String> {
+    state.display()?.stop();
+    state.overlay.clear();
+    Ok(DisplayResult {
+        launched: false,
+        mode: "none".into(),
+        pid: None,
+        message: "display closed".into(),
+    })
+}
+
+/// Download the pinned scrcpy release into the data directory.
+#[tauri::command]
+pub async fn install_scrcpy(state: State<'_, AppState>) -> Result<ScrcpyInfo, String> {
+    let paths = state.paths.clone();
+    let proxy = proxy_from_environment();
+    let binary = tauri::async_runtime::spawn_blocking(move || {
+        easydroid_core::install_scrcpy(&paths, proxy.as_deref())
+    })
+    .await
+    .map_err(|error| format!("download task failed: {error}"))?
+    .map_err(|error| error.to_string())?;
+    Ok(easydroid_core::ScrcpyInfo {
+        version: Some(easydroid_core::SCRCPY_VERSION.to_string()),
+        present: true,
+        bundled: true,
+        path: Some(binary.display().to_string()),
+    })
+}
+
+/// The proxy the app should use for downloads, if any is configured.
+fn proxy_from_environment() -> Option<String> {
+    for key in [
+        "EASYDROID_PROXY",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+    ] {
+        if let Ok(value) = std::env::var(key) {
+            let value = value.trim().to_string();
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+/// Show the always-on-top key overlay over the emulator surface.
+#[tauri::command]
+pub fn show_key_overlay(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Result<crate::overlay::OverlayState, String> {
+    let rect = crate::overlay::SurfaceRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    state.overlay.set_visible(true);
+    state.overlay.set_rect(rect);
+    if let Some(window) = app.get_webview_window("keyoverlay") {
+        crate::overlay::place_window(&window, rect);
+        let _ = window.show();
+    }
+    Ok(state.overlay.state())
+}
+
+/// Re-glue the overlay after the emulator window moved or resized.
+#[tauri::command]
+pub fn move_key_overlay(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
+    let rect = crate::overlay::SurfaceRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    state.overlay.set_rect(rect);
+    if let Some(window) = app.get_webview_window("keyoverlay") {
+        crate::overlay::place_window(&window, rect);
+    }
+    Ok(())
 }
 
 #[tauri::command]
-pub fn resize_embed(state: State<'_, AppState>, width: i32, height: i32) -> EmbedState {
-    state.embed.resize(width, height)
+pub fn hide_key_overlay(state: State<'_, AppState>, app: tauri::AppHandle) -> Result<(), String> {
+    state.overlay.clear();
+    if let Some(window) = app.get_webview_window("keyoverlay") {
+        let _ = window.hide();
+    }
+    Ok(())
+}
+
+/// Which interaction model the key overlay is in.
+///
+/// - `play`: fully click-through, only draws hints; input reaches the emulator
+///   and is handled by the global hooks.
+/// - `edit`: the overlay takes the mouse so controls can be dragged and
+///   right-click opens the palette. This is MuMu's 键位编辑 mode.
+/// - `hidden`: the overlay is not shown at all.
+#[tauri::command]
+pub fn set_overlay_mode(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    mode: String,
+) -> Result<String, String> {
+    let Some(window) = app.get_webview_window("keyoverlay") else {
+        return Err("the key overlay window is not available".into());
+    };
+    match mode.as_str() {
+        "play" => {
+            state.overlay.set_visible(true);
+            let _ = window.set_ignore_cursor_events(true);
+            let _ = window.show();
+            Ok("play".into())
+        }
+        "edit" => {
+            state.overlay.set_visible(true);
+            // Edit mode is the only time the overlay may take the mouse.
+            let _ = window.set_ignore_cursor_events(false);
+            let _ = window.show();
+            let _ = window.set_focus();
+            Ok("edit".into())
+        }
+        "hidden" => {
+            state.overlay.set_visible(false);
+            let _ = window.hide();
+            Ok("hidden".into())
+        }
+        other => Err(format!("unknown overlay mode {other:?}")),
+    }
+}
+
+/// Push a mode (and optionally a fresh key map) to the overlay window.
+#[tauri::command]
+pub fn notify_overlay(
+    app: tauri::AppHandle,
+    mode: String,
+    config: Option<Value>,
+) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("keyoverlay") else {
+        return Err("the key overlay window is not available".into());
+    };
+    window
+        .emit("overlay-mode", json!({ "mode": mode, "config": config }))
+        .map_err(|error| format!("could not notify the overlay: {error}"))
+}
+
+/// Show the floating key-mapping panel beside the emulator window.
+///
+/// MuMu anchors this panel to the device frame: it lists schemes, toggles key
+/// hints, adjusts opacity and sensitivity, and opens the editor. The panel is
+/// interactive, so it is its own small window rather than part of the
+/// click-through overlay.
+#[tauri::command]
+pub fn show_key_panel(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<crate::overlay::PanelState, String> {
+    let Some(window) = app.get_webview_window("keypanel") else {
+        return Err("the key panel window is not available".into());
+    };
+    crate::overlay::place_panel(&window, state.overlay.rect());
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(crate::overlay::PanelState {
+        visible: true,
+        message: "panel shown".into(),
+    })
 }
 
 #[tauri::command]
-pub fn release_embed(state: State<'_, AppState>) -> EmbedState {
-    state.embed.release()
+pub fn hide_key_panel(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("keypanel") {
+        let _ = window.hide();
+    }
+    Ok(())
+}
+
+/// Where the app keeps its data.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataLocation {
+    pub root: String,
+    pub default_root: String,
+    pub relocated: bool,
+    /// Free space on the volume holding the data directory, in MiB.
+    pub free_mb: Option<u64>,
+}
+
+#[tauri::command]
+pub fn data_location(state: State<'_, AppState>) -> Result<DataLocation, String> {
+    let default_root =
+        easydroid_core::AppPaths::default_root().map_err(|error| error.to_string())?;
+    Ok(DataLocation {
+        root: display(state.paths.root()),
+        relocated: state.paths.is_relocated(),
+        default_root: display(&default_root),
+        free_mb: state.paths.free_space_mb(),
+    })
+}
+
+/// Move the data directory to `target`.
+///
+/// The images alone are several gigabytes, so users on a small system drive need
+/// this. Files are copied (not moved) first and only then is the pointer file
+/// written, so an interrupted copy leaves the original installation working.
+#[tauri::command]
+pub async fn relocate_data_dir(
+    state: State<'_, AppState>,
+    target: String,
+) -> Result<DataLocation, String> {
+    let source = state.paths.root().to_path_buf();
+    let target = PathBuf::from(target.trim());
+    if target.as_os_str().is_empty() {
+        return Err("请选择一个目标目录".into());
+    }
+    if target == source {
+        return Err("目标目录与当前目录相同".into());
+    }
+    // Refuse to nest one inside the other: copying a tree into itself recurses.
+    if target.starts_with(&source) || source.starts_with(&target) {
+        return Err("目标目录不能与当前目录互相包含".into());
+    }
+
+    // The emulator and QEMU must be stopped: their files are locked.
+    if state.emulator_status().map(|s| s.running).unwrap_or(false) {
+        return Err("请先停止模拟器再迁移数据目录".into());
+    }
+
+    let copy_target = target.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || copy_tree(&source, &copy_target))
+        .await
+        .map_err(|error| format!("迁移任务失败：{error}"))?;
+    result?;
+
+    let paths = easydroid_core::AppPaths::relocate(target).map_err(|error| error.to_string())?;
+    let default_root =
+        easydroid_core::AppPaths::default_root().map_err(|error| error.to_string())?;
+    Ok(DataLocation {
+        root: display(paths.root()),
+        relocated: paths.is_relocated(),
+        default_root: display(&default_root),
+        free_mb: paths.free_space_mb(),
+    })
+}
+
+/// Recursively copy `from` into `to`, skipping files that are already identical.
+fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|error| format!("无法创建 {}：{error}", to.display()))?;
+    let entries =
+        std::fs::read_dir(from).map_err(|error| format!("无法读取 {}：{error}", from.display()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        let destination = to.join(name);
+        if path.is_dir() {
+            copy_tree(&path, &destination)?;
+        } else {
+            let same = match (std::fs::metadata(&path), std::fs::metadata(&destination)) {
+                (Ok(a), Ok(b)) => a.len() == b.len(),
+                _ => false,
+            };
+            if !same {
+                std::fs::copy(&path, &destination)
+                    .map_err(|error| format!("无法复制 {}：{error}", path.display()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Discard a relocation and go back to the default directory.
+#[tauri::command]
+pub fn reset_data_dir(state: State<'_, AppState>) -> Result<DataLocation, String> {
+    let default_root =
+        easydroid_core::AppPaths::default_root().map_err(|error| error.to_string())?;
+    let pointer = default_root.join("location.txt");
+    if pointer.is_file() {
+        std::fs::remove_file(&pointer)
+            .map_err(|error| format!("无法删除 {}：{error}", pointer.display()))?;
+    }
+    let _ = state;
+    Ok(DataLocation {
+        root: display(&default_root),
+        relocated: false,
+        default_root: display(&default_root),
+        free_mb: easydroid_core::AppPaths::from_root(&default_root).free_space_mb(),
+    })
 }
 
 #[tauri::command]
@@ -793,6 +1247,7 @@ fn collect_app_info(state: &AppState) -> Result<AppInfo, String> {
         reports: display(&state.paths.reports_dir()),
         translation: display(&state.paths.translation_dir()),
         qemu: display(&config.resolved_qemu_path(&state.paths)),
+        scrcpy: display(&state.paths.scrcpy_dir()),
     };
     let environment = probe_environment(state, &config)?;
     Ok(AppInfo {
@@ -828,6 +1283,14 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
         .map(|entries| entries.filter_map(Result::ok).count())
         .unwrap_or(0);
 
+    let adb = resolve_adb();
+    let serial = easydroid_core::adb_serial(config, &qemu);
+    let device_online = adb
+        .as_deref()
+        .map(|path| easydroid_core::device_online(path, &serial))
+        .unwrap_or(false);
+    let scrcpy = easydroid_core::probe_scrcpy(config.scrcpy_path.as_deref(), &state.paths);
+
     Ok(EnvironmentInfo {
         qemu_path: display(&qemu),
         qemu_present,
@@ -840,11 +1303,25 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
         translation_layer_dir: layer_dir.as_deref().map(display),
         translation_layer_files,
         adb_port: config.adb_port,
+        adb: AdbInfo {
+            present: adb.is_some(),
+            path: adb.as_deref().map(display),
+            serial,
+            device_online,
+        },
+        scrcpy,
+        proxy: proxy_from_environment(),
     })
 }
 
 fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     let config = state.config()?;
+    // Fail early with an actionable message instead of letting the launcher die
+    // with "Not enough space to create userdata partition".
+    state
+        .paths
+        .check_disk_space(&config)
+        .map_err(|error| error.to_string())?;
     let qemu = config.resolved_qemu_path(&state.paths);
     let stamp = format!("run-{}", epoch_millis());
     let spec = build_launch_spec(&config, &state.paths, &qemu, &stamp)
@@ -852,19 +1329,100 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     let command = spec.display_command();
     let log_path = spec.log_path.clone();
     let serial_log_path = spec.serial_log_path.clone();
+    let display_device = spec.display_device.clone();
+    let serial = spec.adb_serial.clone();
+    let gpu_accelerated = spec.gpu_accelerated;
 
     let mut emulator = state.emulator()?;
     let pid = emulator.start(spec).map_err(|error| error.to_string())?;
+
+    // QEMU validates its command line *after* the process is spawned, so a bad
+    // argument shows up as an immediate exit rather than a spawn error. Without
+    // this check the UI reported "started" for a process that had already died,
+    // and the scrcpy step then waited 30 s for adb that would never appear —
+    // which is what looked like a freeze.
+    if let Err(message) = confirm_still_running(state, pid, &log_path) {
+        let _ = emulator.stop();
+        return Err(message);
+    }
+
+    // Point input injection at this device and arm the global hooks. Both are
+    // best-effort: a missing adb must not stop the emulator from booting.
+    if let Some(adb) = resolve_adb() {
+        let serial = serial.clone();
+        if let Ok(mut input) = state.adb() {
+            input.set_target(adb.clone(), serial.clone());
+        }
+        let mut injector = easydroid_core::AdbInput::new();
+        injector.set_target(adb, serial);
+        let surface = crate::hotkeys::Surface {
+            width: config.resolution.width,
+            height: config.resolution.height,
+        };
+        state
+            .hotkeys
+            .update_scheme(crate::hotkeys::CompiledScheme::from_config(
+                &config.key_map,
+                true,
+                surface,
+            ));
+        let _ = state.hotkeys.start(injector);
+    }
+
     Ok(StartResult {
         pid,
         command,
         log_path,
         serial_log_path,
         status: emulator.status(),
+        display_device,
+        gpu_accelerated,
     })
 }
 
+/// Wait briefly, then check the process is still alive. On failure, return the
+/// tail of the QEMU log so the user sees the actual QEMU error message instead
+/// of a generic "did not start".
+fn confirm_still_running(state: &AppState, pid: u32, log_path: &Path) -> Result<(), String> {
+    // QEMU needs a moment to parse arguments and initialise devices. 1.2 s is
+    // long enough to catch an argument error and short enough not to delay a
+    // healthy start.
+    std::thread::sleep(Duration::from_millis(1200));
+
+    let still_running = state
+        .emulator_status()
+        .map(|status| status.running && status.pid == Some(pid))
+        .unwrap_or(false);
+    if still_running {
+        return Ok(());
+    }
+
+    let tail = std::fs::read_to_string(log_path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .rev()
+        .take(6)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    if tail.is_empty() {
+        Err("QEMU exited immediately and produced no log output".into())
+    } else {
+        Err(format!("QEMU exited immediately:\n{tail}"))
+    }
+}
+
 fn stop_emulator_impl(state: &AppState) -> Result<EmulatorStatus, String> {
+    state.display()?.stop();
+    state.overlay.clear();
+    state.hotkeys.stop();
+    if let Ok(mut input) = state.adb() {
+        input.reset();
+    }
     let mut emulator = state.emulator()?;
     match emulator.stop() {
         Ok(()) => Ok(emulator.status()),
@@ -1128,6 +1686,18 @@ fn resolve_component(
     let entry = manifest
         .entry(kind)
         .ok_or_else(|| format!("清单中没有 {}", kind.label()))?;
+    if entry.url.trim().is_empty() {
+        return Err(format!(
+            "{} 暂无公开下载源。请自行构建后把 ZIP 放入数据目录，或设置 EASYDROID_MANIFEST 指向自己的清单",
+            kind.label()
+        ));
+    }
+    if !easydroid_images::Manifest::is_installable(entry) {
+        return Err(format!(
+            "{} 尚未发布可校验的构建（清单缺少 SHA-256）",
+            kind.label()
+        ));
+    }
     Ok((entry.url.clone(), entry.sha256.clone()))
 }
 

@@ -1,17 +1,18 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppConfig,
   AppInfo,
+  DisplayResult,
   EmulatorStatus,
+  ImageInstallResult,
   LogTail,
   PluginCatalog,
   PluginSession,
   ReportPayload,
   StartResult,
-  ImageInstallResult,
   TranslationInstallResult,
 } from "./types";
 
@@ -52,14 +53,81 @@ export const api = {
     acceptLicense: boolean;
   }) => invoke<ImageInstallResult>("install_system_images", params),
   bootstrap: () => invoke<{ installed: string[] }>("bootstrap_components"),
-  embedEmulator: () => invoke<{ embedded: boolean; message: string }>("embed_emulator"),
-  resizeEmbed: (width: number, height: number) =>
-    invoke<{ embedded: boolean; message: string }>("resize_embed", { width, height }),
-  releaseEmbed: () => invoke<{ embedded: boolean; message: string }>("release_embed"),
-  sendKey: (keycode: string, adbPort: number) =>
-    invoke<void>("send_key", { keycode, adbPort }),
   openPath: (path: string) => invoke<void>("open_path", { path }),
+
+  /* ------------------------------ Display ------------------------------ */
+
+  /** Launch the emulator window (scrcpy when available, else QEMU's own). */
+  openDisplay: () => invoke<DisplayResult>("open_display"),
+  closeDisplay: () => invoke<DisplayResult>("close_display"),
+
+  /* ------------------------------- scrcpy ------------------------------ */
+
+  /** Download and unpack the pinned scrcpy release into the data directory. */
+  installScrcpy: () => invoke<{ path: string; version: string | null }>(
+    "install_scrcpy",
+  ),
+
+  /* -------------------------------- Input ------------------------------ */
+
+  /**
+   * Inject one gesture. Coordinates are 0..1 fractions of the emulator
+   * surface; `kind` selects tap or swipe.
+   */
+  injectGesture: (params: {
+    kind: "tap" | "swipe";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    durationMs?: number;
+  }) => invoke<void>("inject_gesture", params),
+  injectKey: (keycode: string) => invoke<void>("inject_key", { keycode }),
+  adbReady: () => invoke<{ ready: boolean; message: string }>("adb_ready"),
+
+  /* ------------------------------- Overlay ----------------------------- */
+
+  /** Show the always-on-top key overlay over the emulator surface. */
+  showKeyOverlay: (surface: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => invoke<{ visible: boolean; message: string }>("show_key_overlay", surface),
+  moveKeyOverlay: (surface: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => invoke<void>("move_key_overlay", surface),
+  hideKeyOverlay: () => invoke<void>("hide_key_overlay"),
+
+  /** Switch the overlay between click-through play mode and edit mode. */
+  setOverlayMode: (mode: "play" | "edit" | "hidden") =>
+    invoke<string>("set_overlay_mode", { mode }),
+
+  /** Open the MuMu-style floating key-mapping panel over the device window. */
+  showKeyPanel: () =>
+    invoke<{ visible: boolean; message: string }>("show_key_panel"),
+  hideKeyPanel: () => invoke<void>("hide_key_panel"),
+
+  /* --------------------------- Data location --------------------------- */
+
+  /** Where the data directory is and how much room its volume has. */
+  dataLocation: () => invoke<DataLocation>("data_location"),
+  /** Copy the data directory to `target` and switch to it. */
+  relocateDataDir: (target: string) =>
+    invoke<DataLocation>("relocate_data_dir", { target }),
+  /** Drop a relocation and go back to the default directory. */
+  resetDataDir: () => invoke<DataLocation>("reset_data_dir"),
 };
+
+export interface DataLocation {
+  root: string;
+  defaultRoot: string;
+  relocated: boolean;
+  freeMb: number | null;
+}
 
 export function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;

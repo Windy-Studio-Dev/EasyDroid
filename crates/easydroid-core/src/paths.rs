@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Filesystem layout for the app. Everything mutable lives under one data
@@ -10,6 +10,22 @@ use crate::error::{CoreError, CoreResult};
 
 const APP_DIR_NAME: &str = "EasyDroid";
 const DATA_DIR_ENV: &str = "EASYDROID_DATA_DIR";
+/// Small file at the default location recording a relocated data directory.
+const LOCATION_FILE: &str = "location.txt";
+
+/// Read the relocation pointer, if one exists and is usable.
+fn read_location_pointer(default_root: &Path) -> Option<PathBuf> {
+    let pointer = default_root.join(LOCATION_FILE);
+    let text = std::fs::read_to_string(pointer).ok()?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let candidate = PathBuf::from(trimmed);
+    // A stale pointer (moved/removed drive) must not brick the app: fall back to
+    // the default location instead.
+    candidate.is_dir().then_some(candidate)
+}
 
 /// Resolved application directories. The struct is cheap to clone and does
 /// not create anything until [`AppPaths::ensure_layout`] is called.
@@ -19,16 +35,59 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// `EASYDROID_DATA_DIR` overrides the platform location (used by tests and
-    /// portable installs). Otherwise uses `%LOCALAPPDATA%` on Windows and
-    /// `XDG_DATA_HOME`/`~/.local/share` elsewhere.
+    /// Resolve the data directory.
+    ///
+    /// Order, so a user can move the (multi-gigabyte) data off a small system
+    /// drive without rebuilding anything:
+    ///
+    /// 1. `EASYDROID_DATA_DIR` — per-process override, also used by tests;
+    /// 2. the `dataDir` field of a *pointer file* at the default location
+    ///    (`%LOCALAPPDATA%\EasyDroid\location.txt`), written by the Settings UI;
+    /// 3. `%LOCALAPPDATA%\EasyDroid` (Windows) or the XDG equivalent.
+    ///
+    /// The pointer file is deliberately tiny and separate from `config.json`:
+    /// the config itself lives *inside* the data directory, so it cannot say
+    /// where that directory is.
     pub fn discover() -> CoreResult<Self> {
         if let Some(root) = std::env::var_os(DATA_DIR_ENV).filter(|v| !v.is_empty()) {
             return Ok(Self::from_root(PathBuf::from(root)));
         }
 
         let base = platform_data_dir()?;
-        Ok(Self::from_root(base.join(APP_DIR_NAME)))
+        let default_root = base.join(APP_DIR_NAME);
+
+        if let Some(moved) = read_location_pointer(&default_root) {
+            return Ok(Self::from_root(moved));
+        }
+        Ok(Self::from_root(default_root))
+    }
+
+    /// The default data directory, ignoring any pointer file.
+    pub fn default_root() -> CoreResult<PathBuf> {
+        Ok(platform_data_dir()?.join(APP_DIR_NAME))
+    }
+
+    /// Record that the data directory now lives at `new_root`.
+    ///
+    /// Writes the pointer file at the *default* location so the next start finds
+    /// it, then returns paths for the new root. The caller is responsible for
+    /// having copied the existing data across.
+    pub fn relocate(new_root: impl Into<PathBuf>) -> CoreResult<Self> {
+        let new_root = new_root.into();
+        if new_root.as_os_str().is_empty() {
+            return Err(CoreError::InvalidConfig(
+                "the data directory cannot be empty".into(),
+            ));
+        }
+        let default_root = Self::default_root()?;
+        std::fs::create_dir_all(&default_root)
+            .map_err(|error| CoreError::io(&default_root, error))?;
+        let pointer = default_root.join(LOCATION_FILE);
+        std::fs::write(&pointer, new_root.display().to_string())
+            .map_err(|error| CoreError::io(&pointer, error))?;
+        let paths = Self::from_root(new_root);
+        paths.ensure_layout()?;
+        Ok(paths)
     }
 
     pub fn from_root(root: impl Into<PathBuf>) -> Self {
@@ -37,6 +96,13 @@ impl AppPaths {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// True when this is not the default location, i.e. a relocation is active.
+    pub fn is_relocated(&self) -> bool {
+        Self::default_root()
+            .map(|default| default != self.root)
+            .unwrap_or(false)
     }
 
     pub fn config_file(&self) -> PathBuf {
@@ -67,17 +133,357 @@ impl AppPaths {
         self.root.join("translation")
     }
 
-    /// Where the QEMU build is expected to be placed for a portable install.
-    pub fn qemu_binary(&self) -> PathBuf {
-        if cfg!(windows) {
-            self.root.join("qemu").join("qemu-system-x86_64.exe")
+    /// Downloaded scrcpy release (binaries + server jar).
+    pub fn scrcpy_dir(&self) -> PathBuf {
+        self.root.join("scrcpy")
+    }
+
+    /// The scrcpy executable, both for a downloaded copy and for the unpacked
+    /// release layout that keeps everything in one folder.
+    pub fn scrcpy_binary(&self) -> PathBuf {
+        self.scrcpy_dir().join(if cfg!(windows) {
+            "scrcpy.exe"
         } else {
-            self.root.join("qemu").join("qemu-system-x86_64")
+            "scrcpy"
+        })
+    }
+
+    /// The Android Emulator **launcher** inside the SDK layout.
+    ///
+    /// This is the program EasyDroid runs. The launcher — not the raw QEMU —
+    /// is used because it resolves the package's DLLs itself; invoking QEMU
+    /// directly cannot find `libandroid-emu-*.dll` and pops a modal error.
+    pub fn sdk_emulator_binary(&self) -> PathBuf {
+        self.sdk_root().join("emulator").join(if cfg!(windows) {
+            "emulator.exe"
+        } else {
+            "emulator"
+        })
+    }
+
+    /// The Android Emulator **launcher** in the downloaded package.
+    ///
+    /// It requires an AVD and refuses to boot an image set on its own, so it is
+    /// only used as a fallback and as a marker that the package is installed.
+    pub fn emulator_binary(&self) -> PathBuf {
+        self.root.join("emulator").join(if cfg!(windows) {
+            "emulator.exe"
+        } else {
+            "emulator"
+        })
+    }
+
+    /// The QEMU binary inside the Android Emulator package.
+    ///
+    /// This is the build that actually boots AOSP/LineageOS images under WHPX:
+    /// it accepts the launcher's option language (`-sysdir`, `-system`,
+    /// `-data`, `-accel on`) while still being a QEMU binary, so it needs no
+    /// AVD. Upstream QEMU aborts with `Unexpected VP exit code 4`.
+    pub fn emulator_qemu_binary(&self) -> PathBuf {
+        let base = self.root.join("emulator").join("qemu");
+        let triple = if cfg!(windows) {
+            "windows-x86_64"
+        } else if cfg!(target_os = "macos") {
+            "darwin-x86_64"
+        } else {
+            "linux-x86_64"
+        };
+        // The headless build is preferred: the device is shown by scrcpy, so a
+        // second window from the emulator would be redundant.
+        let headless = base.join(triple).join(if cfg!(windows) {
+            "qemu-system-x86_64-headless.exe"
+        } else {
+            "qemu-system-x86_64-headless"
+        });
+        if headless.is_file() {
+            return headless;
         }
+        base.join(triple).join(if cfg!(windows) {
+            "qemu-system-x86_64.exe"
+        } else {
+            "qemu-system-x86_64"
+        })
+    }
+
+    /// Directories the emulator's QEMU needs on `PATH` to load its libraries.
+    ///
+    /// The package root comes first: `liblibprotobuf.dll`, the
+    /// `libandroid-emu-*.dll` set and the MSVC runtime live there, not under
+    /// `lib64`. QEMU itself sits in `qemu/<triple>/`, so without these on the
+    /// search path Windows fails with "libandroid-emu-metrics.dll was not
+    /// found" before the guest can boot.
+    pub fn emulator_lib_dirs(&self) -> Vec<PathBuf> {
+        let root = self.root.join("emulator");
+        let mut dirs = Vec::new();
+        for sub in ["", "lib64", "bin64"] {
+            let path = if sub.is_empty() {
+                root.clone()
+            } else {
+                root.join(sub)
+            };
+            if path.is_dir() {
+                dirs.push(path);
+            }
+        }
+        // The QEMU directory itself, in case the package ships DLLs there.
+        let triple = if cfg!(windows) {
+            "windows-x86_64"
+        } else if cfg!(target_os = "macos") {
+            "darwin-x86_64"
+        } else {
+            "linux-x86_64"
+        };
+        let qemu_dir = root.join("qemu").join(triple);
+        if qemu_dir.is_dir() {
+            dirs.push(qemu_dir);
+        }
+        dirs
+    }
+
+    /// QEMU executable used to boot the guest.
+    ///
+    /// Order:
+    /// 1. the launcher inside `<data>/sdk/emulator` — it resolves the package's
+    ///    DLLs itself and is the only path known to start without DLL errors;
+    /// 2. the downloaded package's launcher;
+    /// 3. a standalone QEMU binary.
+    pub fn qemu_binary(&self) -> PathBuf {
+        let sdk_emulator = self.sdk_emulator_binary();
+        if sdk_emulator.is_file() {
+            return sdk_emulator;
+        }
+        let emulator = self.emulator_binary();
+        if emulator.is_file() {
+            return emulator;
+        }
+        self.root.join("qemu").join(if cfg!(windows) {
+            "qemu-system-x86_64.exe"
+        } else {
+            "qemu-system-x86_64"
+        })
     }
 
     pub fn create_dir(&self, path: &Path) -> CoreResult<()> {
         std::fs::create_dir_all(path).map_err(|e| CoreError::io(path, e))
+    }
+    /// The Android SDK root EasyDroid builds for the emulator launcher.
+    ///
+    /// `emulator.exe` refuses to run without a valid SDK layout: it looks for
+    /// `platform-tools/` next to itself and for images under
+    /// `system-images/<api>/<tag>/<abi>/`, then exits with "Cannot find valid
+    /// sdk root path" or "Broken AVD system path". Building that layout is what
+    /// makes the launcher work, and — crucially — the launcher then resolves its
+    /// own DLLs, so no DLL has to be copied anywhere.
+    pub fn sdk_root(&self) -> PathBuf {
+        self.root.join("sdk")
+    }
+
+    /// Prepare `<data>/sdk` so the emulator launcher accepts it.
+    ///
+    /// Layout produced:
+    ///
+    /// ```text
+    /// sdk/platform-tools/adb.exe         (copied from the system adb)
+    /// sdk/emulator/...                   (the downloaded package)
+    /// sdk/system-images/android-<api>/default/x86_64/{system,vendor,kernel,ramdisk}
+    /// ```
+    ///
+    /// Images are *copied* rather than linked: the launcher writes beside them
+    /// (`cache.img`, `userdata-qemu.img`, snapshots) and must not corrupt the
+    /// user's pristine image set.
+    pub fn ensure_sdk(&self, config: &crate::config::AppConfig) -> CoreResult<PathBuf> {
+        let sdk = self.sdk_root();
+        let api = 35;
+        let abi = "x86_64";
+        let image_dir = sdk
+            .join("system-images")
+            .join(format!("android-{api}"))
+            .join("default")
+            .join(abi);
+        self.create_dir(&image_dir)?;
+        self.create_dir(&sdk.join("platform-tools"))?;
+
+        // The launcher must live *inside* the SDK root: it refuses to start when
+        // `platform-tools/` is not beside `emulator/`. Copy the downloaded
+        // package once; the launcher then resolves its own DLLs from there.
+        let sdk_emulator = self.sdk_emulator_binary();
+        if !sdk_emulator.is_file() {
+            let package = self.emulator_binary();
+            if package.is_file() {
+                if let Some(package_dir) = package.parent() {
+                    let destination = sdk.join("emulator");
+                    copy_dir_into(package_dir, &destination)?;
+                }
+            }
+        }
+
+        // The launcher only checks that platform-tools exists, but adb must be
+        // usable from it, so copy the resolved adb when one is available.
+        if let Some(adb) = crate::input::resolve_adb() {
+            let destination = sdk.join("platform-tools").join(
+                adb.file_name()
+                    .unwrap_or_else(|| std::ffi::OsStr::new("adb.exe")),
+            );
+            if !destination.is_file() {
+                let _ = std::fs::copy(&adb, &destination);
+            }
+            // adb needs its own DLLs beside it.
+            if let Some(parent) = adb.parent() {
+                if let Ok(entries) = std::fs::read_dir(parent) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.extension().and_then(|ext| ext.to_str()) == Some("dll") {
+                            let target = sdk
+                                .join("platform-tools")
+                                .join(path.file_name().unwrap_or_default());
+                            if !target.is_file() {
+                                let _ = std::fs::copy(&path, &target);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mirror the image set into the SDK layout. Copying a 1.6 GB system.img
+        // on every start would be wasteful, so an existing file of the same
+        // size is left alone.
+        let images = config.resolved_images_dir(self);
+        for name in [
+            "system.img",
+            "vendor.img",
+            "kernel-ranchu",
+            "kernel",
+            "initrd.img",
+            "ramdisk.img",
+            "advancedFeatures.ini",
+            "encryptionkey.img",
+        ] {
+            let source = images.join(name);
+            if !source.is_file() {
+                continue;
+            }
+            let destination = image_dir.join(name);
+            let same = match (std::fs::metadata(&source), std::fs::metadata(&destination)) {
+                (Ok(a), Ok(b)) => a.len() == b.len(),
+                _ => false,
+            };
+            if !same {
+                std::fs::copy(&source, &destination)
+                    .map_err(|error| CoreError::io(&destination, error))?;
+            }
+        }
+
+        // The launcher insists on `ramdisk.img`; AOSP images ship `initrd.img`.
+        let ramdisk = image_dir.join("ramdisk.img");
+        if !ramdisk.is_file() {
+            let initrd = image_dir.join("initrd.img");
+            if initrd.is_file() {
+                std::fs::copy(&initrd, &ramdisk).map_err(|error| CoreError::io(&ramdisk, error))?;
+            }
+        }
+
+        Ok(sdk)
+    }
+
+    /// The AVD home directory, created on demand.
+    pub fn avd_home(&self) -> PathBuf {
+        std::env::var_os("ANDROID_AVD_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.root.join("avd"))
+    }
+
+    /// Free space in MiB on the volume holding the data directory.
+    pub fn free_space_mb(&self) -> Option<u64> {
+        available_space_mb(&self.root)
+    }
+
+    /// Check there is room for the AVD's userdata partition.
+    ///
+    /// The emulator launcher creates a ~7 GiB userdata image on first boot and
+    /// aborts with an opaque
+    /// "Not enough space to create userdata partition" when the volume is full.
+    /// Checking up front turns that into an actionable message. `EASYDROID_AVD_HOME`
+    /// can point the AVD at a roomier disk.
+    pub fn check_disk_space(&self, config: &crate::config::AppConfig) -> CoreResult<()> {
+        // The launcher needs roughly `ram + dataPartition + overhead`; 7 GiB is
+        // the figure it reports for a 4 GiB / 800 MB AVD.
+        let required_mb = 7 * 1024;
+        let Some(available) = available_space_mb(&self.avd_home()) else {
+            // Unknown: let the launcher decide rather than blocking a valid run.
+            return Ok(());
+        };
+        if available < required_mb {
+            let hint = if cfg!(windows) {
+                "可设置 EASYDROID_AVD_HOME 指向空间更大的磁盘，例如 D:\\EasyDroid\\avd"
+            } else {
+                "set EASYDROID_AVD_HOME to a volume with more space"
+            };
+            return Err(CoreError::InvalidConfig(format!(
+                "磁盘空间不足：{} 只剩 {} MB，启动模拟器需要约 {} MB。{}",
+                self.avd_home().display(),
+                available,
+                required_mb,
+                hint
+            )));
+        }
+        let _ = config;
+        Ok(())
+    }
+
+    /// Write the AVD definition the Android Emulator launcher needs.
+    ///
+    /// `emulator.exe` refuses to boot without an AVD, and `-sysdir` alone is not
+    /// enough (it still exits with "Broken AVD system path"). The AVD is
+    /// generated rather than shipped because it only holds paths into this
+    /// installation.
+    ///
+    /// Returns the AVD name.
+    pub fn ensure_avd(&self, config: &crate::config::AppConfig) -> CoreResult<String> {
+        const AVD_NAME: &str = "EasyDroid";
+        let home = self.avd_home();
+        self.create_dir(&home)?;
+        let avd_dir = home.join(format!("{AVD_NAME}.avd"));
+        self.create_dir(&avd_dir)?;
+
+        let ini = format!(
+            "avd.ini.encoding=UTF-8\npath={}\npath.rel=avd\\{AVD_NAME}.avd\ntarget=android-35\n",
+            avd_dir.display()
+        );
+        write_if_changed(&home.join(format!("{AVD_NAME}.ini")), ini.as_bytes())?;
+
+        // `image.sysdir.1` is relative to the SDK root, which is why the images
+        // are mirrored into `sdk/system-images/...` rather than referenced in
+        // place.
+        let hw = format!(
+            "AvdId={AVD_NAME}\n\
+             avd.ini.displayname={AVD_NAME}\n\
+             avd.ini.encoding=UTF-8\n\
+             abi.type=x86_64\n\
+             hw.cpu.arch=x86_64\n\
+             hw.cpu.ncore={cores}\n\
+             hw.ramSize={ram}\n\
+             vm.heapSize=256\n\
+             image.sysdir.1=system-images\\android-35\\default\\x86_64\\\n\
+             tag.id=default\n\
+             tag.display=Default\n\
+             hw.lcd.width={width}\n\
+             hw.lcd.height={height}\n\
+             hw.lcd.density={dpi}\n\
+             hw.gpu.enabled=yes\n\
+             hw.gpu.mode=swiftshader_indirect\n\
+             hw.keyboard=yes\n\
+             disk.dataPartition.size=800M\n\
+             hw.audioInput=no\n\
+             hw.audioOutput=no\n",
+            cores = config.cpu_cores,
+            ram = config.ram_mb,
+            width = config.resolution.width,
+            height = config.resolution.height,
+            dpi = config.resolution.dpi,
+        );
+        write_if_changed(&avd_dir.join("config.ini"), hw.as_bytes())?;
+        Ok(AVD_NAME.to_string())
     }
 
     /// Creates the directories the app expects. Safe to call repeatedly.
@@ -89,11 +495,102 @@ impl AppPaths {
             self.logs_dir(),
             self.reports_dir(),
             self.translation_dir(),
+            self.scrcpy_dir(),
         ] {
             self.create_dir(&dir)?;
         }
         Ok(())
     }
+}
+
+/// Free space in MiB on the volume holding `path`, or `None` when it cannot be
+/// determined.
+#[cfg(windows)]
+fn available_space_mb(path: &Path) -> Option<u64> {
+    // Walk up to an existing ancestor: the AVD directory may not exist yet.
+    let mut probe = path;
+    loop {
+        if probe.exists() {
+            break;
+        }
+        probe = probe.parent()?;
+    }
+    let drive = probe.components().find_map(|component| match component {
+        std::path::Component::Prefix(prefix) => match prefix.kind() {
+            std::path::Prefix::Disk(letter) => Some(char::from(letter)),
+            _ => None,
+        },
+        _ => None,
+    })?;
+    let output = std::process::Command::new("wmic")
+        .args([
+            "logicaldisk",
+            "where",
+            &format!("DeviceID='{drive}:'"),
+            "get",
+            "FreeSpace",
+            "/value",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let value = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("FreeSpace="))?;
+    let bytes: u64 = value.trim().parse().ok()?;
+    Some(bytes / (1024 * 1024))
+}
+
+#[cfg(not(windows))]
+fn available_space_mb(path: &Path) -> Option<u64> {
+    let output = std::process::Command::new("df")
+        .args(["-Pm", &path.to_string_lossy()])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let line = text.lines().nth(1)?;
+    let available: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
+    Some(available)
+}
+
+/// Recursively copy `from` into `to`, skipping files already present with the
+/// same size. Used to mirror the emulator package into the SDK layout.
+fn copy_dir_into(from: &Path, to: &Path) -> CoreResult<()> {
+    std::fs::create_dir_all(to).map_err(|error| CoreError::io(to, error))?;
+    let entries = std::fs::read_dir(from).map_err(|error| CoreError::io(from, error))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        let destination = to.join(name);
+        if path.is_dir() {
+            copy_dir_into(&path, &destination)?;
+        } else {
+            let same = match (std::fs::metadata(&path), std::fs::metadata(&destination)) {
+                (Ok(a), Ok(b)) => a.len() == b.len(),
+                _ => false,
+            };
+            if !same {
+                std::fs::copy(&path, &destination)
+                    .map_err(|error| CoreError::io(&destination, error))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Write `bytes` to `path` only when the content differs, so repeated calls do
+/// not touch the file.
+fn write_if_changed(path: &Path, bytes: &[u8]) -> CoreResult<()> {
+    if let Ok(existing) = std::fs::read(path) {
+        if existing == bytes {
+            return Ok(());
+        }
+    }
+    std::fs::write(path, bytes).map_err(|error| CoreError::io(path, error))
 }
 
 #[cfg(windows)]

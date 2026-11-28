@@ -15,14 +15,14 @@
         "label": "main",
         "title": "EasyDroid",
         "width": 1180,
-        "height": 760,
+        "height": 780,
         "minWidth": 940,
         "minHeight": 620,
         "center": true,
         "resizable": true,
         "fullscreen": false,
-        "theme": "Dark",
-        "backgroundColor": "#0d1117"
+        "theme": null,
+        "backgroundColor": "#f7f8fa"
       }
     ],
     "security": {
@@ -34,7 +34,7 @@
     "targets": ["nsis"],
     "category": "DeveloperTool",
     "shortDescription": "Open-source Android emulator for Windows x86_64",
-    "longDescription": "EasyDroid runs LineageOS on Windows using QEMU/WHPX with ANGLE rendering. ARM translation layers are installed separately and are not distributed with EasyDroid.",
+    "longDescription": "EasyDroid runs Android on Windows using QEMU/WHPX, shows the device in its own scrcpy window, and provides a MuMu-style key mapping overlay. ARM translation layers are installed separately and are not distributed with EasyDroid.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -42,10 +42,15 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../../../bin/qemu/**/*": "qemu/"
+    },
     "windows": {
       "nsis": {
-        "installMode": "currentUser",
-        "displayLanguageSelector": false
+        "installMode": "both",
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "compression": "lzma"
       },
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
