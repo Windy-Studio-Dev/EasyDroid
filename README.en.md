@@ -122,4 +122,6 @@ authors and maintainers:
 And to everyone who filed issues, sent crash logs or shared how the app felt in
 use.
 
+Development of this project was assisted by **DeepSeek V4.1 Flash**.
+
 SPDX-License-Identifier: GPL-2.0-or-later
