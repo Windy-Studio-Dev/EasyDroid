@@ -109,4 +109,4 @@ name/logo policy still applies to plugins that imply endorsement.
 When debugging, use **Plugins → Plugin console**. Manifest problems appear
 under **Unreadable plugins** with the exact validation error.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later

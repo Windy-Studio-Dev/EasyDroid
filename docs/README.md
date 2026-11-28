@@ -7,7 +7,7 @@
 | [plugins.md](plugins.md) | manifest, permissions, token model, API, install/run, limitations |
 | [error-reporting.md](error-reporting.md) | native analyzer pipeline, schema, classification, redaction |
 | [translation-layer.md](translation-layer.md) | libhoudini/libndk policy, install flow, guest integration, patches |
-| [patches.md](patches.md) | patch format, application pipeline, review checklist |
+| [licensing.md](licensing.md) | project license, trademark, QEMU GPL, ANGLE, LineageOS, proprietary layers |
 | [packaging.md](packaging.md) | NSIS packaging, in-app translation installer, signing, legal flow |
 | [licensing.md](licensing.md) | MIT/trademark, QEMU GPL, ANGLE, LineageOS, proprietary layers |
 | [roadmap.md](roadmap.md) | milestones, near-term work, risks |
@@ -15,4 +15,4 @@
 Entry points: [中文 README](../README.md) · [English README](../README.en.md) ·
 [CONTRIBUTING](../CONTRIBUTING.md) · [SECURITY](../SECURITY.md).
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later

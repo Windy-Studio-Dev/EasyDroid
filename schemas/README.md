@@ -17,4 +17,4 @@ Plugins may include unknown top-level fields; the Rust manifest preserves them
 so newer plugins do not lose metadata on a round trip. Unknown **permissions**
 are rejected: a plugin cannot claim a capability the host does not understand.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later

@@ -6,12 +6,12 @@ third-party systems. This page is a practical map, not legal advice.
 ## This repository
 
 - **Original source** (Tauri app, TypeScript UI, Rust crates,
-  native installer, schemas, docs): **MIT**, see [`LICENSE`](../LICENSE).
-- **Compatibility patches** under `patches/`: MIT (enforced by the patch
+  native installer, schemas, docs): **GPL-2.0-or-later**, see [`LICENSE`](../LICENSE).
+- **Compatibility patches** under `patches/`: GPL-2.0-or-later (enforced by the patch
   schema). Patches derived from GPL code belong in the appropriate GPL area,
   not here.
 - **Name and logo**: not licensed as trademarks; forks must rebrand. See
-  [`TRADEMARK.md`](../TRADEMARK.md). MIT covers code, not branding.
+  [`TRADEMARK.md`](../TRADEMARK.md). The GPL covers code, not branding.
 
 ## Third-party components
 
@@ -36,7 +36,7 @@ distribute a built `qemu-system-x86_64.exe`, you must:
 - keep the GPL notices and offer equivalent source access for binaries you
   redistribute.
 
-The MIT-licensed app can launch a GPL binary; it does not relicense QEMU. CI
+EasyDroid is GPL-2.0-or-later, the same license as QEMU, so linking or shipping
 artifacts that contain QEMU must carry source/offer information.
 
 ## ANGLE
@@ -57,7 +57,7 @@ libhoudini and libndk/libndk_translation are proprietary. This repository does
 not contain, link, or redistribute them. The installer downloads an official
 archive only after explicit user consent and verifies a maintainer-pinned
 SHA-256. The provider's license applies; do not commit extracted files, do not
-include them in releases, and do not claim MIT over them.
+include them in releases, and do not claim the project license over them.
 
 ## Google apps
 
@@ -67,7 +67,7 @@ terms independently.
 
 ## Contributions
 
-By contributing you agree to license original code under MIT (and GPL-compatible
+By contributing you agree to license original code under GPL-2.0-or-later (and
 terms for QEMU patches). Do not submit code you cannot license, decompiled
 proprietary code, or binaries. CI rejects obvious binary additions; reviewers
 check provenance.
@@ -78,7 +78,7 @@ The EasyDroid name/logo are reserved for the official project. You may describe
 compatibility and use the name in unmodified official builds, but a modified
 distribution must be renamed. See [`TRADEMARK.md`](../TRADEMARK.md).
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later
 ## Download manifest (component integrity)
 
 Optional components (the LineageOS image set, libhoudini, libndk) are described

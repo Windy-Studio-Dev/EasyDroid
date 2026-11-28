@@ -70,4 +70,4 @@ automatically by the desktop app.
 - Is the hash correct and the license MIT?
 - Any security impact (SELinux, linker paths, init scripts)?
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later

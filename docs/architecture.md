@@ -58,35 +58,136 @@ flowchart LR
 
 ## Data directory
 
-Everything mutable lives under `%LOCALAPPDATA%\EasyDroid` (override with
-`EASYDROID_DATA_DIR`):
+Everything mutable lives under `%LOCALAPPDATA%\EasyDroid` by default. The images
+alone are several gigabytes, so the location is movable:
+
+1. `EASYDROID_DATA_DIR` — per-process override (also used by tests);
+2. a 16-byte pointer file at the default location,
+   `%LOCALAPPDATA%\EasyDroid\location.txt`, holding the real path — written by
+   **Settings → 存储位置 → 迁移数据目录**;
+3. the default location.
+
+The pointer file is separate from `config.json` on purpose: the config lives
+*inside* the data directory, so it cannot record where that directory is. A stale
+pointer (moved or removed drive) is ignored, so a broken relocation falls back to
+the default instead of bricking the app.
 
 ```text
 config.json          user configuration (camelCase JSON)
 images/              system.img, vendor.img, userdata.img, kernel, initrd.img
 qemu/                optional portable qemu-system-x86_64.exe
+emulator/            downloaded Android Emulator package
+sdk/                 generated launcher layout (platform-tools/, system-images/)
+avd/                 generated AVD definition (EasyDroid.ini + EasyDroid.avd/)
+scrcpy/              downloaded scrcpy release (scrcpy.exe + server + adb)
 plugins/<id>/        plugin.json + ui/... + state.json in the plugins root
 logs/                qemu-<stamp>.log and serial-<stamp>.log
 reports/             capture-*.log, report-<stamp>/{report.json,report.md}
 translation/         optional houdini/ or libndk/ trees with manifest.json
 ```
 
+`EASYDROID_AVD_HOME` moves only the AVD (and its multi-gigabyte userdata image)
+to another volume; the launcher aborts with *"Not enough space to create
+userdata partition"* when that volume is short of roughly 7 GiB, and the app
+checks this before starting so the user sees an actionable message instead.
+
 ## Emulator launch
 
 `build_launch_spec` validates configuration and emits an argv array (never a
-shell string):
+shell string). There are **two backends with different option languages**, and
+mixing them is what made the emulator fail to start:
 
-- `-accel whpx` (or `tcg` for diagnostics), `-machine q35`, `-cpu max`;
-- `-smp`, `-m`, SDL display with `gl=es` when ANGLE is selected;
-- `virtio-vga-gl` for the ANGLE path, `virtio-vga` for software;
-- `system.img` (required), optional `vendor.img`, `userdata.img`;
-- optional `kernel` + `initrd.img` and a default Android boot command line;
-- user networking with `hostfwd=tcp:127.0.0.1:<adbPort>-:5555`;
-- user-supplied extra arguments appended verbatim.
+| Backend | Program | Options |
+| --- | --- | --- |
+| Android Emulator (default) | `emulator/qemu/<triple>/qemu-system-x86_64-headless.exe` | `-sysdir`, `-system`, `-vendor`, `-kernel`, `-ramdisk`, `-data`, `-datadir`, `-accel on\|off\|auto` |
+| Standalone QEMU (fallback) | `qemu-system-x86_64.exe` | `-machine`, `-smp`, `-m`, `-display`, `-drive`, `-accel whpx`, `-L` |
+
+The emulator backend rejects `-machine`/`-smp`/`-m`/`-display`, so those are
+never emitted to it. `AppPaths::qemu_binary()` prefers the emulator package's
+QEMU fork because upstream QEMU aborts under WHPX with
+`Unexpected VP exit code 4`; see [`../emulator/README.md`](../emulator/README.md).
+
+Details that are easy to get wrong:
+
+- The display adapter is **probed**, not assumed. `probe_display_caps` runs
+  `-device help` and `DisplayCaps::pick` falls back from `virtio-vga-gl` to
+  `virtio-vga` when the build lacks virglrenderer. Emitting `virtio-vga-gl`
+  unconditionally fails with *"'virtio-vga-gl' is not a valid device model
+  name"*. The downgrade is reported to the UI, not hidden.
+- `-L` must point at `<prefix>/share/qemu`, not `<prefix>/share`, or QEMU
+  cannot load `bios-256k.bin`.
+- The emulator's QEMU is not standalone: `lib64` and `bin64` are prepended to
+  the child's `PATH` (`LaunchSpec::path_dirs`).
+- The guest registers with adb as `emulator-5554`, **not** `127.0.0.1:<adbPort>`;
+  `adb_serial()` picks the right one per backend.
+- A launch is confirmed alive ~1.2 s after spawn, and the QEMU log tail is
+  returned on failure. Without that check the UI reported "started" for a
+  process that had already died, and the scrcpy step then waited 30 s for adb —
+  which looked like a freeze.
+
+`--enable-slirp` is mandatory for the standalone backend: without libslirp,
+`-netdev user` is rejected and QEMU aborts with *"network backend 'user' is not
+compiled into this binary"*.
 
 The guest boot protocol (super partition, AVB, gfxstream) is **not** complete.
 The current launch path is a direct-kernel/virtio prototype; see
 [`docs/building.md`](building.md) and [`docs/roadmap.md`](roadmap.md).
+
+## Display: the device gets its own window
+
+The emulator never renders inside the management window. QEMU is started with
+`-display none`, and the device surface is shown by **scrcpy** in its own
+top-level window, streamed over adb. If scrcpy is unavailable the launcher falls
+back to QEMU's SDL window (`-display sdl,gl=es`), so a missing scrcpy degrades
+the experience instead of breaking it.
+
+```text
+management window (Tauri "main")
+        │ start_emulator → QEMU (-display none, hostfwd 5555)
+        │ open_display   → scrcpy --serial 127.0.0.1:5555
+        ▼
+device window (scrcpy, normal resizable window)
+        ▲
+        │ tracked every 120 ms (client rect, screen coordinates)
+key overlay window (Tauri "keyoverlay", frameless, transparent,
+                    always-on-top, click-through, never focused)
+```
+
+scrcpy is Apache-2.0 and is **not** bundled. It is discovered in this order:
+`EASYDROID_SCRCPY` → `scrcpyPath` from config → `<data>/scrcpy/scrcpy.exe` →
+`PATH`. The Settings page can download the pinned release
+(`scrcpy-win64-v5.0.1.zip`, SHA-256 verified before extraction) into
+`<data>/scrcpy`.
+
+## Key mapping
+
+The key-mapping feature has three parts that are deliberately separate:
+
+1. **Editor (webview).** `apps/desktop/src/keymap.ts` renders a canvas shaped
+   like the device and produces a `KeyMapConfig`: named schemes, each holding
+   bindings. A binding is a percentage-positioned control with a `kind`
+   (`tap`, `repeat`, `swipe`, `dpad`, `aim`, `fire`, `cast`, `key`) plus the
+   parameters that kind needs. This mirrors MuMu's palette.
+2. **Capture (host).** `apps/desktop/src-tauri/src/hotkeys.rs` installs
+   `WH_KEYBOARD_LL` and `WH_MOUSE_LL` hooks. A hook callback only checks whether
+   the key belongs to the active scheme and pushes work onto a channel; it never
+   blocks. Bound keys are swallowed so the emulator window does not see them
+   twice; unbound keys pass through untouched.
+3. **Injection (host).** A worker thread owns one long-lived
+   `adb shell` process (`easydroid-core::input::AdbInput`) and writes
+   `input tap` / `input swipe` / `input keyevent` commands to its stdin. A
+   per-gesture process spawn would cost ~40 ms, which is too slow for aiming;
+   the persistent shell brings it to a single write. Only numbers and validated
+   `KEYCODE_*` names are ever written.
+
+The overlay window itself is display-only. It is created with
+`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`, so the mouse passes
+straight through it to the emulator below — all input arrives through the global
+hooks, and the overlay cannot swallow a click meant for the game.
+
+Mouse capture is opt-in per scheme: when a scheme has an `aim` binding, the
+pointer drives camera movement and the left button fires, so scrcpy is started
+with `--mouse=disabled` to avoid double input.
 
 ## Renderer path
 
@@ -135,4 +236,4 @@ is best effort and is disclosed in the report.
 - Translation installer: official ZIP/HTTPS + SHA-256, allow-listed files.
 - QEMU patch series: `qemu/patches/` (GPL-compatible), applied at build time.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later

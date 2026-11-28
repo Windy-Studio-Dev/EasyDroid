@@ -60,4 +60,4 @@ in a user-specific workspace copy (the installer payload), then apply the
 compatibility properties/init files from `patches/`. Keep the image free of
 translator binaries when sharing it.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later

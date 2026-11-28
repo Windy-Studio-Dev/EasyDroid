@@ -5,114 +5,121 @@
 # EasyDroid
 
 [![CI](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
-[![Platform: cross-platform](https://img.shields.io/badge/platform-cross--platform-4B5563.svg)](#)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
+[![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
-EasyDroid is an open-source Android emulator: QEMU provides virtualization,
-ANGLE provides OpenGL ES rendering, LineageOS provides the guest system, and
-Rust + Tauri provides the desktop UI. **Windows x86_64 is the first target**,
-but the host layer, renderer, and UI are kept replaceable rather than tied to a
-single platform.
+An open-source Android emulator: QEMU for virtualization, ANGLE for OpenGL ES
+rendering, LineageOS as the guest, the device shown in its **own window** via
+scrcpy, and a MuMu-style key-mapping overlay.
 
 [中文](README.md) · [Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
 
-> Status: early scaffold. The desktop app, plugin system, native reports, and
-> in-app component installer work; the QEMU / ANGLE / LineageOS boot path is
-> still in progress. See the [roadmap](docs/roadmap.md).
-
-## Architecture
-
-```mermaid
-flowchart LR
-  subgraph Desktop["Desktop · Rust + Tauri"]
-    UI["TypeScript UI"]
-    HOST["Rust host<br/>config · plugin grants · process control"]
-  end
-
-  subgraph Runtime["Virtualization and rendering"]
-    QEMU["QEMU<br/>WHPX (current) / replaceable accelerator"]
-    ANGLE["ANGLE<br/>OpenGL ES → Direct3D 11"]
-  end
-
-  subgraph Guest["Android guest"]
-    IMAGES["LineageOS images<br/>system · vendor · userdata"]
-    APPS["Android apps<br/>x86_64 · ARM needs translation"]
-  end
-
-  REPORT["Rust report analyzer<br/>parse · redact · classify"]
-  PLUGINS["Plugins<br/>MIT · declared permissions"]
-  LAYER["libhoudini / libndk<br/>proprietary · opt-in install"]
-
-  UI -->|Tauri IPC| HOST
-  HOST -->|start · stop · logs| QEMU
-  HOST -->|invoke| PY
-  HOST -.->|load| PLUGINS
-  QEMU --> ANGLE
-  QEMU --> IMAGES
-  IMAGES --> APPS
-  HOST -.->|install / detect| LAYER
-```
-
-## Components
-
-| Layer | Current implementation | Notes |
-| --- | --- | --- |
-| Virtualization | QEMU + WHPX | Accelerator abstraction; Windows first |
-| Rendering | ANGLE (D3D11) | Exposed to QEMU as EGL/GLES |
-| Guest | LineageOS x86_64 | Images built separately, never committed |
-| Desktop | Rust + Tauri 2, TypeScript | Dashboard, plugins, reports, settings |
-| ARM support | libhoudini / libndk | Proprietary; installer opt-in only |
-| Diagnostics | Rust, built in | Log/tombstone parsing, redaction, classification |
+> **Status: early development.** The desktop app, plugins, crash reports, key
+> mapping and installer work; the boot path for the system images is still being
+> brought up. See the [roadmap](docs/roadmap.md).
 
 ## Quick start
-
-Prerequisites: Windows 10/11 x64, Visual Studio Build Tools (Desktop C++ and
-Windows SDK), Rust 1.82+, Node.js 20+ with pnpm, WebView2. WHPX requires the
-*Windows Hypervisor Platform* feature and firmware virtualization.
 
 ```powershell
 git clone https://github.com/Windy-Xiaofei/easydroid.git
 cd easydroid
 pnpm --dir apps/desktop install
-cargo check --workspace
-cargo test --workspace
-
 pnpm --dir apps/desktop tauri dev
 ```
 
-QEMU, ANGLE, and LineageOS images are not built by `cargo build`; see
-[building](docs/building.md). The UI runs without them and reports missing
-components in the environment panel.
+On first launch the app downloads the Android Emulator, the system images and
+the ARM translation layer by itself — nothing to configure by hand. Requires
+Windows 10/11 x64, WebView2, and the *Windows Hypervisor Platform* feature
+enabled with firmware virtualization.
+
+Build only, without running:
+
+```powershell
+cargo test --workspace
+pnpm --dir apps/desktop build
+```
+
+## Features
+
+| Area | Implementation |
+| --- | --- |
+| Virtualization | QEMU + WHPX |
+| Rendering | ANGLE (OpenGL ES → Direct3D 11) |
+| Display | scrcpy in its own resizable window |
+| Key mapping | global hooks + `adb shell input`; the overlay only draws |
+| Plugins | local folders + declared permissions, token checked per call |
+| Crash reports | log/tombstone parsing, redaction, classification |
+| UI | Rust + Tauri 2, TypeScript, light/dark and zh/en |
+
+### Key mapping
+
+Bindings are edited on a floating panel attached to the emulator window, the
+same way MuMu does it:
+
+- right-click the overlay for the palette, pick a type, drag to place;
+- tap, rapid tap, swipe, d-pad, aim, view move, fire, right-click walk, skill
+  cast, scroll, zoom, observe, left/right stick, system key;
+- multiple schemes (create, duplicate, rename, delete) with hint opacity and
+  sensitivity;
+- at runtime global low-level hooks capture keys and inject them, while the
+  overlay is fully click-through and never blocks play.
 
 ## Layout
 
 ```text
-Cargo.toml               Cargo workspace root ([workspace], no [package])
-apps/desktop/src/        TypeScript UI
-apps/desktop/src-tauri/  Tauri 2 Rust shell (crate easydroid-desktop)
-crates/                  host core, plugin runtime, native reports/installer
-patches/                 MIT compatibility patches (no binaries)
+apps/desktop/src/        TypeScript UI (i18n, theme, key-mapping editor)
+apps/desktop/src-tauri/  Tauri 2 Rust shell
+crates/                  host core, plugin runtime, reports, component installer
 qemu/ angle/ system/     QEMU, ANGLE, LineageOS build scaffolding
 docs/                    architecture, build, plugins, licensing
 ```
 
-## Plugins and patches
+## Data directory
 
-Plugins are local folders with `plugin.json` and a JavaScript entry point,
-using declared permissions. Rust issues a per-plugin token and checks
-permissions on every call. See
-[`examples/plugins/hello-world`](examples/plugins/hello-world).
-
-`patches/` contains MIT-licensed compatibility fixes. Proprietary libhoudini /
-libndk binaries never enter this repository; the in-app Rust installer
-downloads them from official sources with explicit consent and a pinned
-SHA-256.
+Defaults to `%LOCALAPPDATA%\EasyDroid`. Images are large, so
+**Settings → Storage → Move data folder** can relocate everything to another
+disk, leaving only a small pointer file behind. `EASYDROID_DATA_DIR` overrides
+it as well.
 
 ## License
 
-- Original EasyDroid source: **MIT**, see [`LICENSE`](LICENSE).
-- The **EasyDroid name and logo are not licensed as trademarks**; forks must be
-  rebranded. See [`TRADEMARK.md`](TRADEMARK.md).
-- QEMU is GPL-2.0-or-later; ANGLE, LineageOS and Tauri keep their own licenses.
-  See [`NOTICE`](NOTICE) and [`docs/licensing.md`](docs/licensing.md).
-- libhoudini / libndk are proprietary and are never redistributed here.
+- EasyDroid source: **GPL-2.0-or-later**, see [`LICENSE`](LICENSE).
+- The **name and logo are not licensed as trademarks**; forks must be rebranded.
+  See [`TRADEMARK.md`](TRADEMARK.md).
+- Third-party components (QEMU, ANGLE, LineageOS, Tauri, scrcpy, …) keep their
+  own licenses. See [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md)
+  and [`docs/licensing.md`](docs/licensing.md).
+- libhoudini / libndk are proprietary and never redistributed here.
+
+Passing on a build that contains QEMU makes you a distributor under the GPL, so
+you must also offer the corresponding source: see
+[`LICENSES/SOURCE-OFFER.txt`](LICENSES/SOURCE-OFFER.txt), or generate an archive
+with `./scripts/make-qemu-source.ps1`.
+
+## Acknowledgements
+
+EasyDroid stands on the shoulders of many open-source projects. Thanks to their
+authors and maintainers:
+
+- **[QEMU](https://www.qemu.org/)** — the foundation for virtualization; much of
+  this project builds on it.
+- **[Google Android Emulator](https://developer.android.com/studio/run/emulator)** —
+  its QEMU fork is currently the only implementation that boots these images
+  under WHPX.
+- **[scrcpy](https://github.com/Genymobile/scrcpy)** — by Romain Vimont (rom1v)
+  and contributors; the separate device window is entirely its work.
+- **[ANGLE](https://github.com/google/angle)** — translates OpenGL ES to Direct3D.
+- **[LineageOS](https://lineageos.org/)** and **[AOSP](https://source.android.com/)** —
+  the guest system.
+- **[Tauri](https://tauri.app/)** — a Rust desktop app without shipping a browser.
+- **[Tailwind CSS](https://tailwindcss.com/)** and **[Lucide](https://lucide.dev/)** —
+  styling and icons.
+- **[waydroid_script](https://github.com/casualsnek/waydroid_script)** — reference
+  for how the ARM translation layers are packaged.
+- **[MuMu emulator](https://mumu.163.com/)** — the interaction model the key
+  mapping follows.
+
+And to everyone who filed issues, sent crash logs or shared how the app felt in
+use.
+
+SPDX-License-Identifier: GPL-2.0-or-later

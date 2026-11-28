@@ -1,6 +1,6 @@
 # EasyDroid name and logo policy
 
-The source code in this repository is licensed under the MIT license (see
+The source code in this repository is licensed under GPL-2.0-or-later (see
 [LICENSE](LICENSE)). That license covers code, not branding.
 
 The name **EasyDroid**, the EasyDroid logo, and the project icon are not
@@ -18,7 +18,7 @@ You may not use the EasyDroid name or logo to brand a modified distribution,
 to imply endorsement by the project, or as the name of a commercial product
 without written permission from the maintainers.
 
-This policy is intentionally narrower than the MIT license and applies only to
+This policy is intentionally narrower than the GPL license and applies only to
 the marks, not to the code. For trademark questions open a discussion in the
 repository.
 

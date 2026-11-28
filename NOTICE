@@ -1,7 +1,8 @@
 EasyDroid
 Copyright (c) 2026 EasyDroid contributors
 
-EasyDroid source code is licensed under the MIT license (LICENSE).
+EasyDroid source code is licensed under the GNU General Public License,
+version 2 or (at your option) any later version. See LICENSE for the full text.
 
 Third-party components
 ======================
@@ -15,6 +16,11 @@ what is (and is not) distributed by this repository.
   EasyDroid builds QEMU from a patch series; distributed QEMU binaries remain
   GPL-2.0-or-later. Our own patches to QEMU are published under GPL-2.0 where
   required by the derivative-work rules.
+- Android Emulator (https://developer.android.com/studio/run/emulator) -
+  distributed by Google under GPL-2.0 plus its own terms. Downloaded at the
+  user's request; never bundled.
+- scrcpy (https://github.com/Genymobile/scrcpy) - Apache-2.0. Downloaded at the
+  user's request; never bundled.
 - ANGLE (https://github.com/google/angle) - BSD-3-Clause-like license plus
   third-party notices. ANGLE is built as a separate library.
 - Android Open Source Project / LineageOS (https://lineageos.org) -

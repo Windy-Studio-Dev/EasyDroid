@@ -78,4 +78,4 @@ Pick a milestone issue, include a redacted report and exact versions, and keep
 proprietary binaries out of the tree. QEMU/ANGLE work is GPL/BSD-compatible;
 app and analyzer work is MIT.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later

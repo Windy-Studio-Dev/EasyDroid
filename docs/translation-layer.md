@@ -11,11 +11,11 @@ repository**:
 
 ## Why it is separate
 
-The binaries cannot be relicensed under MIT and this project has no
-redistribution rights. Committing extracted `.so` files, archives, or images
-would violate both the provider licenses and this repository's stated policy.
-The MIT license here covers the integration code, patch metadata, and tooling
-only.
+The binaries cannot be relicensed under this project's license and this
+project has no redistribution rights. Committing extracted `.so` files,
+archives, or images would violate both the provider licenses and this
+repository's stated policy. EasyDroid's own license covers the integration
+code, patch metadata, and tooling only — never the proprietary binaries.
 
 ## Installation flow
 
@@ -73,4 +73,4 @@ Review the provider license shown by the app. Do not redistribute the
 downloaded binaries, do not commit them, and do not include them in CI
 artifacts. The final image you build remains your responsibility.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-2.0-or-later
