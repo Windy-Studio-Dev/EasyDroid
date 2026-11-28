@@ -107,7 +107,7 @@ jobs:
           Set-Content -Path 'out/Release/args.gn' -Value $gnArgs -Encoding ascii
           gn gen out/Release
           if ($LASTEXITCODE -ne 0) { throw 'gn gen failed' }
-          autoninja -C out/Release
+          autoninja -C out/Release libEGL libGLESv2
           if ($LASTEXITCODE -ne 0) { throw 'ANGLE build failed' }
 
       - name: Stage ANGLE
