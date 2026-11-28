@@ -24,6 +24,9 @@ cargo-fetch.log
 /qemu/build/
 /qemu/work/
 /angle/out/
+/angle/upstream/
+/system/lineageos/
+/system/tools/
 *.exe
 *.msi
 *.msix

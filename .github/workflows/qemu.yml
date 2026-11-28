@@ -6,7 +6,7 @@ on:
       qemu_version:
         description: QEMU release version
         required: true
-        default: "9.1.0"
+        default: "9.1.3"
 
 permissions:
   contents: read

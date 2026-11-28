@@ -50,21 +50,23 @@ It runs in-process. There is no sidecar or interpreter setting.
 
 QEMU is GPL-2.0-or-later and built outside the Cargo workspace. See
 [`qemu/README.md`](../qemu/README.md). In short: install MSYS2 with the
-`mingw-w64-x86_64` toolchain, apply `qemu/patches/`, configure with
-`--enable-whpx --enable-sdl --enable-opengl --with-gles=es`, and point the
-compiler/linker at ANGLE's EGL/GLES import libraries and headers. Copy
+`mingw-w64-x86_64` toolchain and QEMU dependencies (glib2, pixman, SDL2,
+libepoxy, …), apply `qemu/patches/`, configure with
+`--enable-whpx --enable-sdl --enable-opengl`, and copy
 `qemu-system-x86_64.exe` plus its DLLs next to the app or into
 `%LOCALAPPDATA%\EasyDroid\qemu`.
 
-Keep the QEMU source corresponding to any distributed binary available, as the
-GPL requires.
+Keep the QEMU source corresponding to any distributed binary available, as
+the GPL requires.
 
 ## ANGLE
 
 See [`angle/README.md`](../angle/README.md). Build `libEGL.dll` and
-`libGLESv2.dll` for x64 with the D3D11 backend (`angle_enable_d3d11 = true`),
-then link QEMU against them. Keep the ANGLE license and third-party notices
-with distributions.
+`libGLESv2.dll` for x64 with the D3D11 backend (`angle_enable_d3d11 = true`).
+ANGLE is currently a separate runtime component; QEMU's stock OpenGL path uses
+libepoxy and does not link ANGLE directly. Direct ANGLE/GLES integration needs
+QEMU-side work tracked in the roadmap. Keep the ANGLE license and third-party
+notices with distributions.
 
 ## LineageOS images
 

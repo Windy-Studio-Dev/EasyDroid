@@ -51,12 +51,14 @@ apply qemu/patches/*.patch (git apply)
 mkdir build && cd build
 ../configure \
   --target-list=x86_64-softmmu \
-  --enable-whpx --enable-sdl --enable-opengl --with-gles=es \
-  --disable-werror \
-  --extra-cflags="-I<angle>/include" \
-  --extra-ldflags="-L<angle>/lib"
+  --enable-whpx --enable-sdl --enable-opengl \
+  --disable-werror
 make -j
 ```
+
+QEMU 9.1 uses libepoxy/OpenGL for its UI path; it does not link ANGLE's EGL/GLES
+directly. ANGLE is built as a separate runtime component. Direct ANGLE/GLES
+integration requires QEMU-side patches and is still on the roadmap.
 
 ANGLE exposes EGL/GLES entry points for QEMU's `ui/egl-helpers.c`. Confirm at
 runtime that the SDL display can create a GLES context
@@ -66,7 +68,7 @@ with ANGLE's EGL selected via environment and report the exact versions.
 Run the Rust orchestrator:
 
 ```powershell
-cargo run -p easydroid-qemu-build -- --qemu-version 9.1.0 --angle-root C:\path\to\angle-dist
+cargo run -p easydroid-qemu-build -- --qemu-version 9.1.3 --angle-root C:\path\to\angle-dist
 ```
 
 Use `--check-only` to validate MSYS2/git/patch series without building. The

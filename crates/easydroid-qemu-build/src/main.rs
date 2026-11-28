@@ -19,7 +19,7 @@ use std::process::{Command, ExitStatus};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
-const DEFAULT_QEMU_VERSION: &str = "9.1.0";
+const DEFAULT_QEMU_VERSION: &str = "9.1.3";
 const DEFAULT_MSYS_ROOT: &str = r"C:\msys64";
 
 struct Options {
@@ -322,7 +322,6 @@ fn build_qemu(
         "--enable-whpx".to_string(),
         "--enable-sdl".to_string(),
         "--enable-opengl".to_string(),
-        "--with-gles=es".to_string(),
         "--disable-werror".to_string(),
         "--disable-docs".to_string(),
         format!("--extra-cflags=-I{angle}/include"),
@@ -334,11 +333,15 @@ fn build_qemu(
         "set -e\nexport PATH=/mingw64/bin:/usr/bin:$PATH\ncd {}\n../configure {configure}\nmake -j{jobs}\n",
         shell_quote(&to_msys(&build_dir))
     );
+    let pkgconfig = angle_root.join("lib").join("pkgconfig");
     println!("Configuring and building QEMU (this can take a long time)...");
     run_checked(
         {
             let mut cmd = Command::new(bash);
             cmd.arg("-lc").arg(script);
+            if pkgconfig.is_dir() {
+                cmd.env("PKG_CONFIG_PATH", to_msys(&pkgconfig));
+            }
             cmd
         },
         "QEMU build",
