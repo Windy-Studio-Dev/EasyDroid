@@ -2,11 +2,6 @@ name: Native build (ANGLE + QEMU)
 
 on:
   workflow_dispatch:
-    inputs:
-      qemu_version:
-        description: QEMU release to build
-        required: true
-        default: "9.1.3"
 
 permissions:
   contents: read
@@ -17,9 +12,9 @@ concurrency:
 
 jobs:
   angle:
-    name: Build ANGLE (Windows x64)
+    name: Build ANGLE (Windows x64, MSVC)
     runs-on: windows-2022
-    timeout-minutes: 240
+    timeout-minutes: 180
     env:
       DEPOT_TOOLS_WIN_TOOLCHAIN: "0"
     steps:
@@ -30,7 +25,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Clone depot_tools
+      - name: Clone and bootstrap depot_tools
         shell: pwsh
         run: |
           $depot = Join-Path $env:RUNNER_TEMP 'depot_tools'
@@ -47,41 +42,6 @@ jobs:
             throw 'depot_tools bootstrap did not create python3_bin_reldir.txt'
           }
 
-      - name: Configure Windows SDK environment
-        shell: pwsh
-        run: |
-          $kits = 'C:\Program Files (x86)\Windows Kits\10'
-          $sdk = Get-ChildItem (Join-Path $kits 'Include') -Directory -ErrorAction Stop |
-            Sort-Object Name -Descending | Select-Object -First 1
-          if (-not $sdk) { throw 'No Windows SDK include directory found' }
-          $include = @('ucrt', 'um', 'shared', 'winrt') |
-            ForEach-Object { Join-Path $sdk.FullName $_ } |
-            Where-Object { Test-Path $_ }
-          "INCLUDE=$($include -join ';')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
-          Write-Host "Using Windows SDK $($sdk.Name)"
-
-          # Some runner images register a newer SDK version than they ship.
-          # Fill missing version subdirectories from the newest installed SDK
-          # so ANGLE's setup_toolchain.py finds include/lib paths.
-          $registeredVersion = '10.0.28000.0'
-          foreach ($kind in 'Include', 'Lib') {
-            $root = Join-Path $kits $kind
-            $latest = Get-ChildItem $root -Directory |
-              Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' -and $_.Name -ne $registeredVersion } |
-              Sort-Object { [version]$_.Name } -Descending |
-              Select-Object -First 1
-            if (-not $latest) { continue }
-            $registeredRoot = Join-Path $root $registeredVersion
-            New-Item -ItemType Directory -Force $registeredRoot | Out-Null
-            foreach ($sub in Get-ChildItem $latest.FullName -Directory) {
-              $link = Join-Path $registeredRoot $sub.Name
-              if (-not (Test-Path $link)) {
-                New-Item -ItemType Junction -Path $link -Target $sub.FullName | Out-Null
-                Write-Host "Linked $kind\$registeredVersion\$($sub.Name) -> $($latest.Name)\$($sub.Name)"
-              }
-            }
-          }
-
       - name: Build ANGLE
         shell: pwsh
         run: |
@@ -95,16 +55,70 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'gclient config failed' }
           python (Join-Path $depot 'gclient.py') sync --no-history --shallow
           if ($LASTEXITCODE -ne 0) { throw 'gclient sync failed' }
-          Set-Location (Join-Path $root 'angle')
+
+          $src = Join-Path $root 'angle'
+          Set-Location $src
+          git apply "$env:GITHUB_WORKSPACE\angle\patches\ci-msvc-validation.patch"
+          if ($LASTEXITCODE -ne 0) { throw 'ANGLE MSVC validation patch did not apply' }
+
+          # The runner's registered SDK version can lag/lead the pinned ANGLE
+          # revision. Use the newest installed SDK and the same version in both
+          # ANGLE toolchain scripts.
+          $kits = 'C:\Program Files (x86)\Windows Kits\10'
+          $sdk = Get-ChildItem (Join-Path $kits 'Include') -Directory |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+          if (-not $sdk) { throw 'No Windows SDK found' }
+          $sdkVersion = $sdk.Name
+          $include = @('ucrt', 'um', 'shared', 'winrt') |
+            ForEach-Object { Join-Path $sdk.FullName $_ } |
+            Where-Object { Test-Path $_ }
+          "INCLUDE=$($include -join ';')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          Write-Host "Using Windows SDK $sdkVersion"
+
+          function Write-Utf8([string]$Path, [string]$Text) {
+            [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding($false)))
+          }
+
+          foreach ($relative in @('build\vs_toolchain.py', 'build\toolchain\win\setup_toolchain.py')) {
+            $path = Join-Path $src $relative
+            $text = [IO.File]::ReadAllText($path)
+            $needle = "SDK_VERSION = '10.0.28000.0'"
+            if (-not $text.Contains($needle)) { throw "SDK_VERSION pin not found in $relative" }
+            Write-Utf8 $path ($text.Replace($needle, "SDK_VERSION = '$sdkVersion'"))
+          }
+
+          # Debugging Tools for Windows is an optional SDK feature. ANGLE only
+          # uses it to copy dbghelp.dll into its output; libEGL/libGLESv2 do not
+          # need it.
+          $vsToolchain = Join-Path $src 'build\vs_toolchain.py'
+          $text = [IO.File]::ReadAllText($vsToolchain)
+          $needle = 'def _CopyDebugger(target_dir, target_cpu):'
+          if ($text.Contains($needle)) {
+            $text = $text.Replace($needle, "$needle`n    return  # CI: Debugging Tools are not installed`n")
+            Write-Utf8 $vsToolchain $text
+          }
+
+          # NTDDI_WIN11_BR was introduced after SDK 26100. Older SDKs use the
+          # equivalent GE constant.
+          $winGn = Join-Path $src 'build\config\win\BUILD.gn'
+          $text = [IO.File]::ReadAllText($winGn)
+          if ($text.Contains('NTDDI_WIN11_BR')) {
+            Write-Utf8 $winGn ($text.Replace('NTDDI_WIN11_BR', 'NTDDI_WIN11_GE'))
+          }
+
           New-Item -ItemType Directory -Force 'out/Release' | Out-Null
-          $gnArgs = @(
+          $args = @(
             'is_debug = false',
             'is_component_build = true',
+            'is_clang = false',
+            'use_custom_libcxx = false',
             'angle_enable_d3d11 = true',
             'angle_enable_vulkan = false',
             'target_cpu = "x64"'
           ) -join "`n"
-          Set-Content -Path 'out/Release/args.gn' -Value $gnArgs -Encoding ascii
+          Set-Content -Path 'out/Release/args.gn' -Value $args -Encoding ascii
           gn gen out/Release
           if ($LASTEXITCODE -ne 0) { throw 'gn gen failed' }
           autoninja -C out/Release libEGL libGLESv2
@@ -120,39 +134,8 @@ jobs:
           Copy-Item (Join-Path $src 'include\*') (Join-Path $dist 'include') -Recurse -Force
           Copy-Item (Join-Path $src 'out\Release\*.dll') (Join-Path $dist 'bin') -Force
           Copy-Item (Join-Path $src 'out\Release\*.lib') (Join-Path $dist 'lib') -Force
-
-          $egl = Get-ChildItem (Join-Path $dist 'lib') -Filter 'libEGL*.lib' | Select-Object -First 1
-          $gles = Get-ChildItem (Join-Path $dist 'lib') -Filter 'libGLESv2*.lib' | Select-Object -First 1
-          if (-not $egl) { throw 'libEGL import library not found in out/Release' }
-          if (-not $gles) { throw 'libGLESv2 import library not found in out/Release' }
-          if (-not (Test-Path (Join-Path $dist 'bin\libEGL.dll'))) { throw 'libEGL.dll not found' }
-          if (-not (Test-Path (Join-Path $dist 'bin\libGLESv2.dll'))) { throw 'libGLESv2.dll not found' }
-
-          $pcDir = Join-Path $dist 'lib\pkgconfig'
-          New-Item -ItemType Directory -Force $pcDir | Out-Null
-          $prefix = $dist.Replace('\', '/')
-          $eglPc = @(
-            "prefix=$prefix",
-            'libdir=${prefix}/lib',
-            'includedir=${prefix}/include',
-            'Name: egl',
-            'Description: ANGLE EGL',
-            'Version: 1.5',
-            "Libs: -L`${libdir} -l:$($egl.Name)",
-            'Cflags: -I${includedir}'
-          )
-          $glesPc = @(
-            "prefix=$prefix",
-            'libdir=${prefix}/lib',
-            'includedir=${prefix}/include',
-            'Name: glesv2',
-            'Description: ANGLE OpenGL ES 2',
-            'Version: 3.2',
-            "Libs: -L`${libdir} -l:$($gles.Name)",
-            'Cflags: -I${includedir}'
-          )
-          Set-Content -Path (Join-Path $pcDir 'egl.pc') -Value $eglPc -Encoding ascii
-          Set-Content -Path (Join-Path $pcDir 'glesv2.pc') -Value $glesPc -Encoding ascii
+          if (-not (Test-Path (Join-Path $dist 'bin\libEGL.dll'))) { throw 'libEGL.dll missing' }
+          if (-not (Test-Path (Join-Path $dist 'bin\libGLESv2.dll'))) { throw 'libGLESv2.dll missing' }
           Get-ChildItem $dist -Recurse -File | Select-Object FullName,Length
 
       - name: Upload ANGLE
@@ -163,10 +146,10 @@ jobs:
           if-no-files-found: error
 
   qemu:
-    name: Build QEMU (WHPX + ANGLE)
+    name: Build QEMU (WHPX)
     needs: angle
     runs-on: windows-2022
-    timeout-minutes: 240
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
 
@@ -182,7 +165,7 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-make
             mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkg-config
+            mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-binutils
             mingw-w64-x86_64-glib2
             mingw-w64-x86_64-pixman
@@ -195,9 +178,9 @@ jobs:
             mingw-w64-x86_64-libepoxy
             mingw-w64-x86_64-libpng
             mingw-w64-x86_64-libjpeg-turbo
-            mingw-w64-x86_64-libslirp
             mingw-w64-x86_64-meson
-            python
+            mingw-w64-x86_64-python
+            mingw-w64-x86_64-python-distlib
             git
             tar
 
@@ -220,7 +203,7 @@ jobs:
           $angle = Join-Path $env:GITHUB_WORKSPACE 'angle-dist'
           $out = Join-Path $env:GITHUB_WORKSPACE 'artifacts\qemu'
           cargo run --release -p easydroid-qemu-build -- `
-            --qemu-version "${{ inputs.qemu_version }}" `
+            --qemu-version 9.1.3 `
             --angle-root $angle `
             --output-dir $out
           Copy-Item (Join-Path $angle 'bin\*.dll') $out -Force -ErrorAction SilentlyContinue
@@ -228,6 +211,6 @@ jobs:
       - name: Upload QEMU
         uses: actions/upload-artifact@v7
         with:
-          name: qemu-whpx-angle
+          name: qemu-whpx
           path: artifacts/qemu
           if-no-files-found: error

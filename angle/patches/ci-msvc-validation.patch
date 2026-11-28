@@ -1,0 +1,78 @@
+diff --git a/src/libANGLE/validationEGL.cpp b/src/libANGLE/validationEGL.cpp
+index 05b4d87..0fbc5fb 100644
+--- a/src/libANGLE/validationEGL.cpp
++++ b/src/libANGLE/validationEGL.cpp
+@@ -2797,8 +2797,11 @@ ScopedSurfaceLockAndRef GetSurfaceIfValid(const ThreadSafeDisplay *display, Surf
+ ScopedContextRef GetContextRefIfValid(const ThreadSafeDisplay *display, gl::ContextID contextID)
+ {
+     // display->getContextRef() - validates contextID
+-    return ValidateDisplay(nullptr, display) ? display->getContextRef(contextID)
+-                                             : ScopedContextRef();
++    if (ValidateDisplay(nullptr, display))
++    {
++        return display->getContextRef(contextID);
++    }
++    return ScopedContextRef();
+ }
+ 
+ ScopedImageRef GetImageIfValid(const ThreadSafeDisplay *display, ImageID imageID)
+@@ -2810,9 +2813,11 @@ ScopedImageRef GetImageIfValid(const ThreadSafeDisplay *display, ImageID imageID
+ ScopedImageDestroy RemoveImageIfValid(ThreadSafeDisplay *display, ImageID imageID)
+ {
+     // display->removeImage() - validates imageID
+-    return ValidateDisplay(nullptr, display)
+-               ? ScopedImageDestroy(display, display->removeImage(imageID))
+-               : ScopedImageDestroy();
++    if (ValidateDisplay(nullptr, display))
++    {
++        return ScopedImageDestroy(display, display->removeImage(imageID));
++    }
++    return ScopedImageDestroy();
+ }
+ 
+ ScopedStreamRef GetStreamIfValid(const ThreadSafeDisplay *display, Stream *stream)
+@@ -2824,9 +2829,11 @@ ScopedStreamRef GetStreamIfValid(const ThreadSafeDisplay *display, Stream *strea
+ ScopedStreamDestroy RemoveStreamIfValid(ThreadSafeDisplay *display, Stream *stream)
+ {
+     // display->removeStream() - validates stream
+-    return ValidateDisplay(nullptr, display)
+-               ? ScopedStreamDestroy(display, display->removeStream(stream))
+-               : ScopedStreamDestroy();
++    if (ValidateDisplay(nullptr, display))
++    {
++        return ScopedStreamDestroy(display, display->removeStream(stream));
++    }
++    return ScopedStreamDestroy();
+ }
+ 
+ const Device *GetDeviceIfValid(const Device *device)
+@@ -2843,9 +2850,11 @@ ScopedSyncRef GetSyncIfValid(const ThreadSafeDisplay *display, SyncID syncID)
+ ScopedSyncDestroy RemoveSyncIfValid(ThreadSafeDisplay *display, SyncID syncID)
+ {
+     // display->removeSync() - validates syncID
+-    return ValidateDisplay(nullptr, display)
+-               ? ScopedSyncDestroy(display, display->removeSync(syncID))
+-               : ScopedSyncDestroy();
++    if (ValidateDisplay(nullptr, display))
++    {
++        return ScopedSyncDestroy(display, display->removeSync(syncID));
++    }
++    return ScopedSyncDestroy();
+ }
+ 
+ namespace
+@@ -2854,9 +2863,11 @@ ScopedContextRef GetLabeledContextRef(const ThreadSafeDisplay *display,
+                                       ObjectType objectType,
+                                       EGLObjectKHR object)
+ {
+-    return objectType == ObjectType::Context
+-               ? GetContextRefIfValid(display, PackParam<gl::ContextID>(object))
+-               : ScopedContextRef();
++    if (objectType == ObjectType::Context)
++    {
++        return GetContextRefIfValid(display, PackParam<gl::ContextID>(object));
++    }
++    return ScopedContextRef();
+ }
+ }  // anonymous namespace
+ 
