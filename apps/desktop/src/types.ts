@@ -23,6 +23,12 @@ export interface AppConfig {
   qemuPath: string | null;
   imageDir: string | null;
   extraQemuArgs: string[];
+  keyMap: KeyBinding[];
+}
+
+export interface KeyBinding {
+  key: string;
+  keycode: string;
 }
 
 export interface EmulatorStatus {

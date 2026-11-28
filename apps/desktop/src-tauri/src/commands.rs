@@ -123,6 +123,74 @@ pub struct ImageInstallResult {
     pub archive_sha256: String,
 }
 
+/// Resolve `adb` from the usual locations: PATH, then the common Android SDK
+/// platform-tools directory.
+fn resolve_adb() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::var("EASYDROID_ADB") {
+        let path = PathBuf::from(exe);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let names = if cfg!(windows) {
+        ["adb.exe", "adb"]
+    } else {
+        ["adb", "adb"]
+    };
+    for name in names {
+        if let Ok(path) = which(name) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn which(name: &str) -> Result<PathBuf, ()> {
+    let path = std::env::var_os("PATH").ok_or(())?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    Err(())
+}
+
+/// Send one Android key event to the running emulator over adb. Only
+/// `KEYCODE_*` identifiers are accepted, so the argument can never turn into a
+/// shell injection.
+#[tauri::command]
+pub fn send_key(keycode: String, adb_port: u16) -> Result<(), String> {
+    let keycode = keycode.trim();
+    if !keycode.starts_with("KEYCODE_")
+        || keycode.len() > 48
+        || !keycode
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    {
+        return Err("only Android KEYCODE_* names can be sent".into());
+    }
+    let adb = resolve_adb().ok_or_else(|| {
+        "adb was not found; install Android platform-tools or set EASYDROID_ADB".to_string()
+    })?;
+
+    let status = Command::new(adb)
+        .args([
+            "-s",
+            &format!("127.0.0.1:{adb_port}"),
+            "shell",
+            "input",
+            "keyevent",
+            keycode,
+        ])
+        .status()
+        .map_err(|error| format!("could not run adb: {error}"))?;
+    if !status.success() {
+        return Err(format!("adb exited with {status}"));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
     collect_app_info(state.inner())

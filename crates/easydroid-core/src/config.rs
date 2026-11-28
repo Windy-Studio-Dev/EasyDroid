@@ -11,6 +11,28 @@ use crate::paths::AppPaths;
 
 pub const DEFAULT_ADB_PORT: u16 = 5555;
 
+/// Default key bindings for the emulator window: the Android navigation keys
+/// plus a few convenience shortcuts. Keys are host keyboard names; values are
+/// Android keycodes understood by `adb shell input keyevent`.
+fn default_key_map() -> Vec<KeyBinding> {
+    [
+        ("Escape", "KEYCODE_BACK"),
+        ("F2", "KEYCODE_HOME"),
+        ("F3", "KEYCODE_APP_SWITCH"),
+        ("F4", "KEYCODE_MENU"),
+        ("F5", "KEYCODE_POWER"),
+        ("F6", "KEYCODE_VOLUME_UP"),
+        ("F7", "KEYCODE_VOLUME_DOWN"),
+        ("F8", "KEYCODE_WAKEUP"),
+    ]
+    .into_iter()
+    .map(|(key, keycode)| KeyBinding {
+        key: key.to_string(),
+        keycode: keycode.to_string(),
+    })
+    .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum RendererKind {
@@ -101,6 +123,38 @@ impl Resolution {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KeyBinding {
+    /// Keyboard key that triggers the action, e.g. `W`, `Space`, `F1`.
+    pub key: String,
+    /// Android key event name, e.g. `KEYCODE_BACK`.
+    pub keycode: String,
+}
+
+impl KeyBinding {
+    pub fn validate(&self) -> CoreResult<()> {
+        let key = self.key.trim();
+        if key.is_empty() || key.len() > 32 || !key.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(CoreError::InvalidConfig(
+                "key bindings need a short alphanumeric key name".into(),
+            ));
+        }
+        let keycode = self.keycode.trim();
+        if !keycode.starts_with("KEYCODE_")
+            || keycode.len() > 48
+            || !keycode
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        {
+            return Err(CoreError::InvalidConfig(
+                "key bindings need an Android KEYCODE_* name".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AppConfig {
     pub ram_mb: u32,
@@ -116,6 +170,8 @@ pub struct AppConfig {
     /// Overrides `<data>/images` (useful when images live on a large disk).
     pub image_dir: Option<String>,
     pub extra_qemu_args: Vec<String>,
+    /// Host-key → Android keycode mappings sent through adb while running.
+    pub key_map: Vec<KeyBinding>,
 }
 
 impl Default for AppConfig {
@@ -132,6 +188,7 @@ impl Default for AppConfig {
             qemu_path: None,
             image_dir: None,
             extra_qemu_args: Vec::new(),
+            key_map: default_key_map(),
         }
     }
 }
@@ -168,6 +225,21 @@ impl AppConfig {
                 return Err(CoreError::InvalidConfig(
                     "extra QEMU arguments must be non-empty, under 1024 characters and free of NUL bytes".into(),
                 ));
+            }
+        }
+        if self.key_map.len() > 64 {
+            return Err(CoreError::InvalidConfig(
+                "at most 64 key bindings are supported".into(),
+            ));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for binding in &self.key_map {
+            binding.validate()?;
+            if !seen.insert(binding.key.to_ascii_lowercase()) {
+                return Err(CoreError::InvalidConfig(format!(
+                    "duplicate key binding for {}",
+                    binding.key
+                )));
             }
         }
         Ok(())

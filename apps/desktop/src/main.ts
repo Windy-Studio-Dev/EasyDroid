@@ -13,7 +13,35 @@ import type {
   ReportPayload,
 } from "./types";
 
-type Tab = "dashboard" | "plugins" | "reports" | "settings";
+type Tab = "devices" | "plugins" | "keymap" | "reports" | "settings" | "about";
+
+/// Android keycodes offered by the key-mapping editor.
+const KEYCODE_OPTIONS = [
+  "KEYCODE_BACK",
+  "KEYCODE_HOME",
+  "KEYCODE_APP_SWITCH",
+  "KEYCODE_MENU",
+  "KEYCODE_POWER",
+  "KEYCODE_WAKEUP",
+  "KEYCODE_SLEEP",
+  "KEYCODE_VOLUME_UP",
+  "KEYCODE_VOLUME_DOWN",
+  "KEYCODE_VOLUME_MUTE",
+  "KEYCODE_CAMERA",
+  "KEYCODE_NOTIFICATION",
+  "KEYCODE_MEDIA_PLAY_PAUSE",
+  "KEYCODE_MEDIA_NEXT",
+  "KEYCODE_MEDIA_PREVIOUS",
+  "KEYCODE_ENTER",
+  "KEYCODE_DEL",
+  "KEYCODE_TAB",
+  "KEYCODE_ESCAPE",
+  "KEYCODE_DPAD_UP",
+  "KEYCODE_DPAD_DOWN",
+  "KEYCODE_DPAD_LEFT",
+  "KEYCODE_DPAD_RIGHT",
+  "KEYCODE_DPAD_CENTER",
+];
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -22,7 +50,7 @@ if (!app) {
 const root = app;
 
 const state = {
-  tab: "dashboard" as Tab,
+  tab: "devices" as Tab,
   info: null as AppInfo | null,
   bootError: "",
   busy: false,
@@ -90,10 +118,14 @@ function shell(page: string): string {
   const info = state.info;
   const running = info?.emulator.running ?? false;
   const tabs: Array<{ id: Tab; label: string; hint: string }> = [
-    { id: "dashboard", label: "Dashboard", hint: "runtime" },
-    { id: "plugins", label: "Plugins", hint: "extensions" },
-    { id: "reports", label: "Reports", hint: "diagnostics" },
-    { id: "settings", label: "Settings", hint: "configuration" },
+    { id: "devices", label: "安卓设备", hint: "设备列表" },
+    { id: "plugins", label: "插件", hint: "扩展能力" },
+    { id: "keymap", label: "按键映射", hint: "键盘控制" },
+    { id: "reports", label: "诊断报告", hint: "日志分析" },
+  ];
+  const footTabs: Array<{ id: Tab; label: string }> = [
+    { id: "settings", label: "设置" },
+    { id: "about", label: "关于" },
   ];
   const nav = tabs
     .map(
@@ -104,17 +136,26 @@ function shell(page: string): string {
       </button>`,
     )
     .join("");
+  const footNav = footTabs
+    .map(
+      (tab) => `
+      <button class="nav-item foot ${state.tab === tab.id ? "active" : ""}" data-tab="${tab.id}">
+        <span class="nav-label">${tab.label}</span>
+      </button>`,
+    )
+    .join("");
 
   return `
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">E</div>
-        <div class="brand-text"><strong>EasyDroid</strong><span>Android on Windows</span></div>
+        <div class="brand-text"><strong>EasyDroid</strong><span>安卓模拟器</span></div>
       </div>
       <nav>${nav}</nav>
       <div class="sidebar-foot">
-        <span class="pill ${running ? "running" : "stopped"}"><i></i>${running ? "Emulator up" : "Emulator down"}</span>
+        <nav>${footNav}</nav>
+        <span class="pill ${running ? "running" : "stopped"}"><i></i>${running ? "运行中" : "未运行"}</span>
         <span class="version">v${esc(info?.appVersion ?? "")} · ${esc(info?.arch ?? "")}</span>
       </div>
     </aside>
@@ -125,78 +166,151 @@ function shell(page: string): string {
   </div>`;
 }
 
-function dashboardPage(): string {
+function devicesPage(): string {
   const info = state.info!;
   const cfg = info.config;
   const env = info.environment;
   const running = info.emulator.running;
 
-  const layer =
-    env.translationLayerDir === null
-      ? "No translation layer selected (ARM apps need one)"
-      : `${env.translationLayerFiles} file(s) in ${env.translationLayerDir}`;
+  const device = {
+    name: "EasyDroid x86_64",
+    model: "LineageOS · x86_64",
+    ram: `${cfg.ramMb} MB`,
+    cores: `${cfg.cpuCores} 核`,
+    resolution: `${cfg.resolution.width}×${cfg.resolution.height} @ ${cfg.resolution.dpi}dpi`,
+    renderer: cfg.renderer === "angle" ? "ANGLE (D3D11)" : "软件渲染",
+    accel: cfg.accel === "whpx" ? "WHPX" : "TCG",
+    adb: `127.0.0.1:${cfg.adbPort}`,
+    images: info.dirs.images,
+    ready: env.qemuPresent && env.systemImagePresent,
+  };
 
   return `
-  <header class="page-head">
-    <div>
-      <p class="eyebrow">Emulator</p>
-      <h1>Dashboard</h1>
-      <p class="muted">QEMU with WHPX · ANGLE renderer · LineageOS images</p>
-    </div>
-    <div class="actions">
-      <button class="primary" id="btn-start" ${running || state.busy ? "disabled" : ""}>${
-        state.busy ? "Working…" : "Start emulator"
-      }</button>
-      <button class="ghost" id="btn-stop" ${!running || state.busy ? "disabled" : ""}>Stop</button>
-      <button class="ghost" id="btn-refresh">Refresh</button>
+  <header class="topbar">
+    <div class="topbar-actions">
+      <button class="ghost" id="btn-bulk-edit">批量编辑</button>
+      <button class="ghost" id="btn-import">从其它模拟器导入</button>
+      <button class="primary" id="btn-add-device">添加安卓设备</button>
     </div>
   </header>
 
-  <section class="grid split">
-    <article class="card">
-      <div class="card-head"><h2>Runtime</h2>${statusPill(running, info.emulator.pid)}</div>
-      <dl class="facts">
-        <div><dt>Memory</dt><dd>${cfg.ramMb} MB</dd></div>
-        <div><dt>CPU cores</dt><dd>${cfg.cpuCores}</dd></div>
-        <div><dt>Resolution</dt><dd>${cfg.resolution.width} × ${cfg.resolution.height} @ ${cfg.resolution.dpi} dpi</dd></div>
-        <div><dt>Renderer</dt><dd>${esc(cfg.renderer)}</dd></div>
-        <div><dt>Accelerator</dt><dd>${esc(cfg.accel)}</dd></div>
-        <div><dt>Translation layer</dt><dd>${esc(cfg.translationLayer === "none" ? "none" : cfg.translationLayer)}</dd></div>
-        <div><dt>ADB forward</dt><dd>127.0.0.1:${cfg.adbPort} → 5555</dd></div>
-        <div><dt>Images</dt><dd class="path">${esc(info.dirs.images)}</dd></div>
+  <section class="device-area">
+    <h1 class="device-title">安卓设备</h1>
+    <article class="device-card ${running ? "running" : ""}">
+      <div class="device-card-head">
+        <div class="device-avatar">${running ? "▶" : "E"}</div>
+        <div class="device-meta">
+          <strong>${esc(device.name)}</strong>
+          <span>${esc(device.model)}</span>
+        </div>
+        ${statusPill(running, info.emulator.pid)}
+      </div>
+      <dl class="facts device-facts">
+        <div><dt>内存</dt><dd>${device.ram}</dd></div>
+        <div><dt>CPU</dt><dd>${device.cores}</dd></div>
+        <div><dt>分辨率</dt><dd>${device.resolution}</dd></div>
+        <div><dt>渲染</dt><dd>${esc(device.renderer)}</dd></div>
+        <div><dt>加速</dt><dd>${esc(device.accel)}</dd></div>
+        <div><dt>ADB</dt><dd>${esc(device.adb)}</dd></div>
       </dl>
-      <div class="command">
-        <span>QEMU command preview</span>
-        <code id="qemu-command">${esc(state.lastCommand || "Start the emulator to see the exact argv.")}</code>
-      </div>
-    </article>
-
-    <article class="card">
-      <div class="card-head"><h2>Environment</h2><button class="link" id="btn-refresh-env">Re-probe</button></div>
-      <div class="env-list">
+      <div class="device-env">
         ${envRow(env.qemuPresent, "QEMU", env.qemuVersion ?? env.qemuPath)}
-        ${envRow(env.whpxLibraryPresent, "WHPX library", env.whpxLibraryPresent ? "WinHvPlatform.dll present (Hyper-V feature still required)" : "WinHvPlatform.dll missing; enable Windows Hypervisor Platform")}
-        ${envRow(env.systemImagePresent, "System image", env.systemImagePresent ? "system.img found" : `${info.dirs.images} has no system.img`)}
-        ${envRow(env.translationLayerFiles > 0, "Translation layer", layer)}
+        ${envRow(env.systemImagePresent, "系统镜像", env.systemImagePresent ? "system.img 已就绪" : "缺少 system.img，请在设置中安装")}
+        ${envRow(env.whpxLibraryPresent, "WHPX", env.whpxLibraryPresent ? "WinHvPlatform.dll 存在" : "未启用 Windows 虚拟机监控程序平台")}
       </div>
-      <p class="hint">libhoudini/libndk are proprietary and optional. Install a verified official archive from Settings; this repository never ships them.</p>
+      <div class="device-actions">
+        <button class="primary" id="btn-start" ${running || state.busy || !device.ready ? "disabled" : ""}>${
+          state.busy ? "启动中…" : "启动"
+        }</button>
+        <button class="ghost" id="btn-stop" ${!running || state.busy ? "disabled" : ""}>停止</button>
+        <button class="ghost" id="btn-refresh">刷新</button>
+        <button class="link" id="btn-open-images">打开镜像目录</button>
+      </div>
+      <div class="command">
+        <span>QEMU 启动参数</span>
+        <code id="qemu-command">${esc(state.lastCommand || "启动后这里显示完整命令行")}</code>
+      </div>
     </article>
   </section>
 
-  <section class="card logs-card">
+  <section class="card logs-dock">
     <div class="card-head">
-      <h2>Logs</h2>
+      <h2>日志</h2>
       <div class="actions">
         <div class="tabs">
           <button class="tab ${state.logKind === "qemu" ? "active" : ""}" data-log="qemu">qemu.log</button>
           <button class="tab ${state.logKind === "serial" ? "active" : ""}" data-log="serial">serial.log</button>
         </div>
-        <button class="link" id="btn-log-refresh">Reload</button>
-        <button class="link" id="btn-open-logs">Open folder</button>
+        <button class="link" id="btn-log-refresh">重新加载</button>
+        <button class="link" id="btn-open-logs">打开目录</button>
       </div>
     </div>
     <pre id="log-view" class="log-view"></pre>
     <div class="log-meta" id="log-meta"></div>
+  </section>`;
+}
+
+function keymapPage(): string {
+  const cfg = state.info!.config;
+  const rows = cfg.keyMap
+    .map(
+      (binding, index) => `
+      <tr>
+        <td><input class="text-input small" data-key-index="${index}" value="${esc(binding.key)}" spellcheck="false" /></td>
+        <td>
+          <select class="text-input small" data-keycode-index="${index}">
+            ${KEYCODE_OPTIONS.map(
+              (code) =>
+                `<option value="${code}" ${code === binding.keycode ? "selected" : ""}>${code.replace("KEYCODE_", "")}</option>`,
+            ).join("")}
+          </select>
+        </td>
+        <td><button class="link danger" data-remove-key="${index}">删除</button></td>
+      </tr>`,
+    )
+    .join("");
+
+  return `
+  <header class="page-head">
+    <div>
+      <p class="eyebrow">输入</p>
+      <h1>按键映射</h1>
+      <p class="muted">把宿主键盘按键映射到 Android 按键事件，运行中通过 adb 发送。</p>
+    </div>
+    <div class="actions">
+      <button class="ghost" id="btn-add-key">添加映射</button>
+      <button class="primary" id="btn-save-keys">保存映射</button>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="card-head"><h2>映射表</h2><span class="hint">${cfg.keyMap.length} 条</span></div>
+    <table class="keymap-table">
+      <thead><tr><th>宿主按键</th><th>Android 按键</th><th></th></tr></thead>
+      <tbody id="keymap-body">${rows || `<tr><td colspan="3" class="muted">还没有映射</td></tr>`}</tbody>
+    </table>
+    <p class="hint">按键名称使用键盘上的标识，例如 <code>Escape</code>、<code>F2</code>、<code>W</code>。默认已配置返回、主页、多任务、音量等。</p>
+  </section>`;
+}
+
+function aboutPage(): string {
+  const info = state.info!;
+  return `
+  <header class="page-head">
+    <div>
+      <p class="eyebrow">EasyDroid</p>
+      <h1>关于</h1>
+      <p class="muted">开源 Android 模拟器前端：QEMU/WHPX + ANGLE + LineageOS</p>
+    </div>
+  </header>
+  <section class="card">
+    <dl class="facts">
+      <div><dt>版本</dt><dd>v${esc(info.appVersion)}</dd></div>
+      <div><dt>平台</dt><dd>${esc(info.os)} · ${esc(info.arch)}</dd></div>
+      <div><dt>数据目录</dt><dd class="path">${esc(info.dirs.root)}</dd></div>
+      <div><dt>许可证</dt><dd>MIT（代码）；EasyDroid 名称与图标保留商标权</dd></div>
+    </dl>
+    <p class="hint">QEMU 为 GPL-2.0-or-later，ANGLE 为 BSD 类许可，LineageOS 以 Apache-2.0 为主。本项目不附带任何专有二进制。</p>
   </section>`;
 }
 
@@ -566,6 +680,32 @@ function attachDashboard(): void {
     render();
   });
 
+  on("btn-open-images", "click", () => {
+    const dir = state.info?.dirs.images;
+    if (dir) void api.openPath(dir).catch((error) => notify(errorText(error), "error"));
+  });
+
+  on("btn-bulk-edit", "click", () => {
+    notify("批量编辑：先在“设置”里调整默认参数，再回到设备页应用。", "warn");
+  });
+
+  on("btn-import", "click", async () => {
+    const selected = await open({
+      multiple: false,
+      title: "从其它模拟器导入配置 (config.json / *.ini)",
+      filters: [{ name: "模拟器配置", extensions: ["json", "ini", "cfg"] }],
+    });
+    if (typeof selected === "string") {
+      notify(`已选择 ${selected}；导入解析将在后续版本提供。`, "warn");
+    }
+  });
+
+  on("btn-add-device", "click", () => {
+    state.tab = "settings";
+    render();
+    notify("在设置页配置新设备的参数，然后保存。");
+  });
+
   root.querySelectorAll<HTMLElement>("[data-log]").forEach((element) => {
     element.addEventListener("click", () => {
       const kind = element.dataset.log;
@@ -736,6 +876,53 @@ function attachReports(): void {
   });
 }
 
+function attachKeymap(): void {
+  const collect = (): AppConfig["keyMap"] => {
+    const body = byId<HTMLTableSectionElement>("keymap-body");
+    if (!body) return [];
+    const rows = Array.from(body.querySelectorAll<HTMLTableRowElement>("tr"));
+    const result: AppConfig["keyMap"] = [];
+    for (const row of rows) {
+      const keyInput = row.querySelector<HTMLInputElement>("[data-key-index]");
+      const codeSelect = row.querySelector<HTMLSelectElement>("[data-keycode-index]");
+      if (!keyInput || !codeSelect) continue;
+      const key = keyInput.value.trim();
+      if (!key) continue;
+      result.push({ key, keycode: codeSelect.value });
+    }
+    return result;
+  };
+
+  on("btn-add-key", "click", () => {
+    const cfg = state.info!.config;
+    cfg.keyMap = [...collect(), { key: "", keycode: "KEYCODE_BACK" }];
+    state.info!.config = cfg;
+    render();
+  });
+
+  root.querySelectorAll<HTMLElement>("[data-remove-key]").forEach((element) => {
+    element.addEventListener("click", () => {
+      const index = Number.parseInt(element.dataset.removeKey ?? "", 10);
+      if (!Number.isFinite(index)) return;
+      const cfg = state.info!.config;
+      cfg.keyMap = collect().filter((_, position) => position !== index);
+      state.info!.config = cfg;
+      render();
+    });
+  });
+
+  on("btn-save-keys", "click", async () => {
+    const cfg = { ...state.info!.config, keyMap: collect() };
+    try {
+      state.info!.config = await api.saveConfig(cfg);
+      notify(`已保存 ${cfg.keyMap.length} 条按键映射`);
+    } catch (error) {
+      notify(errorText(error), "error");
+    }
+    render();
+  });
+}
+
 function attachSettings(): void {
   on("btn-settings-reset", "click", () => render());
 
@@ -883,6 +1070,7 @@ function attachSettings(): void {
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter((line) => line.length > 0),
+      keyMap: cfg.keyMap,
     };
 
     try {
@@ -933,20 +1121,25 @@ function render(): void {
 
   root.className = "";
   const pages: Record<Tab, () => string> = {
-    dashboard: dashboardPage,
+    devices: devicesPage,
     plugins: pluginsPage,
+    keymap: keymapPage,
     reports: reportsPage,
     settings: settingsPage,
+    about: aboutPage,
   };
   root.innerHTML = shell(pages[state.tab]());
   attachCommon();
 
   switch (state.tab) {
-    case "dashboard":
+    case "devices":
       attachDashboard();
       break;
     case "plugins":
       attachPlugins();
+      break;
+    case "keymap":
+      attachKeymap();
       break;
     case "reports":
       attachReports();
@@ -958,7 +1151,7 @@ function render(): void {
 }
 
 async function poll(): Promise<void> {
-  if (!state.info || state.tab !== "dashboard" || state.busy) return;
+  if (!state.info || state.tab !== "devices" || state.busy) return;
   try {
     const status = await api.emulatorStatus();
     const previous = state.info.emulator;

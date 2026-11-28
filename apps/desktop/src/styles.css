@@ -1059,3 +1059,146 @@ nav {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* ---- Devices page (sidebar + top actions + device list + log dock) ---- */
+
+.topbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.topbar-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.device-area {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.device-title {
+  margin: 0;
+  font-size: 1.9rem;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+}
+
+.device-card {
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+  background: var(--panel);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.device-card.running {
+  border-color: rgba(61, 220, 151, 0.45);
+  box-shadow: 0 0 0 1px rgba(61, 220, 151, 0.12) inset;
+}
+
+.device-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.device-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(150deg, #14242b, #0c1219);
+  border: 1px solid #2a4a45;
+  color: var(--accent);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.device-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.device-meta strong {
+  font-size: 1.02rem;
+}
+
+.device-meta span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.device-card-head .pill {
+  margin-left: auto;
+}
+
+.device-facts {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.device-env {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.device-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.logs-dock {
+  margin-top: auto;
+}
+
+.logs-dock .log-view {
+  max-height: 240px;
+}
+
+/* ---- Key mapping ---- */
+
+.keymap-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.keymap-table th,
+.keymap-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 0.86rem;
+}
+
+.keymap-table th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.keymap-table input,
+.keymap-table select {
+  width: 100%;
+}
+
+.nav-item.foot {
+  padding: 7px 12px;
+}
+
+.link.danger {
+  color: var(--danger, #ff6b6b);
+}
