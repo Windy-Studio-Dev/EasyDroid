@@ -244,6 +244,7 @@ pub async fn bootstrap_components(
     state: State<'_, AppState>,
     window: tauri::Window,
 ) -> Result<BootstrapResult, String> {
+    let data_root = state.paths.root().to_path_buf();
     let images_target = state.paths.images_dir();
     let translation_target = state.paths.translation_dir();
     let env = probe_environment(state.inner(), &state.config()?)?;
@@ -267,6 +268,7 @@ pub async fn bootstrap_components(
             let outcome = install_from_catalogue(
                 easydroid_images::ComponentKind::SystemImages,
                 &images_target,
+                Some(data_root.as_path()),
             )
             .map_err(|error| format!("系统镜像安装失败：{error}"))?;
             emit("system_images", "done", 100);
@@ -279,8 +281,12 @@ pub async fn bootstrap_components(
                 _ => easydroid_images::ComponentKind::Houdini,
             };
             emit(component.as_str(), "downloading", 15);
-            install_translation_from_catalogue(component, &translation_target)
-                .map_err(|error| format!("兼容层安装失败：{error}"))?;
+            install_translation_from_catalogue(
+                component,
+                &translation_target,
+                Some(data_root.as_path()),
+            )
+            .map_err(|error| format!("兼容层安装失败：{error}"))?;
             emit(component.as_str(), "done", 100);
             installed.push("ARM 兼容层".to_string());
         }
@@ -594,14 +600,12 @@ fn install_images_blocking(
         .map(PathBuf::from);
 
     if local_archive.is_none() && resolved_url.is_none() {
-        let source = easydroid_images::source_for(easydroid_images::ComponentKind::SystemImages);
-        let mirror = source
-            .mirrors
-            .into_iter()
-            .find(|mirror| mirror.sha256.is_some())
-            .ok_or_else(|| "系统镜像下载源尚未配置".to_string())?;
-        resolved_url = Some(mirror.url);
-        resolved_sha = mirror.sha256;
+        let (url, sha256) = resolve_component(
+            easydroid_images::ComponentKind::SystemImages,
+            Some(target_root),
+        )?;
+        resolved_url = Some(url);
+        resolved_sha = Some(sha256);
     }
 
     let (archive, temporary) = if let Some(path) = local_archive {
@@ -698,14 +702,9 @@ fn install_translation_blocking(
             TranslationKind::Houdini => easydroid_images::ComponentKind::Houdini,
             TranslationKind::LibNdk => easydroid_images::ComponentKind::LibNdk,
         };
-        let source = easydroid_images::source_for(component);
-        let mirror = source
-            .mirrors
-            .into_iter()
-            .find(|mirror| mirror.sha256.is_some())
-            .ok_or_else(|| format!("{} 下载源尚未配置", kind.as_str()))?;
-        resolved_url = Some(mirror.url);
-        resolved_sha = mirror.sha256;
+        let (url, sha256) = resolve_component(component, Some(target_root))?;
+        resolved_url = Some(url);
+        resolved_sha = Some(sha256);
     }
 
     let (archive, temporary) = if let Some(path) = local_archive {
@@ -1081,19 +1080,11 @@ pub struct BootstrapResult {
 fn install_from_catalogue(
     kind: easydroid_images::ComponentKind,
     target: &Path,
+    data_root: Option<&Path>,
 ) -> Result<usize, String> {
-    let source = easydroid_images::source_for(kind);
-    let mirror = source
-        .mirrors
-        .iter()
-        .find(|mirror| mirror.sha256.is_some())
-        .ok_or_else(|| format!("{} 的官方下载尚未配置校验值", source.label))?;
-    let archive = download_component(&mirror.url, kind.as_str())?;
-    let result = easydroid_images::install_archive(
-        &archive,
-        mirror.sha256.as_deref().unwrap_or_default(),
-        target,
-    );
+    let (url, sha256) = resolve_component(kind, data_root)?;
+    let archive = download_component(&url, kind.as_str())?;
+    let result = easydroid_images::install_archive(&archive, &sha256, target);
     let _ = std::fs::remove_file(&archive);
     result
         .map(|outcome| outcome.images.len())
@@ -1103,26 +1094,37 @@ fn install_from_catalogue(
 fn install_translation_from_catalogue(
     kind: easydroid_images::ComponentKind,
     target: &Path,
+    data_root: Option<&Path>,
 ) -> Result<(), String> {
-    let source = easydroid_images::source_for(kind);
-    let mirror = source
-        .mirrors
-        .iter()
-        .find(|mirror| mirror.sha256.is_some())
-        .ok_or_else(|| format!("{} 的官方下载尚未配置校验值", source.label))?;
+    let (url, sha256) = resolve_component(kind, data_root)?;
     let translation_kind = match kind {
         easydroid_images::ComponentKind::LibNdk => TranslationKind::LibNdk,
         _ => TranslationKind::Houdini,
     };
-    let archive = download_component(&mirror.url, kind.as_str())?;
-    let result = install_archive(
-        translation_kind,
-        &archive,
-        mirror.sha256.as_deref().unwrap_or_default(),
-        target,
-    );
+    let archive = download_component(&url, kind.as_str())?;
+    let result = install_archive(translation_kind, &archive, &sha256, target);
     let _ = std::fs::remove_file(&archive);
     result.map(|_| ()).map_err(|error| error.to_string())
+}
+
+/// Look the component up in the release manifest. A missing or invalid
+/// manifest is an explicit error: guessing a URL or hash would silently defeat
+/// verification.
+fn resolve_component(
+    kind: easydroid_images::ComponentKind,
+    data_root: Option<&Path>,
+) -> Result<(String, String), String> {
+    let manifest = easydroid_images::load_manifest(data_root).map_err(|error| {
+        format!(
+            "{}：{}。请使用官方发布版本，或设置 EASYDROID_MANIFEST 指向清单文件",
+            kind.label(),
+            error
+        )
+    })?;
+    let entry = manifest
+        .entry(kind)
+        .ok_or_else(|| format!("清单中没有 {}", kind.label()))?;
+    Ok((entry.url.clone(), entry.sha256.clone()))
 }
 
 fn download_component(url: &str, tag: &str) -> Result<PathBuf, String> {

@@ -1,0 +1,60 @@
+name: Component manifest
+
+# Generates components.json from the archives stored in a release.
+# The resulting manifest is what the app trusts: it holds each archive's URL and
+# its SHA-256, computed from the real files by this workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: HTTPS prefix the archives are served from
+        required: true
+        default: "https://github.com/Windy-Xiaofei/easydroid/releases/latest/download"
+      tag:
+        description: Release tag to read archives from
+        required: true
+        default: "latest"
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    name: Generate components.json
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download component archives
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          $tag = "${{ inputs.tag }}"
+          $names = @('system-images.zip', 'houdini.zip', 'libndk.zip')
+          foreach ($name in $names) {
+            gh release download $tag --pattern $name --dir artifacts --clobber
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "::notice::$name not present in release $tag"
+            }
+          }
+          Get-ChildItem artifacts -ErrorAction SilentlyContinue | Select-Object Name, Length
+
+      - name: Generate manifest
+        shell: pwsh
+        run: |
+          $version = "${{ inputs.tag }}"
+          ./scripts/make-manifest.ps1 `
+            -InputDir artifacts `
+            -BaseUrl "${{ inputs.base_url }}" `
+            -Output components.json `
+            -Version $version
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: components-manifest
+          path: components.json
+          if-no-files-found: error
