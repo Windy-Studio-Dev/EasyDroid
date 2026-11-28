@@ -60,6 +60,19 @@ jobs:
           "INCLUDE=$($include -join ';')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
           Write-Host "Using Windows SDK $($sdk.Name)"
 
+          # Some runner images register a newer SDK version than they ship.
+          # Point that version at the newest installed SDK so ANGLE's
+          # setup_toolchain.py finds the expected include/lib directories.
+          foreach ($kind in 'Include', 'Lib') {
+            $root = Join-Path $kits $kind
+            $registered = Join-Path $root '10.0.28000.0'
+            $installed = Get-ChildItem $root -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            if ($installed -and -not (Test-Path $registered)) {
+              New-Item -ItemType Junction -Path $registered -Target $installed.FullName | Out-Null
+              Write-Host "Linked $kind\10.0.28000.0 -> $($installed.Name)"
+            }
+          }
+
       - name: Build ANGLE
         shell: pwsh
         run: |
