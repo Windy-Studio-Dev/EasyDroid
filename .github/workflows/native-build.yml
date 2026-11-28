@@ -62,13 +62,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'gclient sync failed' }
           Set-Location (Join-Path $root 'angle')
           New-Item -ItemType Directory -Force 'out/Release' | Out-Null
-          $gnArgs = @'
-is_debug = false
-is_component_build = true
-angle_enable_d3d11 = true
-angle_enable_vulkan = false
-target_cpu = "x64"
-'@
+          $gnArgs = @(
+            'is_debug = false',
+            'is_component_build = true',
+            'angle_enable_d3d11 = true',
+            'angle_enable_vulkan = false',
+            'target_cpu = "x64"'
+          ) -join "`n"
           Set-Content -Path 'out/Release/args.gn' -Value $gnArgs -Encoding ascii
           gn gen out/Release
           if ($LASTEXITCODE -ne 0) { throw 'gn gen failed' }
