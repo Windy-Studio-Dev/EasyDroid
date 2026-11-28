@@ -66,7 +66,10 @@ jobs:
           $registeredVersion = '10.0.28000.0'
           foreach ($kind in 'Include', 'Lib') {
             $root = Join-Path $kits $kind
-            $latest = Get-ChildItem $root -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            $latest = Get-ChildItem $root -Directory |
+              Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' -and $_.Name -ne $registeredVersion } |
+              Sort-Object { [version]$_.Name } -Descending |
+              Select-Object -First 1
             if (-not $latest) { continue }
             $registeredRoot = Join-Path $root $registeredVersion
             New-Item -ItemType Directory -Force $registeredRoot | Out-Null
