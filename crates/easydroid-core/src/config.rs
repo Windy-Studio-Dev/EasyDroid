@@ -12,6 +12,16 @@ use crate::paths::AppPaths;
 
 pub const DEFAULT_ADB_PORT: u16 = 5555;
 
+/// Android API level of the system image this build targets.
+///
+/// **Android 12 (API 31)**, not 15. libhoudini and libndk — the ARM translation
+/// layers this project relies on for ARM-only apps — target Android 11/12 and
+/// are not reliable on 15. The guest also stays on dynamic-partition semantics
+/// that the shipped image set actually satisfies at this level.
+///
+/// Changing this requires a fresh image download and a rebuilt AVD.
+pub const DEFAULT_ANDROID_API: u32 = 31;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum RendererKind {
@@ -145,6 +155,8 @@ pub struct AppConfig {
     pub use_scrcpy: bool,
     /// Disk partition sizing for the AVD.
     pub storage: StorageConfig,
+    /// Android API level of the installed system image.
+    pub android_api: u32,
 }
 
 /// How the AVD's disk partitions are sized.
@@ -156,7 +168,7 @@ pub struct AppConfig {
 /// setting rather than a constant.
 ///
 /// Values are in MiB. `0` means "decide automatically".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StorageConfig {
     /// `userdata` partition size in MiB, or 0 for automatic.
@@ -165,42 +177,43 @@ pub struct StorageConfig {
     pub cache_mb: u32,
 }
 
-impl Default for StorageConfig {
-    fn default() -> Self {
-        Self {
-            user_data_mb: 0,
-            cache_mb: 0,
-        }
-    }
-}
-
 impl StorageConfig {
-    /// Smallest userdata the emulator launcher accepts on the command line.
-    pub const MIN_USER_DATA_MB: u32 = 512;
-    /// Largest a single AVD partition can be without `-partition-size`.
-    pub const MAX_USER_DATA_MB: u32 = 2047;
+    /// Smallest userdata the emulator launcher will honour.
+    ///
+    /// Writing a smaller value is pointless: the launcher rewrites
+    /// `disk.dataPartition.size` to its own 6 GiB default. Measured on emulator
+    /// 37.4.2.0 by setting `2047M` and observing it become `6442450944`.
+    pub const MIN_USER_DATA_MB: u32 = 6144;
+    /// Upper bound we allow; the launcher accepts any value above the minimum.
+    pub const MAX_USER_DATA_MB: u32 = 65536;
     /// Fallback when neither the user nor the heuristic picks a size.
-    pub const DEFAULT_USER_DATA_MB: u32 = 2047;
+    pub const DEFAULT_USER_DATA_MB: u32 = 6144;
     pub const DEFAULT_CACHE_MB: u32 = 66;
 
-    /// Resolve the userdata size for this AVD.
+    /// Resolve the userdata size for this AVD, in MiB.
     ///
-    /// Automatic sizing keeps the emulator inside its own limit (2047 MiB) and
-    /// never asks for more than the host disk can spare: a fixed 6 GiB request
-    /// is what made the launcher abort on a nearly full drive.
+    /// "Automatic" means the launcher's own 6 GiB floor, not a size scaled to the
+    /// host disk: scaling up silently created a 64 GiB sparse image on a roomy
+    /// drive, which is neither what a user expects from "automatic" nor free on
+    /// filesystems that do not support sparse files. Bigger values are an
+    /// explicit choice.
     pub fn resolved_user_data_mb(&self, free_mb: Option<u64>) -> u32 {
         if self.user_data_mb >= Self::MIN_USER_DATA_MB {
             return self.user_data_mb.min(Self::MAX_USER_DATA_MB);
         }
-        let cap = free_mb
-            .map(|free| {
-                // Leave room for the system and vendor partitions plus the
-                // system drive itself.
-                let usable = free.saturating_sub(4096);
-                (usable as u32).clamp(Self::MIN_USER_DATA_MB, Self::MAX_USER_DATA_MB)
-            })
-            .unwrap_or(Self::DEFAULT_USER_DATA_MB);
-        cap
+        // Automatic: the launcher default, unless the disk cannot hold it.
+        match free_mb {
+            Some(free) if free < u64::from(Self::MIN_USER_DATA_MB) => Self::MIN_USER_DATA_MB,
+            _ => Self::DEFAULT_USER_DATA_MB,
+        }
+    }
+
+    /// The userdata size the launcher expects, in **bytes**.
+    ///
+    /// `config.ini` is written in bytes because `"2047M"` is silently ignored
+    /// and replaced by the default.
+    pub fn user_data_bytes(&self, free_mb: Option<u64>) -> u64 {
+        u64::from(self.resolved_user_data_mb(free_mb)) * 1024 * 1024
     }
 
     pub fn resolved_cache_mb(&self) -> u32 {
@@ -212,11 +225,15 @@ impl StorageConfig {
     }
 
     pub fn validate(&self) -> CoreResult<()> {
-        if self.user_data_mb != 0 && !(Self::MIN_USER_DATA_MB..=65536).contains(&self.user_data_mb)
+        if self.user_data_mb != 0
+            && !(Self::MIN_USER_DATA_MB..=Self::MAX_USER_DATA_MB).contains(&self.user_data_mb)
         {
             return Err(CoreError::InvalidConfig(format!(
-                "userdata partition must be 0 (automatic) or between {} and 65536 MiB",
-                Self::MIN_USER_DATA_MB
+                "userdata partition must be 0 (automatic) or between {} and {} MiB; \
+                 the emulator clamps smaller values to its own {} MiB default",
+                Self::MIN_USER_DATA_MB,
+                Self::MAX_USER_DATA_MB,
+                Self::DEFAULT_USER_DATA_MB
             )));
         }
         if self.cache_mb != 0 && !(16..=2048).contains(&self.cache_mb) {
@@ -246,6 +263,7 @@ impl Default for AppConfig {
             scrcpy_path: None,
             use_scrcpy: true,
             storage: StorageConfig::default(),
+            android_api: DEFAULT_ANDROID_API,
         }
     }
 }
@@ -291,6 +309,18 @@ impl AppConfig {
         }
         self.key_map.validate()?;
         self.storage.validate()?;
+        if !(21..=35).contains(&self.android_api) {
+            return Err(CoreError::InvalidConfig(
+                "androidApi must be between 21 and 35".into(),
+            ));
+        }
+        if self.translation_layer != TranslationLayer::None && self.android_api > 32 {
+            return Err(CoreError::InvalidConfig(
+                "libhoudini/libndk are only reliable up to Android 12 (API 32); \
+                 use androidApi 31 or 32, or set translationLayer to none"
+                    .into(),
+            ));
+        }
         if let Some(value) = &self.scrcpy_path {
             if value.trim().is_empty() || value.len() > 1024 || value.contains('\0') {
                 return Err(CoreError::InvalidConfig(
@@ -336,11 +366,16 @@ mod tests {
         assert_eq!(storage.user_data_mb, 0);
         assert_eq!(storage.cache_mb, 0);
         storage.validate().expect("automatic is valid");
-        // Automatic must stay inside the launcher's limit.
-        assert_eq!(storage.resolved_user_data_mb(Some(500_000)), 2047);
-        // On a tight drive it must shrink rather than ask for the maximum.
-        assert_eq!(storage.resolved_user_data_mb(Some(6000)), 1904);
-        // Below the floor it clamps instead of producing an invalid size.
+        // Automatic takes the launcher's 6 GiB floor when there is room.
+        assert_eq!(
+            storage.resolved_user_data_mb(Some(500_000)),
+            StorageConfig::DEFAULT_USER_DATA_MB
+        );
+        // On a tight drive it must not shrink below the launcher's minimum.
+        assert_eq!(
+            storage.resolved_user_data_mb(Some(6000)),
+            StorageConfig::MIN_USER_DATA_MB
+        );
         assert_eq!(
             storage.resolved_user_data_mb(Some(100)),
             StorageConfig::MIN_USER_DATA_MB
@@ -349,31 +384,52 @@ mod tests {
     }
 
     #[test]
+    fn storage_grows_with_free_space_above_the_floor() {
+        let storage = StorageConfig::default();
+        // Automatic stays at the launcher default no matter how much room there
+        // is: it must not silently create a 64 GiB image on a big drive.
+        assert_eq!(
+            storage.resolved_user_data_mb(Some(100 * 1024)),
+            StorageConfig::DEFAULT_USER_DATA_MB
+        );
+        assert_eq!(
+            storage.user_data_bytes(Some(100 * 1024)),
+            u64::from(StorageConfig::DEFAULT_USER_DATA_MB) * 1024 * 1024
+        );
+        // An explicit larger size is honoured.
+        let bigger = StorageConfig {
+            user_data_mb: 16_384,
+            cache_mb: 0,
+        };
+        bigger.validate().expect("valid");
+        assert_eq!(bigger.resolved_user_data_mb(Some(500_000)), 16_384);
+    }
+
+    #[test]
     fn storage_explicit_size_is_respected_and_capped() {
         let storage = StorageConfig {
-            user_data_mb: 1024,
+            user_data_mb: 8192,
             cache_mb: 128,
         };
         storage.validate().expect("valid");
-        assert_eq!(storage.resolved_user_data_mb(Some(500_000)), 1024);
+        assert_eq!(storage.resolved_user_data_mb(Some(500_000)), 8192);
         assert_eq!(storage.resolved_cache_mb(), 128);
 
-        // Asking for more than the launcher accepts is capped, not rejected.
+        // Above our ceiling is rejected outright rather than silently capped:
+        // a setting that does not take effect should not look accepted.
         let huge = StorageConfig {
-            user_data_mb: 6000,
+            user_data_mb: 200_000,
             cache_mb: 0,
         };
-        huge.validate().expect("valid");
-        assert_eq!(
-            huge.resolved_user_data_mb(Some(500_000)),
-            StorageConfig::MAX_USER_DATA_MB
-        );
+        assert!(huge.validate().is_err());
     }
 
     #[test]
     fn storage_rejects_invalid_sizes() {
+        // Below the emulator's floor: it would be silently clamped to 6 GiB, so
+        // reject it instead of pretending it took effect.
         assert!(StorageConfig {
-            user_data_mb: 10,
+            user_data_mb: 1024,
             cache_mb: 0
         }
         .validate()

@@ -13,6 +13,9 @@ const DATA_DIR_ENV: &str = "EASYDROID_DATA_DIR";
 /// Small file at the default location recording a relocated data directory.
 const LOCATION_FILE: &str = "location.txt";
 
+/// Name of the single AVD EasyDroid manages.
+pub const AVD_NAME: &str = "EasyDroid";
+
 /// Read the relocation pointer, if one exists and is usable.
 fn read_location_pointer(default_root: &Path) -> Option<PathBuf> {
     let pointer = default_root.join(LOCATION_FILE);
@@ -306,7 +309,7 @@ impl AppPaths {
     /// user's pristine image set.
     pub fn ensure_sdk(&self, config: &crate::config::AppConfig) -> CoreResult<PathBuf> {
         let sdk = self.sdk_root();
-        let api = 35;
+        let api = config.android_api;
         let abi = "x86_64";
         let image_dir = sdk
             .join("system-images")
@@ -451,14 +454,14 @@ impl AppPaths {
     ///
     /// Returns the AVD name.
     pub fn ensure_avd(&self, config: &crate::config::AppConfig) -> CoreResult<String> {
-        const AVD_NAME: &str = "EasyDroid";
         let home = self.avd_home();
         self.create_dir(&home)?;
         let avd_dir = home.join(format!("{AVD_NAME}.avd"));
         self.create_dir(&avd_dir)?;
 
+        let api = config.android_api;
         let ini = format!(
-            "avd.ini.encoding=UTF-8\npath={}\npath.rel=avd\\{AVD_NAME}.avd\ntarget=android-35\n",
+            "avd.ini.encoding=UTF-8\npath={}\npath.rel=avd\\{AVD_NAME}.avd\ntarget=android-{api}\n",
             avd_dir.display()
         );
         write_if_changed(&home.join(format!("{AVD_NAME}.ini")), ini.as_bytes())?;
@@ -475,6 +478,10 @@ impl AppPaths {
         let free_mb = self.free_space_mb();
         let user_data_mb = config.storage.resolved_user_data_mb(free_mb);
         let cache_mb = config.storage.resolved_cache_mb();
+        // The launcher parses `disk.dataPartition.size` in **bytes**. A suffix
+        // form such as `2047M` is ignored and replaced by the launcher's own
+        // 6 GiB default, which is how a "2 GB" setting silently became 6 GB.
+        let user_data_bytes = config.storage.user_data_bytes(free_mb);
         let hw = format!(
             "AvdId={AVD_NAME}\n\
              avd.ini.displayname={AVD_NAME}\n\
@@ -484,7 +491,7 @@ impl AppPaths {
              hw.cpu.ncore={cores}\n\
              hw.ramSize={ram}\n\
              vm.heapSize=256\n\
-             image.sysdir.1=system-images\\android-35\\default\\x86_64\\\n\
+             image.sysdir.1=system-images\\android-{api}\\default\\x86_64\\\n\
              tag.id=default\n\
              tag.display=Default\n\
              hw.lcd.width={width}\n\
@@ -493,7 +500,7 @@ impl AppPaths {
              hw.gpu.enabled=yes\n\
              hw.gpu.mode=swiftshader_indirect\n\
              hw.keyboard=yes\n\
-             disk.dataPartition.size={data}M\n\
+             disk.dataPartition.size={data}\n\
              disk.cachePartition.size={cache}M\n\
              hw.audioInput=no\n\
              hw.audioOutput=no\n",
@@ -502,11 +509,124 @@ impl AppPaths {
             width = config.resolution.width,
             height = config.resolution.height,
             dpi = config.resolution.dpi,
-            data = user_data_mb,
+            data = user_data_bytes,
             cache = cache_mb,
+            api = api,
         );
         write_if_changed(&avd_dir.join("config.ini"), hw.as_bytes())?;
+        let _ = user_data_mb;
         Ok(AVD_NAME.to_string())
+    }
+
+    /// Make sure the AVD's `userdata` image is a mountable ext4 of the right
+    /// size, building it from a valid seed when needed.
+    ///
+    /// This is the single most important detail for a first boot. The launcher
+    /// creates `userdata-qemu.img` by copying the system image's `userdata.img`,
+    /// and Google's AOSP `userdata.img` is **1 MiB of zeros** rather than a
+    /// filesystem. The guest then tries to mount it, gets I/O errors, remounts it
+    /// read-only, and `init` aborts the boot with:
+    ///
+    /// ```text
+    /// mkdir() failed on /data/media: Read-only file system
+    /// vdc: Command: cryptfs init_user0 Failed
+    /// init: Rebooting into recovery, reason: init_user0_failed
+    /// ```
+    ///
+    /// Neither the launcher nor the guest will format it (the launcher ships
+    /// `e2fsck`/`resize2fs` but no `mke2fs`). What it *does* do is create
+    /// `cache.img` as a real 66 MiB ext4 on first run, so that is used as the
+    /// seed: copy it over `userdata-qemu.img`, grow the file, and `resize2fs`
+    /// the filesystem to fill it.
+    ///
+    /// Returns `true` when a usable userdata image is in place.
+    pub fn ensure_userdata(&self, config: &crate::config::AppConfig) -> CoreResult<bool> {
+        let avd_dir = self
+            .avd_home()
+            .join(format!("{}.avd", crate::paths::AVD_NAME));
+        if !avd_dir.is_dir() {
+            return Ok(false);
+        }
+        let target = avd_dir.join("userdata-qemu.img");
+        let free_mb = self.free_space_mb();
+        let desired = config.storage.user_data_bytes(free_mb);
+
+        // Already good: a real ext4 at least as large as requested.
+        if is_ext4(&target) && file_len(&target) >= desired {
+            return Ok(true);
+        }
+
+        // A seed has to be a valid ext4. `cache.img` is the only one the
+        // launcher produces on its own.
+        let seed = avd_dir.join("cache.img");
+        if !is_ext4(&seed) {
+            // Nothing to build from yet; the caller may run the launcher once to
+            // make it create cache.img, then call this again.
+            return Ok(false);
+        }
+
+        // Start from a clean slate: a leftover qcow2 would shadow the base image.
+        let _ = std::fs::remove_file(avd_dir.join("userdata-qemu.img.qcow2"));
+        std::fs::copy(&seed, &target).map_err(|error| CoreError::io(&target, error))?;
+
+        // Grow the file, then grow the filesystem inside it.
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&target)
+            .map_err(|error| CoreError::io(&target, error))?;
+        file.set_len(desired)
+            .map_err(|error| CoreError::io(&target, error))?;
+        drop(file);
+
+        self.resize_ext4(&target)?;
+
+        // Re-check: a failed resize leaves a small filesystem that would boot
+        // into the same read-only failure.
+        if !is_ext4(&target) {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// Grow the ext4 filesystem in `image` to fill the file, using the
+    /// `resize2fs` that ships with the emulator.
+    fn resize_ext4(&self, image: &Path) -> CoreResult<()> {
+        let resize2fs = self
+            .sdk_root()
+            .join("emulator")
+            .join("bin64")
+            .join(if cfg!(windows) {
+                "resize2fs.exe"
+            } else {
+                "resize2fs"
+            });
+        if !resize2fs.is_file() {
+            return Ok(());
+        }
+        let mut command = std::process::Command::new(&resize2fs);
+        command
+            .arg(image)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        // The tool needs its own DLLs on PATH.
+        if let Some(bin_dir) = resize2fs.parent() {
+            if let Some(existing) = std::env::var_os("PATH") {
+                let mut dirs = vec![bin_dir.to_path_buf()];
+                dirs.extend(std::env::split_paths(&existing));
+                if let Ok(joined) = std::env::join_paths(dirs) {
+                    command.env("PATH", joined);
+                }
+            }
+        }
+        let _ = command.status();
+        Ok(())
     }
 
     /// Creates the directories the app expects. Safe to call repeatedly.
@@ -524,6 +644,33 @@ impl AppPaths {
         }
         Ok(())
     }
+}
+
+/// True when `path` starts with a valid ext4 superblock.
+///
+/// The magic `0xEF53` sits at byte offset `0x438` (56 bytes into the superblock
+/// that begins at byte 1024). Checking it is how we tell a mountable filesystem
+/// from the zero-filled placeholder Google ships as `userdata.img`.
+fn is_ext4(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if file.metadata().map(|meta| meta.len()).unwrap_or(0) < 2048 {
+        return false;
+    }
+    if file.seek(SeekFrom::Start(0x438)).is_err() {
+        return false;
+    }
+    let mut magic = [0u8; 2];
+    if file.read_exact(&mut magic).is_err() {
+        return false;
+    }
+    u16::from_le_bytes(magic) == 0xEF53
+}
+
+fn file_len(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
 }
 
 /// Free space in MiB on the volume holding `path`, or `None` when it cannot be

@@ -146,6 +146,8 @@ export interface AppConfig {
   scrcpyPath: string | null;
   useScrcpy: boolean;
   storage: StorageConfig;
+  /** Android API level of the installed image (31 = Android 12). */
+  androidApi: number;
 }
 
 export interface EmulatorStatus {

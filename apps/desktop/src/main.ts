@@ -325,7 +325,7 @@ function configModal(): string {
                 : t("config.userDataValue", { gb: Math.round((cfg.storage.userDataMb / 1024) * 10) / 10 }),
             )}</span>
           </div>
-          <input class="range" id="cfg-userdata" type="range" min="512" max="2047" step="128" value="${cfg.storage.userDataMb || 2047}" ${cfg.storage.userDataMb === 0 ? "disabled" : ""} />
+          <input class="range" id="cfg-userdata" type="range" min="6144" max="65536" step="1024" value="${cfg.storage.userDataMb || 6144}" ${cfg.storage.userDataMb === 0 ? "disabled" : ""} />
           <p class="text-[11.5px] text-content-faint mt-1.5">${esc(t("config.userDataHint"))}</p>
         </div>
       </section>
@@ -766,7 +766,7 @@ function attachModal(): void {
         // `0` is the automatic sentinel the backend understands.
         userDataMb: autoStorage?.checked
           ? 0
-          : Math.max(512, Math.min(2047, Number(userData?.value ?? 2047))),
+          : Math.max(6144, Math.min(65536, Number(userData?.value ?? 6144))),
         cacheMb: cfg.storage.cacheMb,
       },
     };

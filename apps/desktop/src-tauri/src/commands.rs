@@ -1378,6 +1378,12 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     let serial = spec.adb_serial.clone();
     let gpu_accelerated = spec.gpu_accelerated;
 
+    // The guest cannot boot on the `userdata` image the launcher copies from
+    // Google's zero-filled `userdata.img`: /data mounts read-only and `init`
+    // aborts with `init_user0_failed`. Build a real ext4 first, using the
+    // launcher's own `cache.img` as the seed.
+    repair_userdata(state, &config, &spec)?;
+
     let mut emulator = state.emulator()?;
     let pid = emulator.start(spec).map_err(|error| error.to_string())?;
 
@@ -1459,6 +1465,84 @@ fn confirm_still_running(state: &AppState, pid: u32, log_path: &Path) -> Result<
     } else {
         Err(format!("QEMU exited immediately:\n{tail}"))
     }
+}
+
+/// Make sure the AVD has a bootable `userdata` image.
+///
+/// The launcher seeds `userdata-qemu.img` from Google's `userdata.img`, which is
+/// 1 MiB of zeros — not a filesystem. The guest then mounts /data read-only and
+/// `init` aborts with `init_user0_failed`, which is the failure users see as
+/// "the emulator won't start". Neither the launcher nor the guest will format
+/// it, so we build one:
+///
+/// 1. if a valid ext4 userdata of the requested size exists, do nothing;
+/// 2. otherwise use `cache.img` — a real 66 MiB ext4 the launcher creates on its
+///    own — as the seed, grow the file and `resize2fs` the filesystem;
+/// 3. if there is no seed yet (first ever start), let the launcher run briefly
+///    so it creates `cache.img`, then repeat step 2.
+fn repair_userdata(
+    state: &AppState,
+    config: &easydroid_core::AppConfig,
+    spec: &easydroid_core::LaunchSpec,
+) -> Result<(), String> {
+    if state
+        .paths
+        .ensure_userdata(config)
+        .map_err(|error| error.to_string())?
+    {
+        return Ok(());
+    }
+
+    // No seed yet: run the launcher for a moment so it provisions cache.img.
+    provision_cache_image(spec)?;
+
+    if state
+        .paths
+        .ensure_userdata(config)
+        .map_err(|error| error.to_string())?
+    {
+        return Ok(());
+    }
+
+    Err("无法准备 userdata 分区：模拟器未能生成 cache.img。请检查磁盘空间与镜像是否完整".into())
+}
+
+/// Run the launcher just long enough for it to create `cache.img`, then stop it.
+///
+/// This is a provisioning step, not a boot: the guest will fail, but by then the
+/// launcher has written the ext4 `cache.img` that [`repair_userdata`] needs.
+fn provision_cache_image(spec: &easydroid_core::LaunchSpec) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(&spec.program);
+    command
+        .args(&spec.args)
+        .current_dir(&spec.working_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for (key, value) in &spec.env {
+        command.env(key, value);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("无法启动模拟器进行初始化：{error}"))?;
+    // cache.img appears within a couple of seconds; 15 s is generous enough for
+    // a cold disk and short enough not to feel like a hang.
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(500));
+        if child.try_wait().ok().flatten().is_some() {
+            break;
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(())
 }
 
 fn stop_emulator_impl(state: &AppState) -> Result<EmulatorStatus, String> {
