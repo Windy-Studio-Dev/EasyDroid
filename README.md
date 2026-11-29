@@ -4,7 +4,7 @@
 
 # EasyDroid
 
-[![CI](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/easydroid/actions/workflows/ci.yml)
+[![CI](https://github.com/Windy-Xiaofei/EasyDroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/EasyDroid/actions/workflows/ci.yml)
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
@@ -19,7 +19,7 @@
 ## 快速开始
 
 ```powershell
-git clone https://github.com/Windy-Xiaofei/easydroid.git
+git clone https://github.com/Windy-Xiaofei/EasyDroid.git
 cd easydroid
 pnpm --dir apps/desktop install
 pnpm --dir apps/desktop tauri dev

@@ -504,8 +504,8 @@ function aboutPage(): string {
     </div>
     <p class="text-[13px] text-content-muted mt-3 leading-relaxed">${esc(t("about.tagline"))}</p>
     <div class="flex flex-wrap gap-2 mt-4">
-      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/easydroid" target="_blank" rel="noreferrer">${esc(t("about.repo"))}</a>
-      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/easydroid/issues/new" target="_blank" rel="noreferrer">${esc(t("about.feedback"))}</a>
+      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/EasyDroid" target="_blank" rel="noreferrer">${esc(t("about.repo"))}</a>
+      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/EasyDroid/issues/new" target="_blank" rel="noreferrer">${esc(t("about.feedback"))}</a>
     </div>
   </section>
 

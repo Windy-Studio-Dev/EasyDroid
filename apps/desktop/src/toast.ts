@@ -31,7 +31,7 @@ export function toast(message: string, level: ToastLevel = "info"): void {
 
   if (level === "error") {
     const action = document.createElement("a");
-    action.href = "https://github.com/Windy-Xiaofei/easydroid/issues/new";
+    action.href = "https://github.com/Windy-Xiaofei/EasyDroid/issues/new";
     action.target = "_blank";
     action.rel = "noreferrer";
     action.className = "text-accent hover:text-accent-hover text-[12px] whitespace-nowrap";
