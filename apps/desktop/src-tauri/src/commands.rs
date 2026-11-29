@@ -58,6 +58,9 @@ pub struct EnvironmentInfo {
     pub system_image_present: bool,
     pub translation_layer_dir: Option<String>,
     pub translation_layer_files: usize,
+    /// Which layer is unpacked on disk (`houdini` / `libndk`), independent of
+    /// what the configuration prefers.
+    pub translation_layer_name: Option<String>,
     pub adb_port: u16,
     pub adb: AdbInfo,
     pub scrcpy: ScrcpyInfo,
@@ -297,12 +300,15 @@ pub async fn bootstrap_components(
     let emulator_target = state.paths.root().join("emulator");
     let env = probe_environment(state.inner(), &state.config()?)?;
     let needs_images = !env.system_image_present;
-    let needs_translation = env.translation_layer_files == 0;
     // The emulator package carries Google's QEMU fork. Upstream QEMU cannot boot
     // these images under WHPX (`Unexpected VP exit code 4`), so this component
     // is not optional: without it the Start button always fails.
     let needs_emulator = !state.paths.emulator_binary().is_file();
     let config = state.config()?;
+    // Only download a layer when nothing usable is on disk. This used to key off
+    // the configured value, which defaults to `none`, so the layer was fetched
+    // again on every Start even though it was already installed.
+    let needs_translation = env.translation_layer_files == 0;
     let kind = config.translation_layer;
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -1234,6 +1240,43 @@ fn download_translation_archive(url: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Which translation layer is actually unpacked, and where.
+///
+/// The configured value is only a *preference*; the directory on disk is the
+/// truth. Looking up only the preferred name meant an already-installed layer
+/// was reported as missing whenever the config still said `none`, and the
+/// bootstrap then re-downloaded it on every Start.
+fn installed_translation_layer(state: &AppState) -> (Option<PathBuf>, Option<String>) {
+    let base = state.paths.translation_dir();
+    // Prefer the configured layer when it is present.
+    if let Ok(config) = state.config() {
+        if let Some(name) = config.translation_layer.directory_name() {
+            let candidate = base.join(name);
+            if has_layer_files(&candidate) {
+                return (Some(candidate), Some(name.to_string()));
+            }
+        }
+    }
+    // Otherwise take whatever is on disk.
+    for name in ["houdini", "libndk"] {
+        let candidate = base.join(name);
+        if has_layer_files(&candidate) {
+            return (Some(candidate), Some(name.to_string()));
+        }
+    }
+    (None, None)
+}
+
+/// A layer counts as installed when its directory holds more than a manifest.
+fn has_layer_files(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|entry| entry.file_name().to_string_lossy() != "manifest.json")
+}
+
 fn collect_app_info(state: &AppState) -> Result<AppInfo, String> {
     let config = state.config()?;
     let emulator = state.emulator_status()?;
@@ -1272,10 +1315,11 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
         None
     };
 
-    let layer_dir = config
-        .translation_layer
-        .directory_name()
-        .map(|name| state.paths.translation_dir().join(name));
+    // Detect an installed translation layer by *scanning the directory*, not by
+    // trusting `configured`. The setting defaults to `none`, so a layer the
+    // installer already unpacked looked missing and every Start re-downloaded
+    // it. Whatever is present on disk is what is installed.
+    let (layer_dir, layer_name) = installed_translation_layer(state);
     let translation_layer_files = layer_dir
         .as_deref()
         .filter(|path| path.is_dir())
@@ -1302,6 +1346,7 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
             .is_file(),
         translation_layer_dir: layer_dir.as_deref().map(display),
         translation_layer_files,
+        translation_layer_name: layer_name,
         adb_port: config.adb_port,
         adb: AdbInfo {
             present: adb.is_some(),

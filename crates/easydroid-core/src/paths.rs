@@ -161,12 +161,17 @@ impl AppPaths {
         })
     }
 
+    /// The downloaded emulator package directory (not the SDK copy).
+    pub fn emulator_dir(&self) -> PathBuf {
+        self.root.join("emulator")
+    }
+
     /// The Android Emulator **launcher** in the downloaded package.
     ///
     /// It requires an AVD and refuses to boot an image set on its own, so it is
     /// only used as a fallback and as a marker that the package is installed.
     pub fn emulator_binary(&self) -> PathBuf {
-        self.root.join("emulator").join(if cfg!(windows) {
+        self.emulator_dir().join(if cfg!(windows) {
             "emulator.exe"
         } else {
             "emulator"
@@ -205,38 +210,46 @@ impl AppPaths {
         })
     }
 
-    /// Directories the emulator's QEMU needs on `PATH` to load its libraries.
+    /// Directories the emulator package needs on `PATH` to load its libraries.
     ///
-    /// The package root comes first: `liblibprotobuf.dll`, the
-    /// `libandroid-emu-*.dll` set and the MSVC runtime live there, not under
-    /// `lib64`. QEMU itself sits in `qemu/<triple>/`, so without these on the
-    /// search path Windows fails with "libandroid-emu-metrics.dll was not
-    /// found" before the guest can boot.
+    /// Order matters and is root-first. `emulator.exe` re-executes itself as
+    /// `qemu/<triple>/qemu-system-x86_64-headless.exe`, and that child loads
+    /// `libandroid-emu-*.dll`, `liblibprotobuf.dll` and glib from the **package
+    /// root**, not from beside QEMU. Windows searches a child's own directory
+    /// before `PATH`, so the root has to be on `PATH` or the child dies with
+    /// `0xc0000135` / `0xc0000005` before it can report anything.
+    ///
+    /// Both the SDK copy and the downloaded package are listed, because the
+    /// launcher may be started from either.
     pub fn emulator_lib_dirs(&self) -> Vec<PathBuf> {
-        let root = self.root.join("emulator");
         let mut dirs = Vec::new();
-        for sub in ["", "lib64", "bin64"] {
-            let path = if sub.is_empty() {
-                root.clone()
+        let mut roots = vec![self.sdk_root().join("emulator"), self.emulator_dir()];
+        roots.dedup();
+        for root in roots {
+            if !root.is_dir() {
+                continue;
+            }
+            // Root first: this is where the shared DLLs live.
+            dirs.push(root.clone());
+            for sub in ["lib64", "bin64"] {
+                let path = root.join(sub);
+                if path.is_dir() {
+                    dirs.push(path);
+                }
+            }
+            let triple = if cfg!(windows) {
+                "windows-x86_64"
+            } else if cfg!(target_os = "macos") {
+                "darwin-x86_64"
             } else {
-                root.join(sub)
+                "linux-x86_64"
             };
-            if path.is_dir() {
-                dirs.push(path);
+            let qemu_dir = root.join("qemu").join(triple);
+            if qemu_dir.is_dir() {
+                dirs.push(qemu_dir);
             }
         }
-        // The QEMU directory itself, in case the package ships DLLs there.
-        let triple = if cfg!(windows) {
-            "windows-x86_64"
-        } else if cfg!(target_os = "macos") {
-            "darwin-x86_64"
-        } else {
-            "linux-x86_64"
-        };
-        let qemu_dir = root.join("qemu").join(triple);
-        if qemu_dir.is_dir() {
-            dirs.push(qemu_dir);
-        }
+        dirs.dedup();
         dirs
     }
 
@@ -364,11 +377,9 @@ impl AppPaths {
                 continue;
             }
             let destination = image_dir.join(name);
-            let same = match (std::fs::metadata(&source), std::fs::metadata(&destination)) {
-                (Ok(a), Ok(b)) => a.len() == b.len(),
-                _ => false,
-            };
-            if !same {
+            // Same rule as the emulator package: never trust size alone, or a
+            // partially written image silently poisons every later boot.
+            if needs_copy(&source, &destination) {
                 std::fs::copy(&source, &destination)
                     .map_err(|error| CoreError::io(&destination, error))?;
             }
@@ -555,8 +566,13 @@ fn available_space_mb(path: &Path) -> Option<u64> {
     Some(available)
 }
 
-/// Recursively copy `from` into `to`, skipping files already present with the
-/// same size. Used to mirror the emulator package into the SDK layout.
+/// Recursively copy `from` into `to`.
+///
+/// Copies unless the destination is *newer or equal and non-empty*. Size alone
+/// is not a safe skip test: a truncated or half-written file can share the size
+/// of the source while being corrupt, and the emulator's QEMU binary then dies
+/// with STATUS_ACCESS_VIOLATION (0xc0000005) before it can even print `-help`.
+/// That exact failure cost hours, so the comparison is on modification time.
 fn copy_dir_into(from: &Path, to: &Path) -> CoreResult<()> {
     std::fs::create_dir_all(to).map_err(|error| CoreError::io(to, error))?;
     let entries = std::fs::read_dir(from).map_err(|error| CoreError::io(from, error))?;
@@ -568,18 +584,38 @@ fn copy_dir_into(from: &Path, to: &Path) -> CoreResult<()> {
         let destination = to.join(name);
         if path.is_dir() {
             copy_dir_into(&path, &destination)?;
-        } else {
-            let same = match (std::fs::metadata(&path), std::fs::metadata(&destination)) {
-                (Ok(a), Ok(b)) => a.len() == b.len(),
-                _ => false,
-            };
-            if !same {
-                std::fs::copy(&path, &destination)
-                    .map_err(|error| CoreError::io(&destination, error))?;
+            continue;
+        }
+        if !needs_copy(&path, &destination) {
+            continue;
+        }
+        std::fs::copy(&path, &destination).map_err(|error| CoreError::io(&destination, error))?;
+        // Preserve the source timestamp so a later run can trust it.
+        if let Ok(modified) = std::fs::metadata(&path).and_then(|meta| meta.modified()) {
+            if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&destination) {
+                let _ = file.set_modified(modified);
             }
         }
     }
     Ok(())
+}
+
+/// True when `destination` is missing, empty, or older than `source`.
+fn needs_copy(source: &Path, destination: &Path) -> bool {
+    let Ok(dest_meta) = std::fs::metadata(destination) else {
+        return true;
+    };
+    if dest_meta.len() == 0 {
+        return true;
+    }
+    let Ok(source_meta) = std::fs::metadata(source) else {
+        return false;
+    };
+    match (source_meta.modified(), dest_meta.modified()) {
+        (Ok(source_time), Ok(dest_time)) => dest_time < source_time,
+        // Timestamps unavailable: compare size as a weak fallback.
+        _ => source_meta.len() != dest_meta.len(),
+    }
 }
 
 /// Write `bytes` to `path` only when the content differs, so repeated calls do

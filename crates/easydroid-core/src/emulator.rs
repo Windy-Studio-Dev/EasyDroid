@@ -584,18 +584,24 @@ impl EmulatorProcess {
             command.env(key, value);
         }
 
-        // Run from the program's own directory and put it first on PATH. The
-        // emulator package resolves its DLLs relative to itself; starting it
-        // from the app's working directory makes Windows search the wrong
-        // places and pop a modal "…dll was not found" dialog.
+        // DLL resolution matters more than it looks.
+        //
+        // `emulator.exe` re-executes itself as
+        // `qemu/windows-x86_64/qemu-system-x86_64-headless.exe`, and *that*
+        // child loads `libandroid-emu-*.dll` and `libglib2_*.dll`. Those live in
+        // the package root, not beside QEMU — Windows searches the child's own
+        // directory first, finds nothing, and the process dies with
+        // STATUS_DLL_NOT_FOUND (0xc0000135) or an access violation (0xc0000005)
+        // before it can print anything.
+        //
+        // So the package root must come first on PATH, and the child inherits
+        // it. `path_dirs` is ordered root-first by `AppPaths::emulator_lib_dirs`.
+        let mut dirs: Vec<PathBuf> = spec.path_dirs.clone();
         if let Some(program_dir) = spec.program.parent() {
-            command.current_dir(program_dir);
+            if !dirs.iter().any(|dir| dir == program_dir) {
+                dirs.push(program_dir.to_path_buf());
+            }
         }
-        let mut dirs: Vec<PathBuf> = Vec::new();
-        if let Some(program_dir) = spec.program.parent() {
-            dirs.push(program_dir.to_path_buf());
-        }
-        dirs.extend(spec.path_dirs.iter().cloned());
         if !dirs.is_empty() {
             if let Some(existing) = std::env::var_os("PATH") {
                 dirs.extend(std::env::split_paths(&existing));
