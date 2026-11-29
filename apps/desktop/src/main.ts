@@ -307,6 +307,29 @@ function configModal(): string {
         </div>
       </section>
 
+      <section>
+        <h3 class="section-title"><span class="section-dot bg-success"></span>${esc(t("config.storage"))}</h3>
+        <div class="mt-3">
+          <label class="flex items-center gap-2 text-[12.5px] text-content-muted cursor-pointer">
+            <input type="checkbox" id="cfg-storage-auto" ${cfg.storage.userDataMb === 0 ? "checked" : ""} />
+            ${esc(t("config.storageAuto"))}
+          </label>
+          <p class="text-[11.5px] text-content-faint mt-1.5 leading-relaxed">${esc(t("config.storageAutoHint"))}</p>
+        </div>
+        <div class="mt-3 ${cfg.storage.userDataMb === 0 ? "opacity-50 pointer-events-none" : ""}" id="cfg-userdata-row">
+          <div class="flex items-baseline justify-between mb-2">
+            <label class="field-label mb-0">${esc(t("config.userData"))}</label>
+            <span class="text-[13px] font-medium text-content" id="cfg-userdata-value">${esc(
+              cfg.storage.userDataMb === 0
+                ? t("config.storageAutoValue")
+                : t("config.userDataValue", { gb: Math.round((cfg.storage.userDataMb / 1024) * 10) / 10 }),
+            )}</span>
+          </div>
+          <input class="range" id="cfg-userdata" type="range" min="512" max="2047" step="128" value="${cfg.storage.userDataMb || 2047}" ${cfg.storage.userDataMb === 0 ? "disabled" : ""} />
+          <p class="text-[11.5px] text-content-faint mt-1.5">${esc(t("config.userDataHint"))}</p>
+        </div>
+      </section>
+
       <div class="flex justify-end gap-2 pt-1">
         <button class="btn-ghost" id="cfg-close">${esc(t("config.cancel"))}</button>
         <button class="btn-primary" id="cfg-save">${esc(t("config.save"))}</button>
@@ -690,6 +713,33 @@ function attachModal(): void {
     }
   });
 
+  // Partition sizing: "automatic" disables the slider, and moving it clears the
+  // checkbox so the two controls can never contradict each other.
+  const autoStorage = byId<HTMLInputElement>("cfg-storage-auto");
+  const userData = byId<HTMLInputElement>("cfg-userdata");
+  const userDataRow = byId<HTMLElement>("cfg-userdata-row");
+  const syncUserData = () => {
+    const automatic = autoStorage?.checked ?? true;
+    const label = byId<HTMLElement>("cfg-userdata-value");
+    if (userDataRow) {
+      userDataRow.classList.toggle("opacity-50", automatic);
+      userDataRow.classList.toggle("pointer-events-none", automatic);
+    }
+    if (userData) userData.disabled = automatic;
+    if (!label) return;
+    if (automatic) {
+      label.textContent = t("config.storageAutoValue");
+    } else if (userData) {
+      const mb = Number(userData.value);
+      label.textContent = t("config.userDataValue", {
+        gb: Math.round((mb / 1024) * 10) / 10,
+      });
+    }
+  };
+  autoStorage?.addEventListener("change", syncUserData);
+  userData?.addEventListener("input", syncUserData);
+  syncUserData();
+
   on("cfg-save", "click", async () => {
     const cfg = state.info!.config;
     const ramGb = Number(byId<HTMLInputElement>("cfg-ram")?.value ?? "4");
@@ -712,6 +762,13 @@ function attachModal(): void {
       translationLayer: (byId<HTMLSelectElement>("cfg-translation")?.value ??
         cfg.translationLayer) as AppConfig["translationLayer"],
       adbPort: num("cfg-adb", cfg.adbPort),
+      storage: {
+        // `0` is the automatic sentinel the backend understands.
+        userDataMb: autoStorage?.checked
+          ? 0
+          : Math.max(512, Math.min(2047, Number(userData?.value ?? 2047))),
+        cacheMb: cfg.storage.cacheMb,
+      },
     };
 
     try {

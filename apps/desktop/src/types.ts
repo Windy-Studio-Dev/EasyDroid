@@ -12,6 +12,16 @@ export interface Resolution {
 }
 
 /**
+ * Disk partition sizing for the AVD, in MiB.
+ * `0` means "decide automatically" (inside the launcher's limit and the free
+ * space actually available).
+ */
+export interface StorageConfig {
+  userDataMb: number;
+  cacheMb: number;
+}
+
+/**
  * Control types, one-to-one with MuMu's key-mapping palette
  * (https://mumu.163.com/help/arm/use-keyboard-mouse-gamepad.html).
  */
@@ -135,6 +145,7 @@ export interface AppConfig {
   keyMap: KeyMapConfig;
   scrcpyPath: string | null;
   useScrcpy: boolean;
+  storage: StorageConfig;
 }
 
 export interface EmulatorStatus {

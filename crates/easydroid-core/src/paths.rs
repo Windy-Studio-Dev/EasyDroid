@@ -466,6 +466,15 @@ impl AppPaths {
         // `image.sysdir.1` is relative to the SDK root, which is why the images
         // are mirrored into `sdk/system-images/...` rather than referenced in
         // place.
+        //
+        // Partition sizes come from the config so a user can grow `userdata`
+        // for more apps, or shrink it on a nearly-full drive. Automatic sizing
+        // stays inside the launcher's own limit and inside the free space that
+        // actually exists - a fixed multi-gigabyte request is what made the
+        // launcher abort with "not enough space".
+        let free_mb = self.free_space_mb();
+        let user_data_mb = config.storage.resolved_user_data_mb(free_mb);
+        let cache_mb = config.storage.resolved_cache_mb();
         let hw = format!(
             "AvdId={AVD_NAME}\n\
              avd.ini.displayname={AVD_NAME}\n\
@@ -484,7 +493,8 @@ impl AppPaths {
              hw.gpu.enabled=yes\n\
              hw.gpu.mode=swiftshader_indirect\n\
              hw.keyboard=yes\n\
-             disk.dataPartition.size=2047M\n\
+             disk.dataPartition.size={data}M\n\
+             disk.cachePartition.size={cache}M\n\
              hw.audioInput=no\n\
              hw.audioOutput=no\n",
             cores = config.cpu_cores,
@@ -492,6 +502,8 @@ impl AppPaths {
             width = config.resolution.width,
             height = config.resolution.height,
             dpi = config.resolution.dpi,
+            data = user_data_mb,
+            cache = cache_mb,
         );
         write_if_changed(&avd_dir.join("config.ini"), hw.as_bytes())?;
         Ok(AVD_NAME.to_string())

@@ -14,7 +14,8 @@ mod paths;
 mod scrcpy;
 
 pub use config::{
-    AccelKind, AppConfig, RendererKind, Resolution, TranslationLayer, DEFAULT_ADB_PORT,
+    AccelKind, AppConfig, RendererKind, Resolution, StorageConfig, TranslationLayer,
+    DEFAULT_ADB_PORT,
 };
 pub use emulator::{
     adb_serial, build_launch_spec, DisplayCaps, DisplayDevice, EmulatorProcess, EmulatorStatus,
