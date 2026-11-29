@@ -484,7 +484,7 @@ impl AppPaths {
              hw.gpu.enabled=yes\n\
              hw.gpu.mode=swiftshader_indirect\n\
              hw.keyboard=yes\n\
-             disk.dataPartition.size=800M\n\
+             disk.dataPartition.size=2047M\n\
              hw.audioInput=no\n\
              hw.audioOutput=no\n",
             cores = config.cpu_cores,
