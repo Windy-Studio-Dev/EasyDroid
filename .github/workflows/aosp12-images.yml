@@ -131,12 +131,12 @@ env:
   EASYDROID_SYNC_DEPTH: "1"
   EASYDROID_USE_CCACHE: "true"
   EASYDROID_ENABLE_32BIT_ARM: "false"
-  # The build script's default disk bar is 120 GB, sized for a local tree that
-  # holds every architecture. It is not reached on this runner (118 GB free),
-  # but leave it explicit rather than relying on that margin. 35 GB means the
-  # job would still proceed after deleting preinstalled toolchains if GitHub
-  # ever changes the image.
-  EASYDROID_MIN_FREE_GB: "35"
+  # Measured on run 47479639376: after repo sync the runner had 27 GB free
+  # (146 GB disk, 119 GB used by the shallow tree). The build script's default
+  # 120 GB bar is sized for a local tree holding every architecture and can
+  # never be met here. bootimage needs only a few GB of out/, so 20 GB is a
+  # realistic floor: it still catches "disk nearly full" before make starts.
+  EASYDROID_MIN_FREE_GB: "20"
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   # See the header: without this the cache never hits across runs.
   CCACHE_COMPILERCHECK: content
@@ -361,6 +361,10 @@ jobs:
       # ---------------------------------------------------------------------
       - name: Build
         id: build
+        # A cold AOSP build cannot finish in one job. Let this step fail so the
+        # status is honest, but keep going so Collect/ccache-save/Upload still
+        # run and bank the progress. The next run resumes from that cache.
+        continue-on-error: true
         env:
           EASYDROID_JOBS: ${{ inputs.jobs || '8' }}
           EASYDROID_NATIVE_BRIDGE: ${{ inputs.bridge || 'libndk' }}
@@ -370,21 +374,11 @@ jobs:
           EASYDROID_TARGETS: ${{ inputs.target || 'systemimage' }}
         run: |
           set -eu
-          # `continue-on-error` is deliberately not used: the ccache save below
-          # runs on always(), so a timeout or failure still banks the progress
-          # and the next run resumes from it.
-          rc=0
-          bash scripts/aosp12-build.sh --skip-sync --skip-prepare || rc=$?
-          if [ "$rc" -ne 0 ]; then
-            echo "::warning::build exited $rc; the ccache is still saved below"
-          fi
+          bash scripts/aosp12-build.sh --skip-sync --skip-prepare
           # Report what the run achieved so the next one knows where to resume.
-          for log in "$EASYDROID_AOSP_DIR/out/.ninja_log"; do
-            if [ -f "$log" ]; then
-              echo "edges completed so far: $(wc -l < "$log")"
-            fi
-          done
-          exit 0
+          if [ -f "$EASYDROID_AOSP_DIR/out/.ninja_log" ]; then
+            echo "edges completed so far: $(wc -l < "$EASYDROID_AOSP_DIR/out/.ninja_log")"
+          fi
 
       # ---------------------------------------------------------------------
       # Collect and publish
