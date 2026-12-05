@@ -249,4 +249,4 @@ is best effort and is disclosed in the report.
 - Translation installer: official ZIP/HTTPS + SHA-256, allow-listed files.
 - QEMU patch series: `qemu/patches/` (GPL-compatible), applied at build time.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

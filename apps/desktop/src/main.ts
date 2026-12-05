@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EasyDroid contributors
 
 import "./styles.css";
@@ -534,6 +534,7 @@ function aboutPage(): string {
     <section class="card p-5">
       <h2 class="text-[14px] font-semibold mb-3">${esc(t("about.stack"))}</h2>
       <ul class="space-y-1.5 text-[12.5px] text-content-muted">
+        <li>EasyDroid — MIT (qemu/ 补丁 GPL-2.0-or-later)</li>
         <li>QEMU — GPL-2.0-or-later</li>
         <li>ANGLE — BSD 类</li>
         <li>LineageOS — Apache-2.0 为主</li>

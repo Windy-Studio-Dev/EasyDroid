@@ -574,8 +574,9 @@ patch description that no longer matches the AOSP source.
 
 ## Licensing
 
-- The device tree, build scripts and patch description are Apache-2.0 /
-  GPL-2.0-or-later as marked per file.
+- The device tree and build scripts in the WindyAOSP repository are Apache-2.0
+  (see its LICENSE), with per-file notes where a project carries another
+  license; EasyDroid-side scripts and docs are MIT.
 - AOSP is Apache-2.0 with per-project exceptions; a distributed image is a
   distribution of AOSP, with the notices that implies.
 - Lawnchair is Apache-2.0.
@@ -584,4 +585,4 @@ patch description that no longer matches the AOSP source.
   the `prepare` task uploads only the branding assets. Do not redistribute an
   image with a translator baked in unless you have the right to.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

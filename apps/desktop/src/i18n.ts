@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EasyDroid contributors
 
 /**
@@ -135,7 +135,7 @@ const zh: Dict = {
   "about.stack": "技术栈",
   "about.license": "许可证",
   "about.licenseText":
-    "EasyDroid 代码以 GPL-2.0-or-later 发布；“EasyDroid” 名称与图标保留商标权。第三方项目保留各自许可证，本项目不附带任何专有二进制。",
+    "EasyDroid 代码以 MIT 发布（qemu/ 补丁保留 GPL-2.0-or-later）；“EasyDroid” 名称与图标保留商标权。第三方项目保留各自许可证，本项目不附带任何专有二进制。",
   "about.author": "开发者：{name} 与 EasyDroid 贡献者",
   "about.studio": "WindyStudio 工作室",
   "about.studioSlogan": "Small Ideas, Big Winds · 创造更多可能",
@@ -282,7 +282,7 @@ const en: Dict = {
   "about.stack": "Stack",
   "about.license": "License",
   "about.licenseText":
-    "EasyDroid is licensed under GPL-2.0-or-later; the “EasyDroid” name and logo remain trademarks. Third-party projects keep their own licenses and no proprietary binary ships with this project.",
+    "EasyDroid is licensed under MIT (qemu/ patches stay GPL-2.0-or-later); the “EasyDroid” name and logo remain trademarks. Third-party projects keep their own licenses and no proprietary binary ships with this project.",
   "about.author": "Built by {name} and EasyDroid contributors",
   "about.studio": "WindyStudio",
   "about.studioSlogan": "Small Ideas, Big Winds · Create More Possibilities",

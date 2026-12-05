@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-2.0-or-late
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 EasyDroid contributors
 #
 # Build the EasyDroid AOSP 12 x86_64 system image.

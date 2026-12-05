@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Native report generation API. See `schemas/report.schema.json` for the

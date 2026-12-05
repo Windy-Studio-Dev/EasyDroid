@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 EasyDroid contributors
 #
 # Verify libncurses.so.5 / libtinfo.so.5 are resolvable for AOSP's RenderScript

@@ -42,10 +42,12 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 🧪 experimental
 - Patch application pipeline with smoke tests; collect redacted reports.
 - Never redistribute the translator; keep the downloader opt-in.
 
-### AOSP 12 image (in progress)
+### AOSP 12 image ✅ (released)
 
-A from-source image is now buildable; see
-[`aosp12-build.md`](aosp12-build.md). Done:
+A from-source image is buildable and **published** as
+[WindyAOSP v0.1.0](https://github.com/Windy-Studio-Dev/WindyAOSP/releases/tag/v0.1.0)
+(`EasyDroid-aosp12-libndk.tar.xz`, `EasyDroid-aosp12-houdini.tar.xz`,
+`SHA256SUMS`); see [`aosp12-build.md`](aosp12-build.md). Done:
 
 - device tree on the goldfish ARM-on-x86 board, with the native bridge declared
   in the board config and installed to `/system` (where the linker's
@@ -56,17 +58,39 @@ A from-source image is now buildable; see
 - Launcher3QuickStep replaced by Lawnchair, privileged and allowlisted, with the
   framework's recents component patched to match;
 - boot animation and default wallpaper generated from the art in `pictures/`;
+- remote build + packaging pipeline (tmux, proxy/Rust proxy, xz), tar-level
+  SHA-256 published with the release;
 - `scripts/ci_validate.py` for the checks that are cheap locally and expensive
   during a multi-hour build.
 
 Remaining:
 
-- a CI host that can finish the build (the free Cirrus container tier cannot:
-  see the resource note in the build document);
+- a CI host that can finish the build unattended (the free Cirrus container tier
+  cannot: see the resource note in the build document);
 - boot verification on EasyDroid's own QEMU, which still needs the
   goldfish/virtio-gpu work from M1/M2;
 - `armeabi-v7a` support (`EASYDROID_ENABLE_32BIT_ARM`), which builds but is not
   yet validated on a device.
+
+## Backend: QEMU → crosvm (🧪)
+
+crosvm is BSD-3-Clause and is the planned long-term replacement for QEMU as the
+virtualization backend. Being permissive, it is what allows EasyDroid's own code
+to stay MIT. Status:
+
+- [x] crosvm local build for Windows debug (WHPX capabilites queried under
+  admin); basic `run` flags (`-b`/`-i`/`-m`/`-p`/`-s`, serial, input, window
+  display) confirmed via `--help`;
+- [ ] WHPX boot experiment with the AOSP 12 images once the image set is
+  extracted locally;
+- [ ] `emulator.rs` backend abstraction so QEMU and crosvm share one launch
+  contract;
+- [ ] GPU/display path (ANGLE/DMABUF → virtio-gpu, or a Windows display
+  backend).
+
+Until crosvm boots the guest, QEMU remains the shipping backend and its GPL
+source-offer obligations stay in force (see
+[`docs/licensing.md`](licensing.md)).
 
 ## M5 plugins
 
@@ -104,4 +128,4 @@ Pick a milestone issue, include a redacted report and exact versions, and keep
 proprietary binaries out of the tree. QEMU/ANGLE work is GPL/BSD-compatible;
 app and analyzer work is MIT.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

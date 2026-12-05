@@ -73,4 +73,4 @@ Review the provider license shown by the app. Do not redistribute the
 downloaded binaries, do not commit them, and do not include them in CI
 artifacts. The final image you build remains your responsibility.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

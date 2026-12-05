@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 EasyDroid contributors
 #
 # Assemble the "corresponding source" archive required by GPL-2.0 section 3 when

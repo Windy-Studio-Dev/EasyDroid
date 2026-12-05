@@ -112,3 +112,7 @@ Desktop.ini
 scripts/__pycache__/
 __pycache__/
 
+
+# DSH workspace state
+/.workbuddy/
+-w

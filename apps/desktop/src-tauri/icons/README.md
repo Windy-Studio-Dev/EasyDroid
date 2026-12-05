@@ -12,4 +12,4 @@ brand asset changes; Tauri reads the paths listed in `tauri.conf.json`.
 The EasyDroid name and logo are covered by [`TRADEMARK.md`](../../../TRADEMARK.md),
 not by the MIT code license.
 
-SPDX-License-Identifier: GPL-2.0-or-later for this document; the logo is a trademark asset.
+SPDX-License-Identifier: MIT for this document; the logo is a trademark asset.

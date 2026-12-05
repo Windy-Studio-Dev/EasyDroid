@@ -1,8 +1,8 @@
 EasyDroid
 Copyright (c) 2026 EasyDroid contributors
 
-EasyDroid source code is licensed under the GNU General Public License,
-version 2 or (at your option) any later version. See LICENSE for the full text.
+EasyDroid source code is licensed under the MIT License (see LICENSE for the
+full text). QEMU-derived patches under `qemu/` remain GPL-2.0-or-later.
 
 Third-party components
 ======================

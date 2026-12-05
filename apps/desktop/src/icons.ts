@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Lucide icon set (ISC licensed), inlined so the app ships without a font or

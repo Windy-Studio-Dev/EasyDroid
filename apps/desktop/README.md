@@ -48,4 +48,4 @@ cargo build -p easydroid-desktop
 The frontend `dist/` is generated and ignored by git; build it before
 `cargo check`/`tauri build` so `tauri.conf.json`'s `frontendDist` exists.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

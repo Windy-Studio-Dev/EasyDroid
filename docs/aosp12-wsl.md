@@ -436,4 +436,4 @@ Add-MpPreference -ExclusionPath D:\wsl
 搬到 D:**，然后在 WSL 里跑 `./scripts/aosp12-build.sh`，并且**代理要用宿主机的
 IP 而不是 127.0.0.1**。这三件事是本机构建和云端构建唯一真正的区别。
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

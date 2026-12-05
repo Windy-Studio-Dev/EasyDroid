@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EasyDroid contributors
 
 //! EasyDroid plugin host: a plugin is a directory with `plugin.json` and a

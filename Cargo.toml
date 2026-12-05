@@ -20,7 +20,7 @@ exclude = ["qemu/upstream", "angle/upstream", "system/lineageos"]
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
-license = "GPL-2.0-or-later"
+license = "MIT"
 authors = ["EasyDroid contributors"]
 repository = "https://github.com/Windy-Xiaofei/EasyDroid"
 

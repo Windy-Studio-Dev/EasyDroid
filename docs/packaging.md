@@ -44,4 +44,4 @@ implemented yet.
 `tauri-action`, uploads the installer, and adds a licensing notice. No
 proprietary payload is uploaded by this repository.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

@@ -5,19 +5,22 @@
 # EasyDroid
 
 [![CI](https://github.com/Windy-Xiaofei/EasyDroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/EasyDroid/actions/workflows/ci.yml)
-[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
-An open-source Android emulator: QEMU for virtualization, ANGLE for OpenGL ES
-rendering, AOSP 12 as the guest, the device shown directly in QEMU's **own
-window**, and a MuMu-style key-mapping overlay. The adb channel can be switched
-on or off; with adb off, input is injected through QEMU's QMP monitor.
+An open-source Android emulator: QEMU for virtualization (crosvm as the planned
+successor), ANGLE for OpenGL ES rendering, AOSP 12 as the guest, the device
+shown directly in the emulator's **own window**, and a MuMu-style key-mapping
+overlay. The adb channel can be switched on or off; with adb off, input is
+injected through QEMU's QMP monitor.
 
 [中文](README.md) · [Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
 
-> **Status: early development.** The desktop app, plugins, crash reports, key
-> mapping and installer work; the boot path for the system images is still being
-> brought up. See the [roadmap](docs/roadmap.md).
+> **Status: AOSP 12 images released, boot path under bring-up.** The desktop
+> app, plugins, crash reports, key mapping and installer work; AOSP 12 system
+> images (both libndk and libhoudini translation layers) have been built and
+> published — see [Getting the images](#getting-the-images) and the
+> [roadmap](docs/roadmap.md).
 
 ## Quick start
 
@@ -40,13 +43,31 @@ cargo test --workspace
 pnpm --dir apps/desktop build
 ```
 
+## Getting the images
+
+The AOSP 12 guest images (with ARM translation layers) are built from the
+WindyAOSP device tree and published at:
+
+> **WindyAOSP image repository**: <https://github.com/Windy-Studio-Dev/WindyAOSP/releases>
+
+- `EasyDroid-aosp12-libndk.tar.xz` — libndk (Google) translation-layer image;
+- `EasyDroid-aosp12-houdini.tar.xz` — libhoudini (Intel) translation-layer image;
+- `SHA256SUMS` — hash list to verify alongside the tarballs above.
+
+Images are built and packaged by
+[WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP) (the standalone AOSP
+device-tree repository); the EasyDroid repository itself carries no system image
+binaries. The translation layers (libndk / libhoudini) are proprietary: you
+supply an archive when building, see
+[`docs/translation-layer.md`](docs/translation-layer.md).
+
 ## Features
 
 | Area | Implementation |
 | --- | --- |
-| Virtualization | QEMU + WHPX |
+| Virtualization | QEMU + WHPX (crosvm + WHPX in research) |
 | Rendering | ANGLE (OpenGL ES → Direct3D 11) |
-| Display | QEMU's own SDL window, resizable |
+| Display | emulator window, resizable |
 | Key mapping | global hooks; injected via `adb shell input` when adb is on, via the QEMU QMP monitor when off; the overlay only draws |
 | Plugins | local folders + declared permissions, token checked per call |
 | Crash reports | log/tombstone parsing, redaction, classification |
@@ -75,6 +96,11 @@ qemu/ angle/ system/     QEMU, ANGLE, LineageOS build scaffolding
 docs/                    architecture, build, plugins, licensing
 ```
 
+The AOSP device tree and image build artifacts live in the separate
+[WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP) repository. The
+crosvm backend is currently experimental, outside this repository (see the
+[roadmap](docs/roadmap.md)).
+
 ## Data directory
 
 Defaults to `%LOCALAPPDATA%\EasyDroid`. Images are large, so
@@ -84,26 +110,30 @@ it as well.
 
 ## License
 
-- EasyDroid source: **GPL-2.0-or-later**, see [`LICENSE`](LICENSE).
+- EasyDroid source (app, UI, Rust crates, scripts, docs): **MIT**, see
+  [`LICENSE`](LICENSE). The former GPL-2.0 reverted to MIT as the virtualization
+  backend starts moving to crosvm — crosvm is BSD-3-Clause, which imposes no
+  copyleft on the host application.
+- **`qemu/` and its patches stay GPL-2.0-or-later**: QEMU patches are derivative
+  works of QEMU and must remain GPL; any build that ships QEMU keeps the
+  corresponding-source obligation
+  ([`LICENSES/SOURCE-OFFER.txt`](LICENSES/SOURCE-OFFER.txt)).
 - The **name and logo are not licensed as trademarks**; forks must be rebranded.
   See [`TRADEMARK.md`](TRADEMARK.md).
-- Third-party components (QEMU, ANGLE, AOSP, Tauri, …) keep their
+- Third-party components (QEMU, crosvm, ANGLE, AOSP, Tauri, …) keep their
   own licenses. See [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md)
   and [`docs/licensing.md`](docs/licensing.md).
 - libhoudini / libndk are proprietary and never redistributed here.
-
-Passing on a build that contains QEMU makes you a distributor under the GPL, so
-you must also offer the corresponding source: see
-[`LICENSES/SOURCE-OFFER.txt`](LICENSES/SOURCE-OFFER.txt), or generate an archive
-with `./scripts/make-qemu-source.ps1`.
 
 ## Acknowledgements
 
 EasyDroid stands on the shoulders of many open-source projects. Thanks to their
 authors and maintainers:
 
-- **[QEMU](https://www.qemu.org/)** — the foundation for virtualization; much of
+- **[QEMU](https://www.qemu.org/)** — the current virtualization backend; much of
   this project builds on it.
+- **[crosvm](https://crosvm.dev/)** — the BSD-3-Clause virtualization backend
+  being researched as QEMU's long-term replacement.
 - **[Google Android Emulator](https://developer.android.com/studio/run/emulator)** —
   its QEMU fork is currently the only implementation that boots these images
   under WHPX.
@@ -126,4 +156,4 @@ use.
 
 Development of this project was assisted by **DeepSeek V4.1 Flash**.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

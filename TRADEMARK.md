@@ -1,7 +1,8 @@
 # EasyDroid name and logo policy
 
-The source code in this repository is licensed under GPL-2.0-or-later (see
-[LICENSE](LICENSE)). That license covers code, not branding.
+The source code in this repository is licensed under MIT (see
+[LICENSE](LICENSE)), except for QEMU-derived patches under `qemu/` which stay
+GPL-2.0-or-later. Those licenses cover code, not branding.
 
 The name **EasyDroid**, the EasyDroid logo, and the project icon are not
 licensed for use as trademarks. You may:
@@ -18,8 +19,8 @@ You may not use the EasyDroid name or logo to brand a modified distribution,
 to imply endorsement by the project, or as the name of a commercial product
 without written permission from the maintainers.
 
-This policy is intentionally narrower than the GPL license and applies only to
-the marks, not to the code. For trademark questions open a discussion in the
-repository.
+This policy is intentionally narrower than the MIT/GPL licenses and applies
+only to the marks, not to the code. For trademark questions open a discussion
+in the repository.
 
 Last updated: 2026-11

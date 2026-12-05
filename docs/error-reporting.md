@@ -62,4 +62,4 @@ tombstone), redaction, classification priority, metadata, and contract checks
 (patch hash + example plugin + report schema). There is no sidecar or external
 runtime dependency in release builds.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT

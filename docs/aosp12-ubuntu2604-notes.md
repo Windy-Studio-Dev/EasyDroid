@@ -199,4 +199,4 @@ packages/modules/Virtualization: "mk_payload" depends on undefined module "libcd
 bash scripts/preflight_aosp12.sh
 ```
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: MIT
