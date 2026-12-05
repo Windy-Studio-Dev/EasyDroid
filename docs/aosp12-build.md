@@ -113,12 +113,17 @@ validating.
 `.github/workflows/aosp12-images.yml` is the practical zero-cost path. It runs on
 a standard `ubuntu-22.04` hosted runner and needs nothing paid.
 
-**The runner's real limits** (from Actions limits): 4 CPU, 16 GB RAM, **14 GB
-SSD**, job timeout up to 6 hours for a hosted runner.
+**The runner's real limits** (measured on run 47470384182): 4 CPU, 16 GB RAM,
+a 146 GB root filesystem with ~87 GB free before cleanup and ~118 GB after,
+and a 6-hour hard job timeout (this workflow uses 350 minutes). The often-quoted
+14 GB figure belongs to the `ubuntu-slim` single-CPU label, which is not used
+here.
 
-A cold AOSP 12 build needs about 80 GB (40 GB shallow source + 40 GB `out/`), so
-14 GB is nowhere near enough. The workflow closes that gap in four ways, each
-one borrowed from a workflow in this same account that builds LineageOS 14.1
+A shallow AOSP 12 tree plus `out/` needs roughly 80 GB, so disk is not the
+binding constraint in general — but a FULL image build is a different story:
+after `repo sync` only ~27 GB remains free (run 47479639376), while a full
+`out/` needs ~60 GB. The workflow closes the general gap in four ways, each one
+borrowed from a workflow in this same account that builds LineageOS 14.1
 successfully on the same runner class:
 
 1. **Delete preinstalled toolchains.** `/usr/share/dotnet`,
@@ -144,9 +149,13 @@ successfully on the same runner class:
      so every object would be treated as a different compiler and nothing would
      ever hit.
 
-4. **One target per run.** `EASYDROID_TARGETS` narrows `make` to a single goal
-   (`bootimage` finishes in minutes; the full image set takes hours). The
-   workflow exposes this as the `target` input.
+4. **One target per run.** `EASYDROID_TARGETS` narrows `make` to a single goal.
+   Use `vendor_bootimage` for a fast pipeline check: `bootimage` is deliberately
+   absent because this product uses a GKI kernel and AOSP defines no `boot.img`
+   edge for it, so `make bootimage` reports success while doing nothing (run
+   47481084841). `full` expands to the complete image set and needs several
+   runs. The build script normalises the workflow's `vendor_bootimage` spelling
+   to main.mk's `vendorbootimage` (no underscore).
 
 **Expect several runs.** A cold build measured 61.7 CPU-hours for 124k edges on
 the development machine; at 4 CPUs that is far beyond one 6-hour job. The
@@ -162,6 +171,16 @@ Re-run the workflow until the `aosp12-<bridge>-images` artifact appears. Every
 run that gets further leaves a bigger cache behind, so progress compounds. It is
 slow, but it is free, needs no bank card, and needs no self-hosted runner.
 
+**Full image set.** Pick `target: full` once `vendor_bootimage` has verified the
+pipeline. It expands to every image target and will not finish in one job; on a
+hosted runner it may also hit ENOSPC partway through (see the disk arithmetic
+above). That is a runner limit, not a source error. ccache is saved with
+`if: always()` and `Collect images` also runs with `if: always()`, so compiled
+objects and any finished images survive the failure. For one uninterrupted full
+build, use a machine with 200 GB+ free — WSL2 locally, Oracle Always Free, a
+Cirrus persistent worker, or a paid `gce_instance` — as documented in
+`.cirrus.yml`.
+
 **arm64 is deliberately kept.** `TARGET_NATIVE_BRIDGE_ARCH := arm64` makes AOSP
 build arm64 bionic, ART and friends — roughly half the edges. It is not optional:
 libndk and houdini need real arm64 libraries in the image to translate ARM apps.
@@ -173,7 +192,7 @@ Inputs:
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `bridge` | `libndk` | which translator to bake in |
-| `target` | `systemimage` | ninja goal; use `bootimage` for a fast check |
+| `target` | `systemimage` | image goal: `vendor_bootimage` for a fast check, `full` for the complete set |
 | `jobs` | `8` | `-j` for ninja |
 | `layer_url` | *(required)* | HTTPS URL of the translator ZIP; `nb_research/` is gitignored so CI has none |
 
