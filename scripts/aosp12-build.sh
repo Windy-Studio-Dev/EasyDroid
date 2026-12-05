@@ -458,23 +458,42 @@ easydroid_log "building (this is the other long part)"
 #   1506 userdataimage   1558 bootimage
 #   1522 vendorbootimage 1525 vendorbootimage_debug
 # `systemimage`, `vendorimage`, `superimage` and `productimage` are defined the
-# same way. Guessing `vendor_bootimage` costs a full soong re-init and fails.
+# same way.
 #
 # NOTE on `bootimage`: this product uses a GKI kernel, so AOSP generates NO
 # boot.img edge (verified: out/build-*.ninja has no
 # out/target/product/<product>/boot.img rule). `make bootimage` therefore
 # expands to an empty target and ninja reports "no work to do" while appearing
 # to succeed -- run 47481084841 did exactly that and produced no artifact.
-# vendor_bootimage is the smallest target that really builds an image here.
+# vendorbootimage is the smallest target that really builds an image here.
 #
 # EASYDROID_TARGETS narrows this to a subset. That matters on a CI runner with a
-# small disk and a hard job timeout: building `vendor_bootimage` alone finishes
+# small disk and a hard job timeout: building `vendorbootimage` alone finishes
 # in minutes, while the full set takes hours. Accepts a space-separated list, e.g.
-#     EASYDROID_TARGETS="systemimage"        scripts/aosp12-build.sh --skip-sync
-#     EASYDROID_TARGETS="vendor_bootimage"   scripts/aosp12-build.sh --skip-sync
+#     EASYDROID_TARGETS="systemimage"      scripts/aosp12-build.sh --skip-sync
+#     EASYDROID_TARGETS="vendorbootimage" scripts/aosp12-build.sh --skip-sync
 # The default stays the complete image set. `bootimage` is included only for
 # compatibility with other products that do define it; it is a no-op here.
 EASYDROID_TARGETS="${EASYDROID_TARGETS:-systemimage vendorimage productimage userdataimage bootimage vendorbootimage superimage}"
+
+# The workflow's `full` choice means "do not narrow anything". Expand it to the
+# same list as the default above. A cold full build does not fit in one hosted
+# job (350 min timeout, ~27 GB free after sync vs ~60 GB of out/), but ccache
+# plus the always() collect step bank whatever finishes; re-run to continue.
+case " ${EASYDROID_TARGETS} " in
+    *" full "*|*" all "*)
+        EASYDROID_TARGETS="systemimage vendorimage productimage userdataimage bootimage vendorbootimage superimage"
+        easydroid_log "full image set requested"
+        ;;
+esac
+
+# workflow_dispatch exposes the choice as "vendor_bootimage" (the output file
+# name, vendor_boot.img), but main.mk's make target is "vendorbootimage" (no
+# underscore). Normalise here so a CI input cannot fail with "No rule to make
+# target 'vendor_bootimage'" after a full soong re-init. The already-correct
+# spelling is left untouched.
+EASYDROID_TARGETS="${EASYDROID_TARGETS//vendor_bootimage/vendorbootimage}"
+
 # Word splitting is intentional: this is a list of make targets.
 # shellcheck disable=SC2086
 make -j"${EASYDROID_JOBS}" ${EASYDROID_TARGETS}

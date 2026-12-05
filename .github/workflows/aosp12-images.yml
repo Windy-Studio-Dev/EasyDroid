@@ -61,6 +61,18 @@ name: AOSP 12 system images
 # the only zero-cost path that does not need a self-hosted runner.
 #
 # ---------------------------------------------------------------------------
+# Full image set (target: full)
+# ---------------------------------------------------------------------------
+# `full` expands to every image target in scripts/aosp12-build.sh. Be aware of
+# the disk arithmetic before starting it: a shallow sync leaves ~27 GB free on
+# this runner (measured on run 47479639376), while a full out/ needs ~60 GB.
+# A full build can therefore die with ENOSPC partway through. That is a runner
+# limit, not a source error -- .cirrus.yml documents the larger-disk options
+# (self-hosted worker / Oracle Always Free / paid gce_instance). Progress is
+# still banked: ccache is saved with if: always(), and Collect images picks up
+# every image that was finished before the failure.
+#
+# ---------------------------------------------------------------------------
 # arm64 is intentionally kept
 # ---------------------------------------------------------------------------
 # TARGET_NATIVE_BRIDGE_ARCH := arm64 makes AOSP build arm64 bionic, ART and
@@ -82,11 +94,14 @@ on:
           Image target. bootimage is deliberately absent: this product uses a
           GKI kernel, so AOSP defines no boot.img edge and `make bootimage`
           silently does nothing (ninja: no work to do). vendor_bootimage is the
-          smallest target that actually builds an image here.
+          smallest target that actually builds an image here, so use it to
+          verify the pipeline first. `full` builds the complete image set and
+          will NOT finish in one job: it relies on the ccache saved between
+          runs, so re-run it until super.img appears.
         required: true
         type: choice
         default: systemimage
-        options: [systemimage, superimage, vendor_bootimage, productimage]
+        options: [vendor_bootimage, systemimage, superimage, productimage, full]
       jobs:
         description: ninja parallelism (-j)
         required: true
@@ -267,9 +282,15 @@ jobs:
           # file's history. Together these are what keep the tree near the
           # measured ~119 GB rather than growing past the disk.
           # (Run 47481084841 used --depth=1 alone and still occupied 119 GB.)
+          #
+          # The filter flag is --clone-filter, NOT --git-repo-filter: run
+          # 47482982876 died with "repo: error: no such option:
+          # --git-repo-filter" before syncing a single project. This is the
+          # spelling repo init --help lists ("filter for use with
+          # --partial-clone"), and matches scripts/aosp12-build.sh.
           repo init -u https://android.googlesource.com/platform/manifest \
                     -b "$EASYDROID_AOSP_TAG" --depth=1 --partial-clone \
-                    --git-repo-filter=blob:none
+                    --clone-filter=blob:none
 
           # The trim manifest removes kernel prebuilts and upstream CI tooling
           # that this product provably never references. It deliberately keeps
