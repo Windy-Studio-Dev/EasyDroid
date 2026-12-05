@@ -161,7 +161,12 @@ env:
   # "ccache: error: Failed to create temporary file .../.ccache/tmp/...:
   # Read-only file system", even though chmod/touch probes had passed. A fresh
   # directory under runner.temp avoids that restored tree entirely.
-  CCACHE_DIR: ${{ runner.temp }}/easydroid-ccache
+  # Written literally: the `runner` context is NOT available in workflow-level
+  # env (only github/secrets/inputs/vars are). Using ${{ runner.temp }} here
+  # made GitHub reject the entire workflow with
+  #   "Unrecognized named-value: 'runner'" / dispatch HTTP 422.
+  # /home/runner/work/_temp is runner.temp on ubuntu-22.04 hosted runners.
+  CCACHE_DIR: /home/runner/work/_temp/easydroid-ccache
   # See the header: without this the cache never hits across runs.
   CCACHE_COMPILERCHECK: content
   CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_stat_matches
