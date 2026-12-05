@@ -148,17 +148,17 @@ successfully on the same runner class:
      mtime, and a fresh checkout gives `prebuilts/clang` a new mtime every run,
      so every object would be treated as a different compiler and nothing would
      ever hit.
-   - `Verify ccache` runs immediately after the restore. `CCACHE_DIR` lives in
-     `runner.temp`, not `GITHUB_WORKSPACE`: on runs 47484772175 and
-     47486886847 a cache restored into the workspace looked writable to
-     `chmod`/`touch` yet ccache could not create temporary files there once
-     ninja started (`Read-only file system`), and `USE_CCACHE=1` turned that
-     into a failure of every compile. The step compiles a tiny probe through
-     ccache and disables ccache for the run if the probe fails.
-     `scripts/aosp12-build.sh` has a writability guard for local builds too,
-     and if ccache still fails inside ninja it detaches ccache and retries
-     the same `make` (ninja resumes from what it already built) so a broken
-     cache cannot abort the whole compile.
+   - `Verify ccache` runs immediately after the restore. `CCACHE_DIR` is
+     `$HOME/.ccache`, not `GITHUB_WORKSPACE` or `runner.temp`: AOSP 12's soong
+     mount sandbox makes `/home/runner/work` read-only to the compiler, so
+     ccache could not create temporary files there once ninja started
+     (`Read-only file system`, runs 47484772175 / 47486886847 /
+     47488769820), and `USE_CCACHE=1` turned that into a failure of every
+     compile. `$HOME/.ccache` is the same location the GIONEE-Phoenix
+     LineageOS 14.1 workflow in this account uses successfully. The step
+     compiles a tiny probe through ccache and disables ccache for the run if
+     the probe fails; `scripts/aosp12-build.sh` also detaches ccache and
+     retries the same `make` if ccache breaks inside ninja.
 
 4. **One target per run.** `EASYDROID_TARGETS` narrows `make` to a single goal.
    Use `vendor_bootimage` for a fast pipeline check: `bootimage` is deliberately

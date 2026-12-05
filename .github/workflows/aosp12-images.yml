@@ -156,17 +156,18 @@ env:
   # never be met here. bootimage needs only a few GB of out/, so 20 GB is a
   # realistic floor: it still catches "disk nearly full" before make starts.
   EASYDROID_MIN_FREE_GB: "20"
-  # NOT under GITHUB_WORKSPACE: runs 47484772175 and 47486886847 both restored
-  # a cache into <workspace>/.ccache and then every compile died with
-  # "ccache: error: Failed to create temporary file .../.ccache/tmp/...:
-  # Read-only file system", even though chmod/touch probes had passed. A fresh
-  # directory under runner.temp avoids that restored tree entirely.
-  # Written literally: the `runner` context is NOT available in workflow-level
-  # env (only github/secrets/inputs/vars are). Using ${{ runner.temp }} here
-  # made GitHub reject the entire workflow with
-  #   "Unrecognized named-value: 'runner'" / dispatch HTTP 422.
-  # /home/runner/work/_temp is runner.temp on ubuntu-22.04 hosted runners.
-  CCACHE_DIR: /home/runner/work/_temp/easydroid-ccache
+  # ~/.ccache, NOT anything under /home/runner/work. Three runs that put the
+  # cache under GITHUB_WORKSPACE or runner.temp (47484772175, 47486886847,
+  # 47488769820) all died inside ninja with:
+  #   ccache: error: Failed to create temporary file ...: Read-only file system
+  # AOSP 12's soong runs the compile in a mount sandbox that makes
+  # /home/runner/work read-only to the compiler; Android 7.1 has no such
+  # sandbox, which is why the GIONEE-Phoenix LineageOS 14.1 workflow in this
+  # account builds fine with CCACHE_DIR=$HOME/.ccache. Match it exactly.
+  # Written literally ($HOME is /home/runner on hosted ubuntu-22.04): the
+  # `runner` context is not available in workflow-level env (dispatch HTTP 422
+  # otherwise), and ~ is expanded by actions/cache but not by the shell env.
+  CCACHE_DIR: /home/runner/.ccache
   # See the header: without this the cache never hits across runs.
   CCACHE_COMPILERCHECK: content
   CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_stat_matches
@@ -269,27 +270,24 @@ jobs:
           restore-keys: |
             ccache-aosp12-${{ inputs.bridge || 'libndk' }}-
 
-      # Runs 47484772175 / 47486886847: a cache restored into the workspace
-      # looked writable (chmod + touch passed, ccache -M worked) but ccache
-      # could not create temporary files there once ninja started:
-      #   ccache: error: Failed to create temporary file .../.ccache/tmp/...:
-      #   Read-only file system
-      # USE_CCACHE=1 puts ccache in front of EVERY clang call, so that single
-      # failure killed the whole build. CCACHE_DIR now lives in runner.temp;
-      # prove ccache can actually compile something here. If it cannot, switch
-      # it off for this run instead of failing every edge.
+      # CCACHE_DIR is $HOME/.ccache (see the env comment): AOSP 12's soong
+      # mount sandbox makes /home/runner/work read-only to the compiler, so
+      # nothing under GITHUB_WORKSPACE or runner.temp works (runs 47484772175,
+      # 47486886847, 47488769820 all failed there). Do NOT `rm -rf` the
+      # restored cache; just make sure the directory exists and ccache can
+      # still write a result. If it cannot, disable ccache for this run
+      # instead of failing every edge.
       - name: Verify ccache
         run: |
           set -u
-          rm -rf "$CCACHE_DIR"
           mkdir -p "$CCACHE_DIR/tmp"
           if ! printf 'int main(void){return 0;}\n' | \
-                ccache gcc -x c - -o "$CCACHE_DIR/probe" 2>"$CCACHE_DIR/probe.err"; then
-            cat "$CCACHE_DIR/probe.err" 2>/dev/null || true
+                ccache gcc -x c - -o /tmp/ccache-probe 2>/tmp/ccache-probe.err; then
+            cat /tmp/ccache-probe.err 2>/dev/null || true
             echo "::warning::ccache cannot write a compiled result; disabling ccache for this run"
             echo "EASYDROID_USE_CCACHE=false" >> "$GITHUB_ENV"
           else
-            rm -f "$CCACHE_DIR/probe" "$CCACHE_DIR/probe.err"
+            rm -f /tmp/ccache-probe /tmp/ccache-probe.err
             ccache -M 5G || true
             ccache -s | head -12 || true
             echo "ccache verified at $CCACHE_DIR"
