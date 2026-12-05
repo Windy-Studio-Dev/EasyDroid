@@ -267,17 +267,32 @@ def write_sepolicy(name: str, source: Path, out_dir: Path) -> None:
         )
     (policy_dir / "file_contexts").write_text(contexts, encoding="utf-8")
 
-    # Property labels. AOSP 12 has no exported_dalvik_prop: `ro.dalvik.` is
-    # dalvik_prop (system_public_prop), `ro.config.` is config_prop, and anything
-    # unmatched falls back to default_prop. Reading a *_prop from a domain is
-    # covered by the public/private property rules, so only the labels are
-    # declared here; the set side is init's job and is already allowed.
+    # Property labels: deliberately EMPTY - see the reasoning in
+    # scripts/write_bridge_sepolicy.py (PROPERTY_CONTEXTS). Two labels were
+    # tried and both fail:
+    #
+    #   * ro.enable.native.bridge.* / ro.ndk_translation.version are
+    #     system_public_prop/default_prop, and a property_contexts file under
+    #     device/ is treated as VENDOR policy: check_prop_prefix (part of the
+    #     vendor_property_contexts soong module) rejects every non-vendor
+    #     prefix with "violations found: ... not properly namespaced", which
+    #     VTS enforces. Writing them here hard-fails the build once the vendor
+    #     property check runs.
+    #
+    #   * ro.dalvik.* is dalvik_prop (already labelled by AOSP's own
+    #     system/sepolicy, exported as system_public_prop), so a duplicate
+    #     vendor-side label is neither needed nor allowed.
+    #
+    # An unlabelled property falls back to default_prop in property_service
+    # (BuildTrie), which is exactly what the bridge needs at runtime. Keep the
+    # file (empty) so the module structure stays uniform across bridges.
     props = textwrap.dedent(
         """\
-        # EasyDroid native bridge properties.
-        ro.dalvik.vm.                u:object_r:dalvik_prop:s0
-        ro.enable.native.bridge.     u:object_r:default_prop:s0
-        ro.ndk_translation.version   u:object_r:default_prop:s0
+        # EasyDroid native bridge: intentionally no property_contexts entries.
+        #
+        # See scripts/write_bridge_sepolicy.py. Unlabelled properties default to
+        # default_prop, and a property_contexts file under device/ is subject to
+        # the VENDOR property namespace rules, which reject `ro.enable.*`.
         """
     )
     (policy_dir / "property_contexts").write_text(props, encoding="utf-8")
