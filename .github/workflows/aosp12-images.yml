@@ -194,6 +194,11 @@ jobs:
       # Host dependencies
       # ---------------------------------------------------------------------
       - name: Install build dependencies
+        env:
+          # `needrestart` otherwise pauses apt to ask which services to restart
+          # (and prints a long deferred-restart list) on every run.
+          NEEDRESTART_MODE: a
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
           # Ubuntu 22.04 has no libncurses5/libtinfo5 and no python2, both of
@@ -211,8 +216,9 @@ jobs:
           # `prepare` renders the boot animation and wallpaper with Pillow, and
           # reads the declarative patch descriptions with PyYAML. Without these
           # it dies immediately with "Pillow is required" before any build.
-          python3 -m pip install --no-cache-dir --break-system-packages \
-            pillow pyyaml
+          # No --break-system-packages: that flag only exists on Ubuntu 23.04+,
+          # and this runner is 22.04, where pip rejects it with exit 2.
+          python3 -m pip install --no-cache-dir pillow pyyaml
           # libncurses.so.5 for the old RenderScript clang. AOSP runs compiles
           # under `env -i`, so LD_LIBRARY_PATH cannot help; the link must live in
           # a default loader path.
