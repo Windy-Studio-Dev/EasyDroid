@@ -208,6 +208,11 @@ jobs:
             liblz4-tool libssl-dev libxml2 libxml2-utils lz4 pngcrush rsync \
             schedtool squashfs-tools xsltproc zip zlib1g-dev python3 unzip \
             openjdk-11-jdk-headless libncurses-dev
+          # `prepare` renders the boot animation and wallpaper with Pillow, and
+          # reads the declarative patch descriptions with PyYAML. Without these
+          # it dies immediately with "Pillow is required" before any build.
+          python3 -m pip install --no-cache-dir --break-system-packages \
+            pillow pyyaml
           # libncurses.so.5 for the old RenderScript clang. AOSP runs compiles
           # under `env -i`, so LD_LIBRARY_PATH cannot help; the link must live in
           # a default loader path.
