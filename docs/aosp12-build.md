@@ -155,7 +155,10 @@ successfully on the same runner class:
      ninja started (`Read-only file system`), and `USE_CCACHE=1` turned that
      into a failure of every compile. The step compiles a tiny probe through
      ccache and disables ccache for the run if the probe fails.
-     `scripts/aosp12-build.sh` has a writability guard for local builds too.
+     `scripts/aosp12-build.sh` has a writability guard for local builds too,
+     and if ccache still fails inside ninja it detaches ccache and retries
+     the same `make` (ninja resumes from what it already built) so a broken
+     cache cannot abort the whole compile.
 
 4. **One target per run.** `EASYDROID_TARGETS` narrows `make` to a single goal.
    Use `vendor_bootimage` for a fast pipeline check: `bootimage` is deliberately

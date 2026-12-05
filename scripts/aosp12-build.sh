@@ -509,7 +509,28 @@ EASYDROID_TARGETS="${EASYDROID_TARGETS//vendor_bootimage/vendorbootimage}"
 
 # Word splitting is intentional: this is a list of make targets.
 # shellcheck disable=SC2086
-make -j"${EASYDROID_JOBS}" ${EASYDROID_TARGETS}
+#
+# On GitHub-hosted runners ccache has failed three times inside ninja with
+#   ccache: error: Failed to create temporary file ...: Read-only file system
+# (runs 47484772175, 47486886847, 47488769820), even though a standalone
+# `ccache gcc` probe in a workflow step succeeds. USE_CCACHE=1 prefixes EVERY
+# clang call, so that single error aborts the whole build. Keep the log and,
+# when the failure is ccache's, retry the same make with ccache detached;
+# ninja resumes from everything it already built. Any other error propagates.
+BUILD_LOG="${EASYDROID_AOSP_DIR}/../easydroid-build.log"
+set +e
+make -j"${EASYDROID_JOBS}" ${EASYDROID_TARGETS} 2>&1 | tee "${BUILD_LOG}"
+MAKE_RC=${PIPESTATUS[0]}
+set -e
+if [ "${MAKE_RC}" -ne 0 ]; then
+    if [ -n "${USE_CCACHE:-}" ] && grep -q "ccache: error" "${BUILD_LOG}"; then
+        easydroid_log "ccache failed inside ninja; retrying without ccache"
+        unset USE_CCACHE CCACHE_EXEC
+        make -j"${EASYDROID_JOBS}" ${EASYDROID_TARGETS}
+    else
+        exit "${MAKE_RC}"
+    fi
+fi
 
 # --- 6. collect -----------------------------------------------------------
 
