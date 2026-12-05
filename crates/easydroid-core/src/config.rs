@@ -62,36 +62,6 @@ pub enum AccelKind {
     Tcg,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum TranslationLayer {
-    #[default]
-    #[serde(alias = "none")]
-    None,
-    Houdini,
-    #[serde(rename = "libndk", alias = "lib_ndk", alias = "ndk")]
-    LibNdk,
-}
-
-impl TranslationLayer {
-    /// Directory name used under `<data>/translation/`.
-    pub fn directory_name(self) -> Option<&'static str> {
-        match self {
-            Self::None => None,
-            Self::Houdini => Some("houdini"),
-            Self::LibNdk => Some("libndk"),
-        }
-    }
-
-    pub fn display_name(self) -> &'static str {
-        match self {
-            Self::None => "None",
-            Self::Houdini => "libhoudini (Intel)",
-            Self::LibNdk => "libndk (Google)",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Resolution {
@@ -139,7 +109,6 @@ pub struct AppConfig {
     pub resolution: Resolution,
     pub renderer: RendererKind,
     pub accel: AccelKind,
-    pub translation_layer: TranslationLayer,
     pub adb_port: u16,
     pub headless: bool,
     /// Overrides the bundled `qemu-system-x86_64.exe` location.
@@ -253,7 +222,6 @@ impl Default for AppConfig {
             resolution: Resolution::default(),
             renderer: RendererKind::default(),
             accel: AccelKind::default(),
-            translation_layer: TranslationLayer::default(),
             adb_port: DEFAULT_ADB_PORT,
             headless: false,
             qemu_path: None,
@@ -445,7 +413,6 @@ mod tests {
         assert_eq!(config.adb_port, DEFAULT_ADB_PORT);
         assert_eq!(config.renderer, RendererKind::Angle);
         assert_eq!(config.accel, AccelKind::Whpx);
-        assert_eq!(config.translation_layer, TranslationLayer::None);
     }
 
     #[test]
@@ -453,7 +420,6 @@ mod tests {
         let config = AppConfig::default();
         let json = serde_json::to_string(&config).expect("serialize");
         assert!(json.contains("\"ramMb\""));
-        assert!(json.contains("\"translationLayer\""));
         let back: AppConfig = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, config);
     }
@@ -500,14 +466,5 @@ mod tests {
         }
         .validate()
         .is_err());
-    }
-
-    #[test]
-    fn translation_layer_names_match_installer_layout() {
-        assert_eq!(TranslationLayer::Houdini.directory_name(), Some("houdini"));
-        assert_eq!(TranslationLayer::LibNdk.directory_name(), Some("libndk"));
-        assert_eq!(TranslationLayer::None.directory_name(), None);
-        let parsed: TranslationLayer = serde_json::from_str("\"libndk\"").expect("libndk");
-        assert_eq!(parsed, TranslationLayer::LibNdk);
     }
 }

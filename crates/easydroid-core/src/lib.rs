@@ -6,6 +6,7 @@
 //! launch specification and process control.
 
 mod config;
+mod cpu;
 mod emulator;
 mod error;
 mod input;
@@ -14,9 +15,9 @@ mod paths;
 mod scrcpy;
 
 pub use config::{
-    AccelKind, AppConfig, RendererKind, Resolution, StorageConfig, TranslationLayer,
-    DEFAULT_ADB_PORT,
+    AccelKind, AppConfig, RendererKind, Resolution, StorageConfig, DEFAULT_ADB_PORT,
 };
+pub use cpu::{detect_cpu_vendor, CpuVendor};
 pub use emulator::{
     adb_serial, build_launch_spec, DisplayCaps, DisplayDevice, EmulatorProcess, EmulatorStatus,
     LaunchSpec, BOOT_CMDLINE, EMULATOR_CONSOLE_PORT,

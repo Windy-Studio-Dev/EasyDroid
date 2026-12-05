@@ -66,6 +66,8 @@ pub struct EnvironmentInfo {
     pub scrcpy: ScrcpyInfo,
     /// Proxy that downloads will use, when one is configured.
     pub proxy: Option<String>,
+    /// Detected host CPU vendor (`intel` / `amd` / `other`).
+    pub cpu_vendor: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -304,12 +306,15 @@ pub async fn bootstrap_components(
     // these images under WHPX (`Unexpected VP exit code 4`), so this component
     // is not optional: without it the Start button always fails.
     let needs_emulator = !state.paths.emulator_binary().is_file();
-    let config = state.config()?;
     // Only download a layer when nothing usable is on disk. This used to key off
     // the configured value, which defaults to `none`, so the layer was fetched
     // again on every Start even though it was already installed.
     let needs_translation = env.translation_layer_files == 0;
-    let kind = config.translation_layer;
+    // The translation layer is picked from the host CPU, not a config option:
+    // AMD hosts get libndk, Intel hosts get libhoudini. (The image variants
+    // that bake these layers in are still being built; until they are ready,
+    // the standalone layer is downloaded here so a fresh install still works.)
+    let vendor = easydroid_core::detect_cpu_vendor();
 
     tauri::async_runtime::spawn_blocking(move || {
         let emit = |component: &str, stage: &str, percent: u8| {
@@ -346,8 +351,8 @@ pub async fn bootstrap_components(
         }
 
         if needs_translation {
-            let component = match kind {
-                easydroid_core::TranslationLayer::LibNdk => easydroid_images::ComponentKind::LibNdk,
+            let component = match vendor {
+                easydroid_core::CpuVendor::Amd => easydroid_images::ComponentKind::LibNdk,
                 _ => easydroid_images::ComponentKind::Houdini,
             };
             emit(component.as_str(), "downloading", 15);
@@ -519,6 +524,25 @@ fn proxy_from_environment() -> Option<String> {
         }
     }
     None
+}
+
+/// Build a blocking HTTP client for downloads that honours the configured proxy
+/// (EASYDROID_PROXY first, then the standard HTTPS_PROXY / HTTP_PROXY), so a
+/// local clash instance can accelerate slow mirrors.
+fn download_client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
+    let mut builder = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs));
+    if let Some(proxy) = proxy_from_environment() {
+        match reqwest::Proxy::all(&proxy) {
+            Ok(configured) => {
+                builder = builder.proxy(configured);
+            }
+            Err(error) => eprintln!("ignoring unusable proxy {proxy}: {error}"),
+        }
+    }
+    builder
+        .build()
+        .map_err(|error| format!("could not create the HTTP client: {error}"))
 }
 
 /// Show the always-on-top key overlay over the emulator surface.
@@ -1103,10 +1127,7 @@ fn download_image_archive(url: &str) -> Result<PathBuf, String> {
     if !url.starts_with("https://") {
         return Err("Image downloads must use an absolute HTTPS URL.".into());
     }
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(3600))
-        .build()
-        .map_err(|error| format!("could not create the HTTP client: {error}"))?;
+    let client = download_client(3600)?;
     let response = client
         .get(url)
         .send()
@@ -1202,10 +1223,7 @@ fn download_translation_archive(url: &str) -> Result<PathBuf, String> {
     if !url.starts_with("https://") {
         return Err("Translation-layer downloads must use an absolute HTTPS URL.".into());
     }
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(900))
-        .build()
-        .map_err(|error| format!("could not create the HTTP client: {error}"))?;
+    let client = download_client(900)?;
     let response = client
         .get(url)
         .send()
@@ -1242,22 +1260,12 @@ fn download_translation_archive(url: &str) -> Result<PathBuf, String> {
 
 /// Which translation layer is actually unpacked, and where.
 ///
-/// The configured value is only a *preference*; the directory on disk is the
-/// truth. Looking up only the preferred name meant an already-installed layer
-/// was reported as missing whenever the config still said `none`, and the
-/// bootstrap then re-downloaded it on every Start.
+/// The layer is chosen by the host CPU, but the directory on disk is the truth:
+/// scanning for any known layer name means an already-installed layer is never
+/// reported as missing and re-downloaded on every Start.
 fn installed_translation_layer(state: &AppState) -> (Option<PathBuf>, Option<String>) {
     let base = state.paths.translation_dir();
-    // Prefer the configured layer when it is present.
-    if let Ok(config) = state.config() {
-        if let Some(name) = config.translation_layer.directory_name() {
-            let candidate = base.join(name);
-            if has_layer_files(&candidate) {
-                return (Some(candidate), Some(name.to_string()));
-            }
-        }
-    }
-    // Otherwise take whatever is on disk.
+    // Take whatever is on disk.
     for name in ["houdini", "libndk"] {
         let candidate = base.join(name);
         if has_layer_files(&candidate) {
@@ -1356,6 +1364,7 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
         },
         scrcpy,
         proxy: proxy_from_environment(),
+        cpu_vendor: easydroid_core::detect_cpu_vendor().as_str().to_string(),
     })
 }
 
@@ -1719,7 +1728,7 @@ fn build_report_meta(state: &AppState, config: &AppConfig, meta: Option<Value>) 
         });
         device
             .entry("translation_layer".to_string())
-            .or_insert_with(|| json!(config.translation_layer.display_name()));
+            .or_insert_with(|| json!(easydroid_core::detect_cpu_vendor().translation_layer()));
         device.entry("system_image".to_string()).or_insert_with(|| {
             json!(config
                 .resolved_images_dir(&state.paths)
@@ -1834,10 +1843,7 @@ fn download_component(url: &str, tag: &str) -> Result<PathBuf, String> {
     if !url.starts_with("https://") {
         return Err("downloads must use HTTPS".into());
     }
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .build()
-        .map_err(|error| format!("could not create the HTTP client: {error}"))?;
+    let client = download_client(1800)?;
     let response = client
         .get(url)
         .send()

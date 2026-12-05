@@ -2,6 +2,8 @@
 // Copyright (c) 2026 EasyDroid contributors
 
 import "./styles.css";
+import windystudioLogo from "./assets/windystudio-logo.png";
+import windystudioPoster from "./assets/windystudio-poster.png";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
@@ -513,6 +515,7 @@ function aboutPage(): string {
 
   <section class="card p-6 mb-4 about-hero">
     <div class="flex items-center gap-4">
+      <img src="${windystudioLogo}" alt="${esc(t("about.studio"))}" class="w-12 h-12 rounded-xl object-contain bg-white p-1 shrink-0" />
       <div class="text-[20px] font-semibold tracking-tight leading-none">
         <span class="text-content">Easy</span><span class="bg-gradient-to-r from-accent to-info bg-clip-text text-transparent">Droid</span>
       </div>
@@ -522,6 +525,14 @@ function aboutPage(): string {
     <div class="flex flex-wrap gap-2 mt-4">
       <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/EasyDroid" target="_blank" rel="noreferrer">${esc(t("about.repo"))}</a>
       <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/EasyDroid/issues/new" target="_blank" rel="noreferrer">${esc(t("about.feedback"))}</a>
+    </div>
+  </section>
+
+  <section class="card overflow-hidden mb-4">
+    <img src="${windystudioPoster}" alt="${esc(t("about.studio"))}" class="w-full h-auto block" />
+    <div class="px-5 py-3 flex items-center justify-between gap-3 border-t border-[rgb(var(--surface-border))]">
+      <span class="text-[13px] font-semibold text-content">${esc(t("about.studio"))}</span>
+      <span class="text-[12px] text-content-muted text-right">${esc(t("about.studioSlogan"))}</span>
     </div>
   </section>
 
@@ -753,9 +764,6 @@ function attachModal(): void {
       },
       renderer: (byId<HTMLSelectElement>("cfg-renderer")?.value ?? cfg.renderer) as AppConfig["renderer"],
       accel: (byId<HTMLSelectElement>("cfg-accel")?.value ?? cfg.accel) as AppConfig["accel"],
-      // The ARM translation layer is baked into the system image by CI now,
-      // so there is no runtime selection to persist.
-      translationLayer: cfg.translationLayer,
       adbPort: num("cfg-adb", cfg.adbPort),
       storage: {
         // `0` is the automatic sentinel the backend understands.

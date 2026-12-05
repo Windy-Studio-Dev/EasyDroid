@@ -271,9 +271,10 @@ fn build_qemu_args(
     let initrd = images.join("initrd.img");
     if kernel.is_file() {
         let mut cmdline = BOOT_CMDLINE.to_string();
-        if let Some(layer) = config.translation_layer.directory_name() {
-            cmdline.push_str(&format!(" easydroid.translation={layer}"));
-        }
+        // The translation layer is chosen from the host CPU, not a config
+        // option: AMD hosts use libndk, Intel hosts use libhoudini.
+        let layer = crate::cpu::detect_cpu_vendor().translation_layer();
+        cmdline.push_str(&format!(" easydroid.translation={layer}"));
         push_pair(args, "-kernel", &kernel.to_string_lossy());
         if initrd.is_file() {
             push_pair(args, "-initrd", &initrd.to_string_lossy());

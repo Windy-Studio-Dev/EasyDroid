@@ -3,7 +3,8 @@
 
 export type RendererKind = "angle" | "vulkan" | "software";
 export type AccelKind = "whpx" | "tcg";
-export type TranslationLayer = "none" | "houdini" | "libndk";
+/** Detected host CPU vendor, used to pick the translation-layer image variant. */
+export type CpuVendor = "intel" | "amd" | "other";
 
 export interface Resolution {
   width: number;
@@ -136,7 +137,6 @@ export interface AppConfig {
   resolution: Resolution;
   renderer: RendererKind;
   accel: AccelKind;
-  translationLayer: TranslationLayer;
   adbPort: number;
   headless: boolean;
   qemuPath: string | null;
@@ -207,6 +207,7 @@ export interface EnvironmentInfo {
   adb: AdbInfo;
   scrcpy: ScrcpyInfo;
   proxy: string | null;
+  cpuVendor: CpuVendor;
 }
 
 export interface PluginManifest {
@@ -273,14 +274,6 @@ export interface ReportPayload {
   markdown: string;
   jsonPath: string;
   markdownPath: string;
-}
-
-export interface TranslationInstallResult {
-  kind: string;
-  directory: string;
-  manifestPath: string;
-  files: string[];
-  archiveSha256: string;
 }
 
 export interface ImageInstallResult {
