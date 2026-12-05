@@ -9,8 +9,9 @@
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
 An open-source Android emulator: QEMU for virtualization, ANGLE for OpenGL ES
-rendering, LineageOS as the guest, the device shown in its **own window** via
-scrcpy, and a MuMu-style key-mapping overlay.
+rendering, AOSP 12 as the guest, the device shown directly in QEMU's **own
+window**, and a MuMu-style key-mapping overlay. The adb channel can be switched
+on or off; with adb off, input is injected through QEMU's QMP monitor.
 
 [中文](README.md) · [Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
 
@@ -45,8 +46,8 @@ pnpm --dir apps/desktop build
 | --- | --- |
 | Virtualization | QEMU + WHPX |
 | Rendering | ANGLE (OpenGL ES → Direct3D 11) |
-| Display | scrcpy in its own resizable window |
-| Key mapping | global hooks + `adb shell input`; the overlay only draws |
+| Display | QEMU's own SDL window, resizable |
+| Key mapping | global hooks; injected via `adb shell input` when adb is on, via the QEMU QMP monitor when off; the overlay only draws |
 | Plugins | local folders + declared permissions, token checked per call |
 | Crash reports | log/tombstone parsing, redaction, classification |
 | UI | Rust + Tauri 2, TypeScript, light/dark and zh/en |
@@ -86,7 +87,7 @@ it as well.
 - EasyDroid source: **GPL-2.0-or-later**, see [`LICENSE`](LICENSE).
 - The **name and logo are not licensed as trademarks**; forks must be rebranded.
   See [`TRADEMARK.md`](TRADEMARK.md).
-- Third-party components (QEMU, ANGLE, LineageOS, Tauri, scrcpy, …) keep their
+- Third-party components (QEMU, ANGLE, AOSP, Tauri, …) keep their
   own licenses. See [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md)
   and [`docs/licensing.md`](docs/licensing.md).
 - libhoudini / libndk are proprietary and never redistributed here.
@@ -106,8 +107,9 @@ authors and maintainers:
 - **[Google Android Emulator](https://developer.android.com/studio/run/emulator)** —
   its QEMU fork is currently the only implementation that boots these images
   under WHPX.
-- **[scrcpy](https://github.com/Genymobile/scrcpy)** — by Romain Vimont (rom1v)
-  and contributors; the separate device window is entirely its work.
+- **[QEMU QMP](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)** — with
+  adb off, keys and touches are injected into the virtual keyboard/tablet via the
+  monitor's `input-send-event`.
 - **[ANGLE](https://github.com/google/angle)** — translates OpenGL ES to Direct3D.
 - **[LineageOS](https://lineageos.org/)** and **[AOSP](https://source.android.com/)** —
   the guest system.

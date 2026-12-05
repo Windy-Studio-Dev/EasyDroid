@@ -9,9 +9,12 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
-use easydroid_core::{build_launch_spec, AppConfig, CoreError, EmulatorStatus, ScrcpyInfo};
+use easydroid_core::{
+    build_launch_spec, AppConfig, CoreError, EmulatorStatus, InputSink,
+};
 use easydroid_images::install_archive as install_images;
 use easydroid_plugin::{
     resolve_asset, InstalledPlugin, Permission, PluginCatalog, SUPPORTED_API_VERSION,
@@ -35,7 +38,6 @@ pub struct DirsInfo {
     pub reports: String,
     pub translation: String,
     pub qemu: String,
-    pub scrcpy: String,
 }
 
 /// What the UI needs to know about adb.
@@ -63,7 +65,6 @@ pub struct EnvironmentInfo {
     pub translation_layer_name: Option<String>,
     pub adb_port: u16,
     pub adb: AdbInfo,
-    pub scrcpy: ScrcpyInfo,
     /// Proxy that downloads will use, when one is configured.
     pub proxy: Option<String>,
     /// Detected host CPU vendor (`intel` / `amd` / `other`).
@@ -154,19 +155,20 @@ fn resolve_adb() -> Option<PathBuf> {
     easydroid_core::resolve_adb()
 }
 
-/// Send one Android key event to the running emulator over adb. Only
-/// `KEYCODE_*` identifiers are accepted, so the argument can never turn into a
-/// shell injection.
+/// Send one Android key event to the running emulator. Only `KEYCODE_*`
+/// identifiers are accepted, so the argument can never turn into a shell
+/// injection. The gesture backend is adb when the channel is on and QEMU's
+/// QMP monitor otherwise; both live in the shared input slot.
 #[tauri::command]
 pub fn inject_key(state: State<'_, AppState>, keycode: String) -> Result<(), String> {
     easydroid_core::validate_keycode(&keycode).map_err(|error| error.to_string())?;
-    let serial = state.adb_serial()?;
-    let adb = resolve_adb().ok_or_else(|| {
-        "adb was not found; install Android platform-tools or set EASYDROID_ADB".to_string()
-    })?;
-    let mut input = state.adb()?;
-    input.set_target(adb, serial);
-    input.keyevent(&keycode).map_err(|error| error.to_string())
+    let mut slot = state.input()?;
+    let backend = slot
+        .as_mut()
+        .ok_or_else(|| "the emulator is not running".to_string())?;
+    backend
+        .keyevent(&keycode)
+        .map_err(|error| error.to_string())
 }
 
 /// Inject one gesture produced by the key overlay.
@@ -183,17 +185,15 @@ pub fn inject_gesture(
     let config = state.config()?;
     let width = config.resolution.width;
     let height = config.resolution.height;
-    let serial = state.adb_serial()?;
-    let adb = resolve_adb().ok_or_else(|| {
-        "adb was not found; install Android platform-tools or set EASYDROID_ADB".to_string()
-    })?;
-    let mut input = state.adb()?;
-    input.set_target(adb, serial);
+    let mut slot = state.input()?;
+    let backend = slot
+        .as_mut()
+        .ok_or_else(|| "the emulator is not running".to_string())?;
     match kind.as_str() {
-        "tap" => input
+        "tap" => backend
             .tap(width, height, x, y)
             .map_err(|error| error.to_string()),
-        "swipe" => input
+        "swipe" => backend
             .swipe(
                 width,
                 height,
@@ -216,6 +216,34 @@ pub struct AdbReady {
 
 #[tauri::command]
 pub fn adb_ready(state: State<'_, AppState>) -> AdbReady {
+    let config = match state.config() {
+        Ok(config) => config,
+        Err(error) => {
+            return AdbReady {
+                ready: false,
+                message: error,
+            }
+        }
+    };
+
+    // With the adb channel off, input goes through the QEMU monitor; "ready"
+    // then means the monitor connection is up and the guest is booting.
+    if !config.adb_enabled {
+        let ready = state
+            .input()
+            .map(|slot| slot.is_some())
+            .unwrap_or(false);
+        state.hotkeys.set_adb_ready(ready);
+        return AdbReady {
+            ready,
+            message: if ready {
+                "QEMU monitor input ready".into()
+            } else {
+                "QEMU monitor input is not connected yet".into()
+            },
+        };
+    }
+
     let Some(adb) = resolve_adb() else {
         return AdbReady {
             ready: false,
@@ -372,8 +400,9 @@ pub async fn bootstrap_components(
     .map_err(|error| format!("bootstrap task failed: {error}"))?
 }
 
-/// Where the emulator window is drawn. `scrcpy` means the guest surface lives
-/// in scrcpy's own top-level window; `qemu` means QEMU opened an SDL window.
+/// Where the emulator window is drawn. The only mode now is QEMU's own SDL
+/// window; the value is kept as a struct so the frontend can render the state
+/// without changing its call shape.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayResult {
@@ -383,79 +412,21 @@ pub struct DisplayResult {
     pub message: String,
 }
 
-/// Show the emulator in its own window.
+/// Track the QEMU window with the key overlay.
 ///
-/// Preferred path: scrcpy, which streams the framebuffer over adb into a
-/// resizable native window. If scrcpy is unavailable the caller keeps QEMU's
-/// own SDL window, so this returns `launched: false` with an explanation rather
-/// than failing the boot.
+/// The device is shown in QEMU's own SDL window (`-display sdl,gl=es`), so
+/// there is nothing extra to launch: this command just attaches the always-on-
+/// top overlay to the running emulator's window and starts tracking it.
 #[tauri::command]
-pub async fn open_display(
-    state: State<'_, AppState>,
-    app: tauri::AppHandle,
-) -> Result<DisplayResult, String> {
-    let config = state.config()?;
-    if state.emulator_status()?.pid.is_none() {
+pub fn open_display(state: State<'_, AppState>, app: tauri::AppHandle) -> Result<DisplayResult, String> {
+    let status = state.emulator_status()?;
+    let Some(pid) = status.pid else {
         return Ok(DisplayResult {
             launched: false,
             mode: "none".into(),
             pid: None,
             message: "the emulator is not running".into(),
         });
-    }
-    let Some(scrcpy) = easydroid_core::resolve_scrcpy(config.scrcpy_path.as_deref(), &state.paths)
-    else {
-        return Ok(DisplayResult {
-            launched: false,
-            mode: "qemu".into(),
-            pid: None,
-            message: "scrcpy was not found; using the emulator's own window".into(),
-        });
-    };
-
-    let serial = state.adb_serial()?;
-    // Wait for adbd, but only for a bounded time: a guest that never comes up
-    // must produce a clear message rather than a UI that looks frozen.
-    let mut online = false;
-    if let Some(adb_path) = resolve_adb() {
-        for _ in 0..20 {
-            if easydroid_core::device_online(&adb_path, &serial) {
-                online = true;
-                break;
-            }
-            tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_millis(500)))
-                .await
-                .map_err(|error| format!("wait task failed: {error}"))?;
-        }
-    }
-    if !online {
-        return Ok(DisplayResult {
-            launched: false,
-            mode: "qemu".into(),
-            pid: None,
-            message: format!(
-                "设备尚未在 adb 中上线（{serial}），已跳过 scrcpy。请确认 adb 可用且系统已启动完成"
-            ),
-        });
-    }
-
-    let args = easydroid_core::build_scrcpy_args(
-        &serial,
-        "EasyDroid",
-        Some(
-            config
-                .resolution
-                .width
-                .min(config.resolution.height)
-                .max(720),
-        ),
-    );
-    let pid = {
-        let mut display = state.display()?;
-        display.stop();
-        display
-            .start(&scrcpy, &args, state.paths.root())
-            .map_err(|error| error.to_string())?
     };
 
     // The overlay only makes sense once there is a window to track.
@@ -469,41 +440,22 @@ pub async fn open_display(
 
     Ok(DisplayResult {
         launched: true,
-        mode: "scrcpy".into(),
+        mode: "qemu".into(),
         pid: Some(pid),
-        message: "scrcpy window started".into(),
+        message: "QEMU window tracked".into(),
     })
 }
 
-/// Close the display window (and therefore the visible emulator surface).
+/// Close the display overlay (the QEMU window itself is owned by the emulator
+/// process and ends when the emulator stops).
 #[tauri::command]
 pub fn close_display(state: State<'_, AppState>) -> Result<DisplayResult, String> {
-    state.display()?.stop();
     state.overlay.clear();
     Ok(DisplayResult {
         launched: false,
         mode: "none".into(),
         pid: None,
         message: "display closed".into(),
-    })
-}
-
-/// Download the pinned scrcpy release into the data directory.
-#[tauri::command]
-pub async fn install_scrcpy(state: State<'_, AppState>) -> Result<ScrcpyInfo, String> {
-    let paths = state.paths.clone();
-    let proxy = proxy_from_environment();
-    let binary = tauri::async_runtime::spawn_blocking(move || {
-        easydroid_core::install_scrcpy(&paths, proxy.as_deref())
-    })
-    .await
-    .map_err(|error| format!("download task failed: {error}"))?
-    .map_err(|error| error.to_string())?;
-    Ok(easydroid_core::ScrcpyInfo {
-        version: Some(easydroid_core::SCRCPY_VERSION.to_string()),
-        present: true,
-        bundled: true,
-        path: Some(binary.display().to_string()),
     })
 }
 
@@ -1298,7 +1250,6 @@ fn collect_app_info(state: &AppState) -> Result<AppInfo, String> {
         reports: display(&state.paths.reports_dir()),
         translation: display(&state.paths.translation_dir()),
         qemu: display(&config.resolved_qemu_path(&state.paths)),
-        scrcpy: display(&state.paths.scrcpy_dir()),
     };
     let environment = probe_environment(state, &config)?;
     Ok(AppInfo {
@@ -1341,7 +1292,6 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
         .as_deref()
         .map(|path| easydroid_core::device_online(path, &serial))
         .unwrap_or(false);
-    let scrcpy = easydroid_core::probe_scrcpy(config.scrcpy_path.as_deref(), &state.paths);
 
     Ok(EnvironmentInfo {
         qemu_path: display(&qemu),
@@ -1362,7 +1312,6 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
             serial,
             device_online,
         },
-        scrcpy,
         proxy: proxy_from_environment(),
         cpu_vendor: easydroid_core::detect_cpu_vendor().as_str().to_string(),
     })
@@ -1394,39 +1343,77 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     repair_userdata(state, &config, &spec)?;
 
     let mut emulator = state.emulator()?;
+    let qmp_port = spec.qmp_port;
     let pid = emulator.start(spec).map_err(|error| error.to_string())?;
 
     // QEMU validates its command line *after* the process is spawned, so a bad
     // argument shows up as an immediate exit rather than a spawn error. Without
-    // this check the UI reported "started" for a process that had already died,
-    // and the scrcpy step then waited 30 s for adb that would never appear —
-    // which is what looked like a freeze.
+    // this check the UI reported "started" for a process that had already died
+    // — which is what looked like a freeze.
     if let Err(message) = confirm_still_running(state, pid, &log_path) {
         let _ = emulator.stop();
         return Err(message);
     }
 
     // Point input injection at this device and arm the global hooks. Both are
-    // best-effort: a missing adb must not stop the emulator from booting.
-    if let Some(adb) = resolve_adb() {
-        let serial = serial.clone();
-        if let Ok(mut input) = state.adb() {
-            input.set_target(adb.clone(), serial.clone());
+    // best-effort and — crucially — *optional*: with the adb channel off, or
+    // when no adb binary exists, the emulator still boots and its own SDL
+    // window still works. The key overlay then shows its offline state.
+    let surface = crate::hotkeys::Surface {
+        width: config.resolution.width,
+        height: config.resolution.height,
+    };
+    state
+        .hotkeys
+        .update_scheme(crate::hotkeys::CompiledScheme::from_config(
+            &config.key_map,
+            true,
+            surface,
+        ));
+
+    if config.adb_enabled {
+        // adb backend: long-lived `adb shell` session keyed to this device.
+        if let Some(adb) = resolve_adb() {
+            let serial = serial.clone();
+            let mut injector = easydroid_core::AdbInput::new();
+            injector.set_target(adb.clone(), serial);
+            state
+                .set_input(Box::new(injector))
+                .map_err(|error| format!("could not arm input injection: {error}"))?;
+            let _ = state.hotkeys.start(Arc::clone(&state.input));
+        } else {
+            // No adb binary: don't fake readiness; the overlay reports offline.
+            state.hotkeys.set_adb_ready(false);
         }
-        let mut injector = easydroid_core::AdbInput::new();
-        injector.set_target(adb, serial);
-        let surface = crate::hotkeys::Surface {
-            width: config.resolution.width,
-            height: config.resolution.height,
-        };
-        state
-            .hotkeys
-            .update_scheme(crate::hotkeys::CompiledScheme::from_config(
-                &config.key_map,
-                true,
-                surface,
+    } else if let Some(port) = qmp_port {
+        // QMP backend: the key overlay injects through QEMU's monitor. Input
+        // works as soon as QEMU listens; poll briefly so a fast boot doesn't
+        // miss the first taps.
+        let mut connected = false;
+        for attempt in 0..50u32 {
+            if easydroid_core::QmpInput::connect(port).is_ok() {
+                connected = true;
+                break;
+            }
+            if emulator.status().pid.is_none() {
+                break; // QEMU died while we were waiting
+            }
+            std::thread::sleep(Duration::from_millis(
+                100u64.min(20 * attempt as u64 + 20),
             ));
-        let _ = state.hotkeys.start(injector);
+        }
+        if connected {
+            let mut injector = easydroid_core::QmpInput::connect(port)
+                .map_err(|error| format!("could not connect the QEMU monitor: {error}"))?;
+            let _ = injector.keyevent("KEYCODE_WAKEUP");
+            state
+                .set_input(Box::new(injector))
+                .map_err(|error| format!("could not arm input injection: {error}"))?;
+            let _ = state.hotkeys.start(Arc::clone(&state.input));
+        } else {
+            // QEMU never opened the monitor; the overlay reports offline.
+            state.hotkeys.set_adb_ready(false);
+        }
     }
 
     Ok(StartResult {
@@ -1555,12 +1542,19 @@ fn provision_cache_image(spec: &easydroid_core::LaunchSpec) -> Result<(), String
 }
 
 fn stop_emulator_impl(state: &AppState) -> Result<EmulatorStatus, String> {
-    state.display()?.stop();
+    // QEMU's own window dies with the process; only the overlay needs clearing.
     state.overlay.clear();
     state.hotkeys.stop();
-    if let Ok(mut input) = state.adb() {
-        input.reset();
+    // Drop the gesture backend (adb session / QMP connection) so it cannot
+    // injection into a guest that is going away.
+    {
+        let mut slot = state
+            .input
+            .lock()
+            .map_err(|_| "internal input lock is poisoned; restart EasyDroid")?;
+        *slot = None;
     }
+    state.hotkeys.set_adb_ready(false);
     let mut emulator = state.emulator()?;
     match emulator.stop() {
         Ok(()) => Ok(emulator.status()),

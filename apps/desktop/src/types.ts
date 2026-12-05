@@ -138,13 +138,13 @@ export interface AppConfig {
   renderer: RendererKind;
   accel: AccelKind;
   adbPort: number;
+  /** When false the adb server is never started and no port is forwarded. */
+  adbEnabled: boolean;
   headless: boolean;
   qemuPath: string | null;
   imageDir: string | null;
   extraQemuArgs: string[];
   keyMap: KeyMapConfig;
-  scrcpyPath: string | null;
-  useScrcpy: boolean;
   storage: StorageConfig;
   /** Android API level of the installed image (31 = Android 12). */
   androidApi: number;
@@ -178,14 +178,6 @@ export interface DirsInfo {
   reports: string;
   translation: string;
   qemu: string;
-  scrcpy: string;
-}
-
-export interface ScrcpyInfo {
-  path: string | null;
-  present: boolean;
-  version: string | null;
-  bundled: boolean;
 }
 
 export interface AdbInfo {
@@ -205,7 +197,6 @@ export interface EnvironmentInfo {
   translationLayerFiles: number;
   adbPort: number;
   adb: AdbInfo;
-  scrcpy: ScrcpyInfo;
   proxy: string | null;
   cpuVendor: CpuVendor;
 }

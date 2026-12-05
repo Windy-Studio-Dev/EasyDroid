@@ -136,21 +136,6 @@ impl AppPaths {
         self.root.join("translation")
     }
 
-    /// Downloaded scrcpy release (binaries + server jar).
-    pub fn scrcpy_dir(&self) -> PathBuf {
-        self.root.join("scrcpy")
-    }
-
-    /// The scrcpy executable, both for a downloaded copy and for the unpacked
-    /// release layout that keeps everything in one folder.
-    pub fn scrcpy_binary(&self) -> PathBuf {
-        self.scrcpy_dir().join(if cfg!(windows) {
-            "scrcpy.exe"
-        } else {
-            "scrcpy"
-        })
-    }
-
     /// The Android Emulator **launcher** inside the SDK layout.
     ///
     /// This is the program EasyDroid runs. The launcher — not the raw QEMU —
@@ -196,20 +181,21 @@ impl AppPaths {
         } else {
             "linux-x86_64"
         };
-        // The headless build is preferred: the device is shown by scrcpy, so a
-        // second window from the emulator would be redundant.
-        let headless = base.join(triple).join(if cfg!(windows) {
-            "qemu-system-x86_64-headless.exe"
-        } else {
-            "qemu-system-x86_64-headless"
-        });
-        if headless.is_file() {
-            return headless;
-        }
-        base.join(triple).join(if cfg!(windows) {
+        // The windowed build is preferred: the QEMU SDL window is the only
+        // display now that scrcpy is gone. The headless variant is kept as a
+        // fallback for machines whose QEMU cannot open a window.
+        let windowed = base.join(triple).join(if cfg!(windows) {
             "qemu-system-x86_64.exe"
         } else {
             "qemu-system-x86_64"
+        });
+        if windowed.is_file() {
+            return windowed;
+        }
+        base.join(triple).join(if cfg!(windows) {
+            "qemu-system-x86_64-headless.exe"
+        } else {
+            "qemu-system-x86_64-headless"
         })
     }
 
@@ -638,7 +624,6 @@ impl AppPaths {
             self.logs_dir(),
             self.reports_dir(),
             self.translation_dir(),
-            self.scrcpy_dir(),
         ] {
             self.create_dir(&dir)?;
         }

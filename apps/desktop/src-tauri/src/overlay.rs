@@ -3,10 +3,9 @@
 
 //! The always-on-top key overlay window.
 //!
-//! The emulator lives in its own top-level window (scrcpy's, or QEMU's SDL
-//! window when scrcpy is unavailable). We cannot paint into that window, so the
-//! overlay is a separate, transparent window that is kept glued to the guest
-//! window's client rectangle.
+//! The emulator lives in its own top-level window — QEMU's SDL window. We
+//! cannot paint into that window, so the overlay is a separate, transparent
+//! window that is kept glued to the guest window's client rectangle.
 //!
 //! The overlay is **display-only and fully click-through**: it is created with
 //! `WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE`, so the mouse goes

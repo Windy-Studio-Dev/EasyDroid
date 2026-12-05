@@ -34,7 +34,6 @@ const state = {
   bootstrap: null as { stage: string; percent: number } | null,
   polling: 0,
   crashSeen: false,
-  scrcpyBusy: false,
   dataLocation: null as import("./api").DataLocation | null,
 };
 
@@ -163,17 +162,24 @@ function deviceCard(): string {
 }
 
 /**
- * While the emulator runs, this row is the only key-mapping affordance in the
- * main window: a button that opens the floating panel over the device window.
- * Everything else happens there, exactly like MuMu.
+ * While the emulator runs, this row is the only display affordance in the
+ * main window: the device shows in QEMU's own SDL window, and this panel shows
+ * the adb channel state and the key-mapping entry point. Everything else
+ * happens over the device window, exactly like MuMu.
  */
 function displayPanel(): string {
   const env = state.info!.environment;
+  const cfg = state.info!.config;
   const running = state.info!.emulator.running;
   if (!running) return "";
 
-  const scrcpy = env.scrcpy;
-  const ready = scrcpy.present;
+  const adbText = cfg.adbEnabled
+    ? env.adb.present
+      ? env.adb.deviceOnline
+        ? `${env.adb.serial} · online`
+        : `${env.adb.serial} · ${t("keymap.adbOffline")}`
+      : t("keymap.noAdb")
+    : t("devices.adbOff");
 
   return `
   <div class="mt-4 rounded-xl border border-surface-border bg-surface-base p-3">
@@ -181,24 +187,15 @@ function displayPanel(): string {
       <span class="flex items-center gap-1.5 text-[12.5px] font-medium text-content">
         ${icon("monitor", 14)}${esc(t("devices.display"))}
       </span>
-      <span class="chip">${esc(scrcpy.version ?? (ready ? scrcpy.path ?? "" : t("devices.scrcpyMissing")))}</span>
+      <span class="chip">QEMU</span>
       <span class="ml-auto flex items-center gap-1.5">
-        ${
-          ready
-            ? `<button class="btn-ghost btn-sm" id="btn-open-display">${icon("monitor", 13)}${esc(t("devices.openDisplay"))}</button>
-               <button class="btn-primary btn-sm" id="btn-key-panel">${icon("keymap", 13)}${esc(t("devices.keyPanel"))}</button>`
-            : `<button class="btn-primary btn-sm" id="btn-download-scrcpy" ${state.scrcpyBusy ? "disabled" : ""}>${icon("download", 13)}${esc(state.scrcpyBusy ? t("devices.scrcpyDownloading") : t("devices.downloadScrcpy"))}</button>`
-        }
+        <button class="btn-ghost btn-sm" id="btn-open-display">${icon("monitor", 13)}${esc(t("devices.openDisplay"))}</button>
+        <button class="btn-primary btn-sm" id="btn-key-panel">${icon("keymap", 13)}${esc(t("devices.keyPanel"))}</button>
       </span>
     </div>
     <p class="text-[11.5px] text-content-faint mt-2 leading-relaxed">
-      ${esc(
-        env.adb.present
-          ? env.adb.deviceOnline
-            ? `${env.adb.serial} · online`
-            : `${env.adb.serial} · ${t("keymap.adbOffline")}`
-          : t("keymap.noAdb"),
-      )}
+      ${cfg.adbEnabled ? icon("plug", 11) : icon("plug-off", 11)}
+      ${esc(adbText)}
     </p>
   </div>`;
 }
@@ -212,7 +209,7 @@ function devicesPage(): string {
     <div>
       <h1 class="text-[22px] font-semibold tracking-tight title-gradient">${esc(t("devices.title"))}</h1>
       <p class="text-[13px] text-content-muted mt-1">
-        ${esc(envOk ? t("devices.envReady") : t("devices.noImage"))} · QEMU ${env.qemuPresent ? "✓" : "✕"} · WHPX ${env.whpxLibraryPresent ? "✓" : "✕"} · adb ${env.adb.present ? "✓" : "✕"} · scrcpy ${env.scrcpy.present ? "✓" : "✕"}
+        ${esc(envOk ? t("devices.envReady") : t("devices.noImage"))} · QEMU ${env.qemuPresent ? "✓" : "✕"} · WHPX ${env.whpxLibraryPresent ? "✓" : "✕"} · adb ${env.adb.present ? "✓" : "✕"}
       </p>
     </div>
     <div class="flex items-center gap-1">
@@ -297,8 +294,15 @@ function configModal(): string {
         <h3 class="section-title"><span class="section-dot bg-warn"></span>${esc(t("config.system"))}</h3>
         <p class="text-[12px] text-content-muted leading-relaxed mb-3">${esc(t("config.translationBundledHint"))}</p>
         <div class="mt-3">
+          <label class="flex items-center gap-2 text-[12.5px] text-content-muted cursor-pointer">
+            <input type="checkbox" id="cfg-adb-enabled" ${cfg.adbEnabled ? "checked" : ""} />
+            ${esc(t("config.adbEnabled"))}
+          </label>
+          <p class="text-[11.5px] text-content-faint mt-1.5 leading-relaxed">${esc(t("config.adbEnabledHint"))}</p>
+        </div>
+        <div class="mt-3 ${cfg.adbEnabled ? "" : "opacity-50 pointer-events-none"}" id="cfg-adb-row">
           <label class="field-label">${esc(t("config.adbPort"))}</label>
-          <input class="input" id="cfg-adb" type="number" value="${cfg.adbPort}" />
+          <input class="input" id="cfg-adb" type="number" value="${cfg.adbPort}" ${cfg.adbEnabled ? "" : "disabled"} />
         </div>
       </section>
 
@@ -439,27 +443,17 @@ function settingsPage(): string {
     <h2 class="text-[14px] font-semibold mb-3">${esc(t("settings.display"))}</h2>
     <div class="space-y-2 text-[12.5px]">
       <div class="flex justify-between gap-4">
-        <span class="text-content-muted">scrcpy</span>
-        <span class="font-mono truncate ${env.scrcpy.present ? "text-success" : "text-content-faint"}">
-          ${esc(
-            env.scrcpy.present
-              ? t("settings.scrcpyInstalled", { path: env.scrcpy.path ?? "" })
-              : t("settings.scrcpyMissing"),
-          )}
-        </span>
+        <span class="text-content-muted">${esc(t("settings.displayBackend"))}</span>
+        <span class="font-mono truncate text-content">QEMU SDL</span>
       </div>
       <div class="flex justify-between gap-4">
-        <span class="text-content-muted">adb</span>
-        <span class="font-mono truncate text-content-muted">${esc(env.adb.path ?? t("settings.scrcpyMissing"))}</span>
+        <span class="text-content-muted">${esc(t("config.adbEnabled"))}</span>
+        <span class="font-mono truncate ${env.adb.present ? "text-success" : "text-content-faint"}">
+          ${esc(env.adb.present ? `${env.adb.serial} · ${env.adb.deviceOnline ? "online" : t("keymap.adbOffline")}` : t("keymap.noAdb"))}
+        </span>
       </div>
     </div>
-    <div class="flex items-center gap-2 mt-4">
-      <button class="btn-ghost btn-sm" id="btn-download-scrcpy-settings" ${state.scrcpyBusy ? "disabled" : ""}>
-        ${icon("download", 14)}${esc(state.scrcpyBusy ? t("settings.downloading") : t("settings.scrcpyDownload"))}
-      </button>
-      <button class="btn-ghost btn-sm" id="btn-open-scrcpy">${icon("folder", 14)}${esc(t("settings.openDir"))}</button>
-    </div>
-    <p class="text-[11.5px] text-content-faint mt-3">${esc(t("settings.proxyHint"))}</p>
+    <p class="text-[11.5px] text-content-faint mt-3">${esc(t("settings.displayHint"))}</p>
   </section>
 
   <section class="card p-5">
@@ -541,7 +535,6 @@ function aboutPage(): string {
       <h2 class="text-[14px] font-semibold mb-3">${esc(t("about.stack"))}</h2>
       <ul class="space-y-1.5 text-[12.5px] text-content-muted">
         <li>QEMU — GPL-2.0-or-later</li>
-        <li>scrcpy — Apache-2.0</li>
         <li>ANGLE — BSD 类</li>
         <li>LineageOS — Apache-2.0 为主</li>
         <li>Tauri 2 + Rust — MIT OR Apache-2.0</li>
@@ -637,7 +630,6 @@ function attachDevices(): void {
 
   on("btn-open-display", "click", () => void openDisplay());
   on("btn-key-panel", "click", () => void openKeyPanel());
-  on("btn-download-scrcpy", "click", () => void downloadScrcpy());
 
   attachModal();
 }
@@ -660,22 +652,6 @@ async function openKeyPanel(): Promise<void> {
   }
 }
 
-async function downloadScrcpy(): Promise<void> {
-  if (state.scrcpyBusy) return;
-  state.scrcpyBusy = true;
-  renderShell();
-  try {
-    const info = await api.installScrcpy();
-    await loadInfo();
-    toast(t("settings.scrcpyInstalled", { path: info.path }), "success");
-  } catch (error) {
-    toast(errorText(error), "error");
-  } finally {
-    state.scrcpyBusy = false;
-    renderShell();
-  }
-}
-
 function attachModal(): void {
   const backdrop = byId<HTMLDivElement>("modal-backdrop");
   if (!backdrop) return;
@@ -693,6 +669,20 @@ function attachModal(): void {
   };
   on("cfg-cancel", "click", close);
   on("cfg-close", "click", close);
+
+  // Toggling the adb channel disables the port field, so the two can never
+  // disagree (an adb port that is not forwarded is meaningless).
+  const adbEnabled = byId<HTMLInputElement>("cfg-adb-enabled");
+  const adbRow = byId<HTMLElement>("cfg-adb-row");
+  const adbInput = byId<HTMLInputElement>("cfg-adb");
+  const syncAdbRow = () => {
+    const on = adbEnabled?.checked ?? true;
+    if (adbRow) adbRow.classList.toggle("opacity-50", !on);
+    adbRow?.classList.toggle("pointer-events-none", !on);
+    if (adbInput) adbInput.disabled = !on;
+  };
+  adbEnabled?.addEventListener("change", syncAdbRow);
+  syncAdbRow();
 
   const ram = byId<HTMLInputElement>("cfg-ram");
   ram?.addEventListener("input", () => {
@@ -764,6 +754,7 @@ function attachModal(): void {
       },
       renderer: (byId<HTMLSelectElement>("cfg-renderer")?.value ?? cfg.renderer) as AppConfig["renderer"],
       accel: (byId<HTMLSelectElement>("cfg-accel")?.value ?? cfg.accel) as AppConfig["accel"],
+      adbEnabled: byId<HTMLInputElement>("cfg-adb-enabled")?.checked ?? true,
       adbPort: num("cfg-adb", cfg.adbPort),
       storage: {
         // `0` is the automatic sentinel the backend understands.
@@ -850,12 +841,6 @@ function attachSettings(): void {
 
   on("btn-open-data", "click", () => {
     const dir = state.info?.dirs.images;
-    if (dir) void api.openPath(dir).catch((error) => toast(errorText(error), "error"));
-  });
-
-  on("btn-download-scrcpy-settings", "click", () => void downloadScrcpy());
-  on("btn-open-scrcpy", "click", () => {
-    const dir = state.info?.dirs.scrcpy;
     if (dir) void api.openPath(dir).catch((error) => toast(errorText(error), "error"));
   });
 

@@ -7,10 +7,10 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use easydroid_core::{
-    AdbInput, AppConfig, AppPaths, EmulatorProcess, EmulatorStatus, ScrcpyProcess,
+    AppConfig, AppPaths, EmulatorProcess, EmulatorStatus, InputSink,
 };
 use easydroid_plugin::{Permission, PluginManifest, PluginStore};
 
@@ -32,12 +32,14 @@ pub struct AppState {
     pub startup_warnings: Vec<String>,
     /// Always-on-top key overlay window.
     pub overlay: OverlayController,
-    /// Global input capture + adb injection.
+    /// Global input capture + gesture injection.
     pub hotkeys: HotkeyHandle,
     config: Mutex<AppConfig>,
     emulator: Mutex<EmulatorProcess>,
-    display: Mutex<ScrcpyProcess>,
-    adb: Mutex<AdbInput>,
+    /// The active gesture backend: adb when `adb_enabled`, the QEMU monitor
+    /// otherwise. Shared with the injector thread so one-shot injections and
+    /// hotkeys use the same connection; `None` while the emulator is stopped.
+    pub input: Arc<Mutex<Option<Box<dyn InputSink>>>>,
     grants: Mutex<HashMap<String, Grant>>,
 }
 
@@ -54,16 +56,47 @@ impl AppState {
         match std::fs::read(&config_path) {
             Ok(bytes) => {
                 config_exists = true;
-                match serde_json::from_slice::<AppConfig>(&bytes) {
-                    Ok(parsed) => match parsed.validate() {
-                        Ok(()) => config = parsed,
+                // Older config files carry `useScrcpy`/`scrcpyPath`, which the
+                // current schema rejects (`deny_unknown_fields`). Drop those
+                // keys up front so an upgrade keeps the user's settings instead
+                // of falling back to defaults. scrcpy is gone: the QEMU SDL
+                // window is the only display now.
+                let mut json: serde_json::Value =
+                    match serde_json::from_slice(&bytes) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            warnings.push(format!(
+                                "config.json could not be parsed ({error}); using defaults for this session"
+                            ));
+                            serde_json::Value::Null
+                        }
+                    };
+                if let Some(object) = json.as_object_mut() {
+                    let legacy = ["useScrcpy", "scrcpyPath"];
+                    let mut changed = false;
+                    for key in legacy {
+                        if object.remove(key).is_some() {
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        if let Ok(cleaned) = serde_json::to_vec_pretty(&object) {
+                            let _ = std::fs::write(&config_path, cleaned);
+                        }
+                    }
+                }
+                if !json.is_null() {
+                    match serde_json::from_value::<AppConfig>(json) {
+                        Ok(parsed) => match parsed.validate() {
+                            Ok(()) => config = parsed,
+                            Err(error) => warnings.push(format!(
+                                "config.json is invalid ({error}); using defaults for this session"
+                            )),
+                        },
                         Err(error) => warnings.push(format!(
-                            "config.json is invalid ({error}); using defaults for this session"
+                            "config.json could not be parsed ({error}); using defaults for this session"
                         )),
-                    },
-                    Err(error) => warnings.push(format!(
-                        "config.json could not be parsed ({error}); using defaults for this session"
-                    )),
+                    }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -90,8 +123,7 @@ impl AppState {
             startup_warnings: warnings,
             config: Mutex::new(config),
             emulator: Mutex::new(EmulatorProcess::new()),
-            display: Mutex::new(ScrcpyProcess::new()),
-            adb: Mutex::new(AdbInput::new()),
+            input: Arc::new(Mutex::new(None)),
             grants: Mutex::new(HashMap::new()),
         })
     }
@@ -122,19 +154,29 @@ impl AppState {
         Ok(self.emulator()?.status())
     }
 
-    pub fn display(&self) -> Result<MutexGuard<'_, ScrcpyProcess>, String> {
-        self.display.lock().map_err(|_| lock_error("display"))
+    /// The active gesture backend, if any. `None` while the emulator is
+    /// stopped or between a stop and the next start; hotkeys and one-shot
+    /// injections then report offline instead of failing.
+    pub fn input(&self) -> Result<MutexGuard<'_, Option<Box<dyn InputSink>>>, String> {
+        self.input.lock().map_err(|_| lock_error("input"))
     }
 
-    pub fn adb(&self) -> Result<MutexGuard<'_, AdbInput>, String> {
-        self.adb.lock().map_err(|_| lock_error("adb"))
+    /// Replace the gesture backend (adb vs. QEMU monitor) and return a new
+    /// reference the injector thread can share.
+    pub fn set_input(&self, backend: Box<dyn InputSink>) -> Result<(), String> {
+        let mut slot = self
+            .input
+            .lock()
+            .map_err(|_| lock_error("input"))?;
+        *slot = Some(backend);
+        Ok(())
     }
 
     /// The adb serial for the configured backend.
     ///
     /// Google's Android Emulator registers its guest as `emulator-5554`; a
     /// standalone QEMU exposes adb through the `hostfwd` port instead. Getting
-    /// this wrong makes scrcpy and key injection silently find nothing.
+    /// this wrong makes the key injection silently find nothing.
     pub fn adb_serial(&self) -> Result<String, String> {
         let config = self.config()?;
         let program = config.resolved_qemu_path(&self.paths);

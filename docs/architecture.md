@@ -2,13 +2,13 @@
 
 EasyDroid is a cross-platform-oriented Android emulator stack. The first target
 is Windows x86_64, combining QEMU/WHPX as the virtual machine, ANGLE as the
-OpenGL ES renderer, a LineageOS guest, and a Rust + Tauri desktop shell. The
+OpenGL ES renderer, an AOSP 12 guest, and a Rust + Tauri desktop shell. The
 accelerator, renderer, and host layer are kept replaceable so additional hosts
 can be supported later. An optional proprietary ARM translation layer is
 installed separately.
 
 > Status: the shell, plugin runtime, native report analyzer, patch schema and
-> in-app component installer are implemented. The QEMU/ANGLE/LineageOS boot
+> in-app component installer are implemented. The QEMU/ANGLE/AOSP boot
 > path is being brought up and is intentionally marked experimental.
 
 ## Components
@@ -26,7 +26,7 @@ flowchart LR
   end
 
   subgraph Guest["Guest"]
-    IMAGES["LineageOS images<br/>system · vendor · userdata"]
+    IMAGES["AOSP 12 images<br/>system · vendor · userdata"]
     APPS["Android apps"]
   end
 
@@ -53,7 +53,7 @@ flowchart LR
   redaction, classification, Markdown/JSON output.
 - **Translation installer** (`crates/easydroid-translation`): hashes, ZIP
   allow-list extraction, staged install and manifest.
-- **External artifacts**: QEMU (GPL), ANGLE (BSD-like), LineageOS images, and
+- **External artifacts**: QEMU (GPL), ANGLE (BSD-like), AOSP images, and
   optionally libhoudini/libndk (proprietary, never in this repository).
 
 ## Data directory
@@ -79,7 +79,6 @@ qemu/                optional portable qemu-system-x86_64.exe
 emulator/            downloaded Android Emulator package
 sdk/                 generated launcher layout (platform-tools/, system-images/)
 avd/                 generated AVD definition (EasyDroid.ini + EasyDroid.avd/)
-scrcpy/              downloaded scrcpy release (scrcpy.exe + server + adb)
 plugins/<id>/        plugin.json + ui/... + state.json in the plugins root
 logs/                qemu-<stamp>.log and serial-<stamp>.log
 reports/             capture-*.log, report-<stamp>/{report.json,report.md}
@@ -122,8 +121,7 @@ Details that are easy to get wrong:
   `adb_serial()` picks the right one per backend.
 - A launch is confirmed alive ~1.2 s after spawn, and the QEMU log tail is
   returned on failure. Without that check the UI reported "started" for a
-  process that had already died, and the scrcpy step then waited 30 s for adb —
-  which looked like a freeze.
+  process that had already died, which looked like a freeze.
 
 `--enable-slirp` is mandatory for the standalone backend: without libslirp,
 `-netdev user` is rejected and QEMU aborts with *"network backend 'user' is not
@@ -133,31 +131,42 @@ The guest boot protocol (super partition, AVB, gfxstream) is **not** complete.
 The current launch path is a direct-kernel/virtio prototype; see
 [`docs/building.md`](building.md) and [`docs/roadmap.md`](roadmap.md).
 
-## Display: the device gets its own window
+## Display: QEMU's own window
 
-The emulator never renders inside the management window. QEMU is started with
-`-display none`, and the device surface is shown by **scrcpy** in its own
-top-level window, streamed over adb. If scrcpy is unavailable the launcher falls
-back to QEMU's SDL window (`-display sdl,gl=es`), so a missing scrcpy degrades
-the experience instead of breaking it.
+The emulator renders in QEMU's own SDL window — there is no separate streaming
+step. The launcher gets a regular window (or `-no-window` for headless runs);
+the standalone backend gets `-display sdl,gl=es,show-cursor=off` (ANGLE/Vulkan)
+or `-display sdl,show-cursor=off` (software), or `-display none` when headless.
+The key overlay is attached to that window's client rect.
 
 ```text
 management window (Tauri "main")
-        │ start_emulator → QEMU (-display none, hostfwd 5555)
-        │ open_display   → scrcpy --serial 127.0.0.1:5555
+        │ start_emulator → QEMU (-display sdl[,gl=es], hostfwd 5555 when adb on)
         ▼
-device window (scrcpy, normal resizable window)
+device window (QEMU's own SDL window, normal resizable window)
         ▲
         │ tracked every 120 ms (client rect, screen coordinates)
 key overlay window (Tauri "keyoverlay", frameless, transparent,
                     always-on-top, click-through, never focused)
 ```
 
-scrcpy is Apache-2.0 and is **not** bundled. It is discovered in this order:
-`EASYDROID_SCRCPY` → `scrcpyPath` from config → `<data>/scrcpy/scrcpy.exe` →
-`PATH`. The Settings page can download the pinned release
-(`scrcpy-win64-v5.0.1.zip`, SHA-256 verified before extraction) into
-`<data>/scrcpy`.
+## adb channel: on/off
+
+`config.adb_enabled` (default on) switches the whole adb channel:
+
+- **On:** the guest's adb port is forwarded with a hostfwd rule and input is
+  injected over a long-lived `adb shell` session, exactly as before.
+- **Off:** no hostfwd rule (the emulator still gets its slirp network, but the
+  adb port is not exposed) and no adb server is started. Input instead goes
+  through QEMU's QMP monitor: `-qmp tcp:127.0.0.1:<adbPort+10000>,server,nowait`
+  is added, plus `virtio-keyboard-pci`/`virtio-tablet-pci` on the standalone
+  backend (the Android Emulator launcher forwards `-qmp` through its `-qemu`
+  pass-through; the ranchu model already ships virtio input). The key overlay
+  drives `input-send-event` over that monitor.
+
+The display and the key overlay never depend on adb, so toggling the channel
+only changes how input reaches the guest — the window and the bindings keep
+working either way.
 
 ## Key mapping
 
@@ -173,12 +182,16 @@ The key-mapping feature has three parts that are deliberately separate:
    the key belongs to the active scheme and pushes work onto a channel; it never
    blocks. Bound keys are swallowed so the emulator window does not see them
    twice; unbound keys pass through untouched.
-3. **Injection (host).** A worker thread owns one long-lived
-   `adb shell` process (`easydroid-core::input::AdbInput`) and writes
-   `input tap` / `input swipe` / `input keyevent` commands to its stdin. A
-   per-gesture process spawn would cost ~40 ms, which is too slow for aiming;
-   the persistent shell brings it to a single write. Only numbers and validated
-   `KEYCODE_*` names are ever written.
+3. **Injection (host).** A worker thread owns one long-lived backend chosen by
+   the adb switch. With adb **on** it is an `adb shell` process
+   (`easydroid-core::input::AdbInput`) that writes `input tap` / `input swipe` /
+   `input keyevent` to its stdin; a per-gesture process spawn would cost ~40 ms,
+   too slow for aiming, and the persistent shell brings it to a single write.
+   With adb **off** it is a QMP monitor connection
+   (`easydroid-core::input::QmpInput`) that sends `input-send-event` with
+   absolute tablet coordinates (0..=0x7fff) and qcode key events. Both implement
+   the same `InputSink` trait, so the hook layer never knows which one is live.
+   Only numbers and validated `KEYCODE_*` names are ever written.
 
 The overlay window itself is display-only. It is created with
 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`, so the mouse passes
@@ -186,8 +199,8 @@ straight through it to the emulator below — all input arrives through the glob
 hooks, and the overlay cannot swallow a click meant for the game.
 
 Mouse capture is opt-in per scheme: when a scheme has an `aim` binding, the
-pointer drives camera movement and the left button fires, so scrcpy is started
-with `--mouse=disabled` to avoid double input.
+pointer drives camera movement and the left button fires, so the emulator's
+built-in mouse handling is left alone to avoid double input.
 
 ## Renderer path
 

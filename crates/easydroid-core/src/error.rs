@@ -41,6 +41,9 @@ pub enum CoreError {
 
     #[error("failed to start QEMU: {0}")]
     Spawn(#[source] std::io::Error),
+
+    #[error("the QEMU monitor connection failed: {0}")]
+    Qmp(String),
 }
 
 impl CoreError {

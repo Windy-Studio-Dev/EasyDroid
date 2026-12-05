@@ -433,7 +433,14 @@ fi
 # would have filled D: (it has ~72 GB free). scripts/setup-ccache.sh sets 20G.
 if [ "${EASYDROID_USE_CCACHE}" = true ]; then
     if command -v ccache >/dev/null 2>&1; then
-        CCACHE_DIR="${CCACHE_DIR:-${HOME}/.ccache}"
+        # AOSP 12's soong mount sandbox (`-R / -B <src> -B /tmp -B <out> -B
+        # <dist>`) makes everything except out/ and /tmp read-only to the
+        # compiler. ~/.ccache and anything under GITHUB_WORKSPACE/temp all
+        # fail with "Failed to create temporary file ...: Read-only file
+        # system" once ninja starts; /tmp is the only writable path outside
+        # out/. CI pins CCACHE_DIR=/tmp/easydroid-ccache; this fallback keeps
+        # local builds on a writable location too.
+        CCACHE_DIR="${CCACHE_DIR:-/tmp/easydroid-ccache}"
         # USE_CCACHE=1 puts ccache in front of EVERY clang invocation. When the
         # directory is not writable (run 47484772175: "Failed to create
         # directory .../.ccache/tmp: Read-only file system" after restoring an

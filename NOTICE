@@ -19,8 +19,6 @@ what is (and is not) distributed by this repository.
 - Android Emulator (https://developer.android.com/studio/run/emulator) -
   distributed by Google under GPL-2.0 plus its own terms. Downloaded at the
   user's request; never bundled.
-- scrcpy (https://github.com/Genymobile/scrcpy) - Apache-2.0. Downloaded at the
-  user's request; never bundled.
 - ANGLE (https://github.com/google/angle) - BSD-3-Clause-like license plus
   third-party notices. ANGLE is built as a separate library.
 - Android Open Source Project / LineageOS (https://lineageos.org) -

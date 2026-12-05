@@ -44,6 +44,10 @@ pub struct LaunchSpec {
     pub env: Vec<(String, String)>,
     /// The adb serial this backend will register.
     pub adb_serial: String,
+    /// QMP monitor port, present only when the adb channel is off: the key
+    /// overlay injects input through QEMU's own monitor then, so it keeps
+    /// working with no adb server and no port forward.
+    pub qmp_port: Option<u16>,
 }
 
 impl LaunchSpec {
@@ -121,14 +125,16 @@ pub fn build_launch_spec_with_caps(
     // backends build entirely separate argument lists.
     let using_emulator = is_emulator_launcher(program);
     let (device, gl_ok) = caps.pick(config.renderer);
-    let want_window = !config.headless && !config.use_scrcpy;
+    // QEMU's own SDL window is the only display. It is suppressed only by an
+    // explicit headless request (CI, diagnostics).
+    let want_window = !config.headless;
 
     let mut args: Vec<String> = Vec::with_capacity(40);
-    if using_emulator {
-        build_emulator_args(config, &images, paths, want_window, &mut args)?;
+    let qmp_port = if using_emulator {
+        build_emulator_args(config, &images, paths, want_window, &mut args)?
     } else {
-        build_qemu_args(config, &images, program, want_window, device, &mut args);
-    }
+        build_qemu_args(config, &images, program, want_window, device, &mut args)
+    };
 
     for extra in config.extra_args() {
         args.push(extra.to_string());
@@ -145,6 +151,7 @@ pub fn build_launch_spec_with_caps(
         path_dirs: paths.emulator_lib_dirs(),
         env: emulator_env(config, paths, program)?,
         adb_serial: adb_serial(config, program),
+        qmp_port,
     })
 }
 
@@ -184,20 +191,29 @@ fn emulator_env(
 ///   `libandroid-emu-*.dll` and shows a modal "was not found" dialog;
 /// - takes `-accel on|off|auto`, never `-accel whpx`;
 /// - rejects QEMU's `-machine`, `-smp`, `-m` and `-display`;
-/// - registers its guest with adb as `emulator-5554`.
+/// - registers its guest with adb as `emulator-5554`;
+/// - forwards anything after `-qemu` to its internal QEMU, which is how the
+///   QMP monitor is exposed when the adb channel is off.
+///
+/// Returns the QMP monitor port (when `adb_enabled` is off) so the caller can
+/// wire a monitor-backed input channel. The ranchu device model ships its own
+/// virtio keyboard/tablet, so no extra `-device` is needed here — only the
+/// `-qmp` listener.
 fn build_emulator_args(
     config: &AppConfig,
     _images: &Path,
     paths: &AppPaths,
     want_window: bool,
     args: &mut Vec<String>,
-) -> CoreResult<()> {
+) -> CoreResult<Option<u16>> {
     let avd = paths.ensure_avd(config)?;
     push_pair(args, "-avd", &avd);
 
-    // Headless: the device is shown by scrcpy, never by the launcher.
-    let _ = want_window;
-    args.push("-no-window".into());
+    // QEMU's SDL window (via the launcher) is the display now that scrcpy is
+    // gone. `-no-window` is only for explicit headless runs (CI, diagnostics).
+    if !want_window {
+        args.push("-no-window".into());
+    }
     args.push("-no-audio".into());
     args.push("-no-snapshot".into());
     push_pair(
@@ -209,13 +225,36 @@ fn build_emulator_args(
         },
     );
     // Software rendering: the GPU path needs host drivers a headless WHPX host
-    // may not expose, and the picture is captured over adb anyway.
+    // may not expose.
     push_pair(args, "-gpu", "swiftshader_indirect");
 
-    Ok(())
+    // With the adb channel off the launcher must still accept keyboard/mouse
+    // injection from the key overlay. Its internal QEMU speaks QMP like any
+    // other QEMU; expose it through the standard pass-through. The launcher's
+    // own gadget exposes adb on the guest side, but with adb off we never
+    // resolve or talk to adb — the host port the launcher would use is simply
+    // not forwarded by anything we control.
+    let qmp_port = (!config.adb_enabled).then(|| {
+        let port = config
+            .adb_port
+            .saturating_add(QMP_PORT_OFFSET)
+            .max(1);
+        args.push("-qemu".into());
+        push_pair(
+            args,
+            "-qmp",
+            &format!("tcp:127.0.0.1:{port},server,nowait"),
+        );
+        port
+    });
+
+    Ok(qmp_port)
 }
 
 /// Arguments for a standalone upstream QEMU binary.
+///
+/// Returns the QMP monitor port when `adb_enabled` is off, so the caller can
+/// wire a monitor-backed input channel for the key overlay.
 fn build_qemu_args(
     config: &AppConfig,
     images: &Path,
@@ -223,7 +262,7 @@ fn build_qemu_args(
     want_window: bool,
     device: DisplayDevice,
     args: &mut Vec<String>,
-) {
+) -> Option<u16> {
     if let Some(bios) = bios_dir(program) {
         push_pair(args, "-L", &bios.to_string_lossy());
     }
@@ -292,22 +331,49 @@ fn build_qemu_args(
         drive(args, "userdata", &userdata, false);
     }
 
-    push_pair(
-        args,
-        "-netdev",
-        &format!(
+    // The adb host-forward is optional: with the adb channel off, no host port
+    // is exposed at all, and input is injected through the QEMU monitor
+    // (`-qmp`) into the guest's virtio keyboard/tablet instead. QEMU's own
+    // window and the key overlay do not depend on adb.
+    let qmp_port = (!config.adb_enabled).then(|| {
+        let port = config
+            .adb_port
+            .saturating_add(QMP_PORT_OFFSET)
+            .max(1);
+        push_pair(
+            args,
+            "-qmp",
+            &format!("tcp:127.0.0.1:{port},server,nowait"),
+        );
+        // The QMP input backend injects into these two guest devices. Without
+        // them `input-send-event` has nothing to feed and the guest never sees
+        // a tap or key.
+        push_pair(args, "-device", "virtio-keyboard-pci");
+        push_pair(args, "-device", "virtio-tablet-pci");
+        port
+    });
+
+    let netdev = if config.adb_enabled {
+        format!(
             "user,id=net0,hostfwd=tcp:127.0.0.1:{}-:5555",
             config.adb_port
-        ),
-    );
+        )
+    } else {
+        "user,id=net0".to_string()
+    };
+    push_pair(args, "-netdev", &netdev);
     push_pair(args, "-device", "virtio-net-pci,netdev=net0");
+    qmp_port
 }
+
+/// Ports for the QMP monitor sit above the adb port so the two never collide.
+const QMP_PORT_OFFSET: u16 = 10_000;
 /// The adb serial a launcher registers its guest under.
 ///
 /// Google's Android Emulator registers the device as `emulator-<console port>`,
 /// *not* as `127.0.0.1:<adb port>`: the two numbers differ and the emulator
-/// owns the mapping. Using the wrong serial is why adb-driven features (scrcpy,
-/// key injection) would never find the device even after a clean boot.
+/// owns the mapping. Using the wrong serial is why adb-driven features (key
+/// injection) would never find the device even after a clean boot.
 pub fn adb_serial(config: &AppConfig, program: &Path) -> String {
     if is_emulator_launcher(program) {
         // 5554 is the first console port; each running emulator takes the next.
@@ -715,8 +781,6 @@ mod tests {
         config.ram_mb = 2048;
         config.cpu_cores = 6;
         config.adb_port = 5580;
-        // The default display is scrcpy, which needs QEMU to stay windowless.
-        config.use_scrcpy = false;
         let spec = gl_spec(&config, &paths, "qemu-system-x86_64.exe", "t1").expect("spec");
 
         let joined = spec.args.join(" ");
@@ -732,16 +796,91 @@ mod tests {
     }
 
     #[test]
-    fn scrcpy_display_runs_qemu_windowless() {
-        let (_temp, paths, mut config) = fixture();
-        config.use_scrcpy = true;
+    fn qemu_window_is_the_default_display() {
+        let (_temp, paths, config) = fixture();
         let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
         let joined = spec.args.join(" ");
-        // No SDL window: the device is shown in scrcpy's own window instead.
-        assert!(joined.contains("-display none"));
-        assert!(!joined.contains("sdl"));
+        // QEMU's SDL window is the display; no scrcpy, no `-display none`.
+        assert!(joined.contains("-display sdl"));
+        assert!(!joined.contains("-display none"));
         // The GPU device stays: the guest still renders through virtio-gpu.
         assert!(joined.contains("virtio-vga-gl"));
+    }
+
+    #[test]
+    fn adb_disabled_omits_the_host_forward() {
+        let (_temp, paths, mut config) = fixture();
+        config.adb_enabled = false;
+        let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
+        let joined = spec.args.join(" ");
+        // No hostfwd: the adb port must not be exposed when the channel is off.
+        assert!(joined.contains("-netdev user,id=net0"));
+        assert!(!joined.contains("hostfwd"));
+        // The SDL window is unaffected by the adb switch.
+        assert!(joined.contains("-display sdl"));
+    }
+
+    #[test]
+    fn adb_disabled_adds_qmp_and_input_devices() {
+        let (_temp, paths, mut config) = fixture();
+        config.adb_enabled = false;
+        config.adb_port = 5555;
+        let spec = gl_spec(&config, &paths, "qemu-system-x86_64.exe", "t").expect("spec");
+        let joined = spec.args.join(" ");
+        // The monitor lets the key overlay inject without adb.
+        assert!(joined.contains("-qmp tcp:127.0.0.1:15555,server,nowait"));
+        // The guest must expose virtio keyboard/tablet for QMP input to land.
+        assert!(joined.contains("-device virtio-keyboard-pci"));
+        assert!(joined.contains("-device virtio-tablet-pci"));
+        // No host port is open for adb traffic.
+        assert!(!joined.contains("hostfwd"));
+        // The port is reported so the caller can connect the input channel.
+        assert_eq!(spec.qmp_port, Some(5555 + 10_000));
+    }
+
+    #[test]
+    fn adb_enabled_omits_qmp() {
+        let (_temp, paths, mut config) = fixture();
+        config.adb_enabled = true;
+        let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
+        let joined = spec.args.join(" ");
+        assert!(!joined.contains("-qmp"));
+        assert!(!joined.contains("virtio-keyboard-pci"));
+        assert!(!joined.contains("virtio-tablet-pci"));
+        assert_eq!(spec.qmp_port, None);
+    }
+
+    #[test]
+    fn launcher_passes_qmp_through_when_adb_is_off() {
+        let (_temp, paths, mut config) = fixture();
+        config.adb_enabled = false;
+        config.adb_port = 5555;
+        let spec = gl_spec(&config, &paths, "emulator.exe", "t").expect("spec");
+        let joined = spec.args.join(" ");
+        // The Android Emulator launcher forwards QEMU flags after `-qemu`.
+        assert!(joined.contains("-qemu -qmp tcp:127.0.0.1:15555,server,nowait"));
+        // The ranchu model already ships virtio input; nothing extra needed.
+        assert!(!joined.contains("virtio-keyboard-pci"));
+        assert_eq!(spec.qmp_port, Some(5555 + 10_000));
+    }
+
+    #[test]
+    fn launcher_adds_no_qmp_when_adb_is_on() {
+        let (_temp, paths, mut config) = fixture();
+        config.adb_enabled = true;
+        let spec = gl_spec(&config, &paths, "emulator.exe", "t").expect("spec");
+        let joined = spec.args.join(" ");
+        assert!(!joined.contains("-qemu -qmp"));
+        assert_eq!(spec.qmp_port, None);
+    }
+
+    #[test]
+    fn adb_enabled_adds_the_host_forward() {
+        let (_temp, paths, mut config) = fixture();
+        config.adb_port = 5566;
+        let spec = gl_spec(&config, &paths, "qemu", "t").expect("spec");
+        let joined = spec.args.join(" ");
+        assert!(joined.contains("hostfwd=tcp:127.0.0.1:5566-:5555"));
     }
 
     #[test]
@@ -833,6 +972,7 @@ mod tests {
             path_dirs: Vec::new(),
             env: Vec::new(),
             adb_serial: "emulator-5554".into(),
+            qmp_port: None,
         };
         assert_eq!(
             spec.display_command(),

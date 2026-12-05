@@ -49,16 +49,9 @@ export const api = {
 
   /* ------------------------------ Display ------------------------------ */
 
-  /** Launch the emulator window (scrcpy when available, else QEMU's own). */
+  /** Track the QEMU window with the key overlay. */
   openDisplay: () => invoke<DisplayResult>("open_display"),
   closeDisplay: () => invoke<DisplayResult>("close_display"),
-
-  /* ------------------------------- scrcpy ------------------------------ */
-
-  /** Download and unpack the pinned scrcpy release into the data directory. */
-  installScrcpy: () => invoke<{ path: string; version: string | null }>(
-    "install_scrcpy",
-  ),
 
   /* -------------------------------- Input ------------------------------ */
 

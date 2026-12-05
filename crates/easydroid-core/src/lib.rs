@@ -12,7 +12,6 @@ mod error;
 mod input;
 mod keymap;
 mod paths;
-mod scrcpy;
 
 pub use config::{
     AccelKind, AppConfig, RendererKind, Resolution, StorageConfig, DEFAULT_ADB_PORT,
@@ -23,13 +22,12 @@ pub use emulator::{
     LaunchSpec, BOOT_CMDLINE, EMULATOR_CONSOLE_PORT,
 };
 pub use error::{CoreError, CoreResult};
-pub use input::{adb_query, device_online, resolve_adb, validate_keycode, AdbInput, SurfacePoint};
+pub use input::{
+    adb_query, device_online, resolve_adb, validate_keycode, AdbInput, InputSink, QmpInput,
+    SurfacePoint,
+};
 pub use keymap::{
     CastMode, DirectionMode, DpadControl, FourKeys, InputDevice, KeyBinding, KeyKind, KeyMapConfig,
     KeyMapScheme, SwipeDirection, TriggerMode, TwoKeys,
 };
 pub use paths::AppPaths;
-pub use scrcpy::{
-    build_scrcpy_args, install_scrcpy, probe_scrcpy, resolve_scrcpy, ScrcpyInfo, ScrcpyProcess,
-    SCRCPY_SHA256, SCRCPY_URL, SCRCPY_VERSION,
-};

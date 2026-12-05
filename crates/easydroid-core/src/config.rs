@@ -110,6 +110,10 @@ pub struct AppConfig {
     pub renderer: RendererKind,
     pub accel: AccelKind,
     pub adb_port: u16,
+    /// Whether the adb development channel is on. When off, no `adb` server is
+    /// started and no host port is forwarded; the screen and the key overlay
+    /// still work because both are QEMU-native.
+    pub adb_enabled: bool,
     pub headless: bool,
     /// Overrides the bundled `qemu-system-x86_64.exe` location.
     pub qemu_path: Option<String>,
@@ -118,10 +122,6 @@ pub struct AppConfig {
     pub extra_qemu_args: Vec<String>,
     /// On-screen key mapping: schemes, overlay visibility and sensitivity.
     pub key_map: KeyMapConfig,
-    /// Explicit scrcpy executable; `None` means "auto-detect".
-    pub scrcpy_path: Option<String>,
-    /// Launch the display through scrcpy instead of QEMU's own SDL window.
-    pub use_scrcpy: bool,
     /// Disk partition sizing for the AVD.
     pub storage: StorageConfig,
     /// Android API level of the installed system image.
@@ -223,13 +223,12 @@ impl Default for AppConfig {
             renderer: RendererKind::default(),
             accel: AccelKind::default(),
             adb_port: DEFAULT_ADB_PORT,
+            adb_enabled: true,
             headless: false,
             qemu_path: None,
             image_dir: None,
             extra_qemu_args: Vec::new(),
             key_map: KeyMapConfig::default(),
-            scrcpy_path: None,
-            use_scrcpy: true,
             storage: StorageConfig::default(),
             android_api: DEFAULT_ANDROID_API,
         }
@@ -285,13 +284,6 @@ impl AppConfig {
         // translationLayer is retained only for reading older config files; the
         // ARM bridge is now baked into the system image at build time, so there
         // is no runtime compatibility check left to do here.
-        if let Some(value) = &self.scrcpy_path {
-            if value.trim().is_empty() || value.len() > 1024 || value.contains('\0') {
-                return Err(CoreError::InvalidConfig(
-                    "scrcpyPath must be a non-empty path without NUL bytes".into(),
-                ));
-            }
-        }
         Ok(())
     }
 

@@ -301,11 +301,16 @@ def write_sepolicy(name: str, source: Path, out_dir: Path) -> None:
         allow init binfmt_miscfs:dir { create read open getattr search };
         allow init binfmt_miscfs:file { create write read open getattr setattr };
 
-        # The native bridge properties are read by the framework and by adb.
+        # The native bridge properties are read by the framework and by apps.
+        # Everything is labelled dalvik_prop (a system_public_prop), so these
+        # reads are legal for non-coredomain. Their values are baked at build
+        # time through PRODUCT_PROPERTY_OVERRIDES, so no set_prop appears here:
+        # `neverallow { domain -init } default_prop:property_service set`
+        # forbids every non-init domain from writing default_prop, and leaving
+        # it out is what lets build/make run sepolicy_neverallows.
         get_prop(system_server, dalvik_prop)
-        get_prop(shell, default_prop)
-        get_prop(vendor_init, default_prop)
-        set_prop(vendor_init, default_prop)
+        get_prop(shell, dalvik_prop)
+        get_prop(appdomain, dalvik_prop)
         """
     )
     (policy_dir / "easydroid_nativebridge.te").write_text(te, encoding="utf-8")

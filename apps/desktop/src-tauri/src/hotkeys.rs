@@ -3,19 +3,19 @@
 
 //! Global input capture for the key overlay.
 //!
-//! The emulator window belongs to scrcpy (or QEMU), so the app's webview never
-//! receives the keystrokes the user aims at the game. Mapping therefore has to
-//! happen above the window stack: a low-level keyboard hook (`WH_KEYBOARD_LL`)
-//! sees every key before it reaches the focused window and swallows only the
-//! keys a scheme actually binds, so every other key keeps working normally.
+//! The emulator window belongs to QEMU, so the app's webview never receives the
+//! keystrokes the user aims at the game. Mapping therefore has to happen above
+//! the window stack: a low-level keyboard hook (`WH_KEYBOARD_LL`) sees every
+//! key before it reaches the focused window and swallows only the keys a scheme
+//! actually binds, so every other key keeps working normally.
 //!
 //! Hook callbacks run on the thread that installed them and must return fast —
 //! Windows removes a hook that blocks. They therefore only push an [`Action`]
 //! onto a channel; a worker thread performs the adb injections serially.
 //!
-//! Mouse capture is opt-in (`capture_mouse`): when it is on, scrcpy is started
-//! with `--mouse=disabled` so pointer motion drives the scheme's aim/fire
-//! bindings instead of being forwarded to the guest twice.
+//! Mouse capture is opt-in (`capture_mouse`): when it is on, pointer motion
+//! drives the scheme's aim/fire bindings instead of being forwarded to the
+//! guest twice.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use easydroid_core::{
-    AdbInput, CastMode, DirectionMode, KeyBinding, KeyKind, KeyMapConfig, SwipeDirection,
+    CastMode, DirectionMode, InputSink, KeyBinding, KeyKind, KeyMapConfig, SwipeDirection,
     TriggerMode,
 };
 
@@ -378,7 +378,7 @@ impl HotkeyHandle {
         *slot = scheme;
     }
 
-    /// The overlay calls this so a scheme can dim itself when adb is gone.
+    /// The overlay calls this so a scheme can dim itself when input is gone.
     pub fn set_adb_ready(&self, ready: bool) {
         let mut slot = self
             .adb_ready
@@ -403,7 +403,12 @@ impl HotkeyHandle {
     }
 
     /// Install the hooks on a dedicated thread with its own message loop.
-    pub fn start(&self, adb: AdbInput) -> Result<(), String> {
+    ///
+    /// `input` is the shared gesture backend — adb when the channel is on, the
+    /// QEMU monitor otherwise. It is shared with the command layer so both the
+    /// injector thread and one-shot injections use the same connection, and
+    /// swapped out by the emulator start/stop lifecycle.
+    pub fn start(&self, input: Arc<Mutex<Option<Box<dyn InputSink>>>>) -> Result<(), String> {
         if self.is_running() {
             return Ok(());
         }
@@ -416,12 +421,12 @@ impl HotkeyHandle {
             *slot = Some(sender.clone());
         }
 
-        // Injector thread: owns the adb session, never blocks the hook.
+        // Injector thread: performs gestures serially, never blocks the hook.
         let adb_ready = Arc::clone(&self.adb_ready);
         let scheme = Arc::clone(&self.scheme);
         std::thread::Builder::new()
             .name("easydroid-inject".into())
-            .spawn(move || injector_loop(receiver, adb, adb_ready, scheme))
+            .spawn(move || injector_loop(receiver, input, adb_ready, scheme))
             .map_err(|error| format!("could not start the injector thread: {error}"))?;
 
         let running = Arc::clone(&self.running);
@@ -451,11 +456,11 @@ impl HotkeyHandle {
     }
 }
 
-/// Perform actions serially. Pacing matters: `adb input` events arriving faster
+/// Perform actions serially. Pacing matters: input events arriving faster
 /// than the guest can consume them are dropped by the input system.
 fn injector_loop(
     receiver: Receiver<Job>,
-    mut adb: AdbInput,
+    input: Arc<Mutex<Option<Box<dyn InputSink>>>>,
     ready: Arc<Mutex<bool>>,
     scheme: Arc<Mutex<CompiledScheme>>,
 ) {
@@ -473,11 +478,15 @@ fn injector_loop(
         match job {
             Job::Run(actions) => {
                 for action in actions {
-                    if perform(&mut adb, surface, &action) {
-                        *ready.lock().unwrap_or_else(|error| error.into_inner()) = true;
-                    } else {
-                        *ready.lock().unwrap_or_else(|error| error.into_inner()) = false;
-                    }
+                    // The backend is borrowed briefly per action. `Option` lets
+                    // the emulator lifecycle drop it (stop) without
+                    // disconnecting the hook thread.
+                    let ok = input
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .as_mut()
+                        .is_some_and(|sink| perform(sink.as_mut(), surface, &action));
+                    *ready.lock().unwrap_or_else(|error| error.into_inner()) = ok;
                 }
             }
             Job::Repeat {
@@ -492,8 +501,13 @@ fn injector_loop(
                     }
                     let now = Instant::now();
                     if last_repeat.is_none_or(|previous| now.duration_since(previous) >= every) {
-                        for action in &actions {
-                            perform(&mut adb, surface, action);
+                        let mut borrowed = input
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
+                        if let Some(sink) = borrowed.as_mut() {
+                            for action in &actions {
+                                perform(sink.as_mut(), surface, action);
+                            }
                         }
                         last_repeat = Some(now);
                     }
@@ -504,18 +518,18 @@ fn injector_loop(
     }
 }
 
-fn perform(adb: &mut AdbInput, surface: Surface, action: &Action) -> bool {
+fn perform(input: &mut dyn InputSink, surface: Surface, action: &Action) -> bool {
     use easydroid_core::SurfacePoint;
     let result = match action {
-        Action::Tap { x, y } => adb.tap(surface.width, surface.height, *x, *y),
-        Action::Swipe { x1, y1, x2, y2, ms } => adb.swipe(
+        Action::Tap { x, y } => input.tap(surface.width, surface.height, *x, *y),
+        Action::Swipe { x1, y1, x2, y2, ms } => input.swipe(
             surface.width,
             surface.height,
             SurfacePoint::new(*x1, *y1),
             SurfacePoint::new(*x2, *y2),
             *ms,
         ),
-        Action::Key { keycode } => adb.keyevent(keycode),
+        Action::Key { keycode } => input.keyevent(keycode),
     };
     result.is_ok()
 }

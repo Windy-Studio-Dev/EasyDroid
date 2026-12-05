@@ -15,9 +15,8 @@
 //! - `keypanel`: the small floating panel anchored to the device frame — scheme
 //!   list, hint visibility, opacity, sensitivity and the editor entry point.
 //!
-//! The emulator itself never runs inside any of them: scrcpy (or QEMU's SDL
-//! backend) opens a separate top-level window, which is what the other two
-//! windows track.
+//! The emulator itself never runs inside any of them: QEMU's SDL backend opens
+//! a separate top-level window, which is what the other two windows track.
 
 mod commands;
 mod hotkeys;
@@ -102,7 +101,6 @@ pub fn run() {
             commands::bootstrap_components,
             commands::open_display,
             commands::close_display,
-            commands::install_scrcpy,
             commands::show_key_overlay,
             commands::move_key_overlay,
             commands::hide_key_overlay,

@@ -310,11 +310,16 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bad_geometry() {
+    fn zero_checksum_geometry_is_tolerated() {
+        // Google's emulator images do not always populate the geometry
+        // checksum (parse_geometry treats a mismatch as non-fatal), so a
+        // well-formed magic/size must parse even with a zero checksum.
         let mut buf = vec![0u8; SIZE_GEOMETRY];
         buf[0..4].copy_from_slice(&LP_GEOMETRY_MAGIC.to_le_bytes());
         buf[4..8].copy_from_slice(&(SIZE_GEOMETRY as u32).to_le_bytes());
-        // checksum is zero: must fail
+        assert!(parse_geometry(&buf).is_ok());
+        // But a wrong magic or size must still fail.
+        buf[0..4].copy_from_slice(&0u32.to_le_bytes());
         assert!(parse_geometry(&buf).is_err());
     }
 

@@ -156,24 +156,29 @@ env:
   # never be met here. bootimage needs only a few GB of out/, so 20 GB is a
   # realistic floor: it still catches "disk nearly full" before make starts.
   EASYDROID_MIN_FREE_GB: "20"
-  # ~/.ccache, NOT anything under /home/runner/work. Three runs that put the
-  # cache under GITHUB_WORKSPACE or runner.temp (47484772175, 47486886847,
-  # 47488769820) all died inside ninja with:
+  # /tmp/easydroid-ccache, NOT $HOME/.ccache and NOT anything under
+  # /home/runner/work. Five runs (47484772175, 47486886847, 47488769820,
+  # 47494181382) all died inside ninja with:
   #   ccache: error: Failed to create temporary file ...: Read-only file system
-  # AOSP 12's soong runs the compile in a mount sandbox that makes
-  # /home/runner/work read-only to the compiler; Android 7.1 has no such
-  # sandbox, which is why the GIONEE-Phoenix LineageOS 14.1 workflow in this
-  # account builds fine with CCACHE_DIR=$HOME/.ccache. Match it exactly.
-  # Written literally ($HOME is /home/runner on hosted ubuntu-22.04): the
-  # `runner` context is not available in workflow-level env (dispatch HTTP 422
-  # otherwise), and ~ is expanded by actions/cache but not by the shell env.
-  CCACHE_DIR: /home/runner/.ccache
+  # AOSP 12's soong runs every compile in an nsjail mount sandbox built as
+  # `-R / -B <srcDir> -B /tmp -B <outDir> -B <distDir>` (build/soong/ui/build/
+  # sandbox_linux.go): the whole filesystem is read-only to the compiler
+  # except the AOSP checkout, out/, dist/, and /tmp. /home/runner/.ccache,
+  # runner.temp and GITHUB_WORKSPACE all fall under `-R /`, so ccache could
+  # never write there and every run silently rebuilt from zero. /tmp is the
+  # one writable path outside out/, so the cache lives there and persists via
+  # actions/cache. `~` is expanded by actions/cache but not by the shell env,
+  # so the path is written literally.
+  CCACHE_DIR: /tmp/easydroid-ccache
   # See the header: without this the cache never hits across runs.
   CCACHE_COMPILERCHECK: content
   CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_stat_matches
   CCACHE_COMPRESS: "1"
   CCACHE_COMPRESSLEVEL: "3"
-  CCACHE_MAXSIZE: 5G
+  # Room for a real cold-build cache on this 146 GB runner: the previous 5G
+  # filled up within a single run and threw away most of the progress the
+  # always() steps were trying to bank.
+  CCACHE_MAXSIZE: 9G
   PYTHONUNBUFFERED: "1"
   # AOSP's build system uses `python` for a few host tools.
   LC_ALL: C
@@ -270,13 +275,14 @@ jobs:
           restore-keys: |
             ccache-aosp12-${{ inputs.bridge || 'libndk' }}-
 
-      # CCACHE_DIR is $HOME/.ccache (see the env comment): AOSP 12's soong
-      # mount sandbox makes /home/runner/work read-only to the compiler, so
-      # nothing under GITHUB_WORKSPACE or runner.temp works (runs 47484772175,
-      # 47486886847, 47488769820 all failed there). Do NOT `rm -rf` the
-      # restored cache; just make sure the directory exists and ccache can
-      # still write a result. If it cannot, disable ccache for this run
-      # instead of failing every edge.
+      # CCACHE_DIR is /tmp/easydroid-ccache (see the env comment): AOSP 12's
+      # soong mount sandbox binds only the checkout, out/, dist/ and /tmp as
+      # writable; /home/runner/.ccache, GITHUB_WORKSPACE and runner.temp are
+      # all read-only to the compiler, which is why every run that put the
+      # cache there failed (47484772175, 47486886847, 47488769820, 47494181382).
+      # Do NOT `rm -rf` the restored cache; just make sure the directory exists
+      # and ccache can still write a result. If it cannot, disable ccache for
+      # this run instead of failing every edge.
       - name: Verify ccache
         run: |
           set -u
@@ -288,7 +294,7 @@ jobs:
             echo "EASYDROID_USE_CCACHE=false" >> "$GITHUB_ENV"
           else
             rm -f /tmp/ccache-probe /tmp/ccache-probe.err
-            ccache -M 5G || true
+            ccache -M ${{ env.CCACHE_MAXSIZE }} || true
             ccache -s | head -12 || true
             echo "ccache verified at $CCACHE_DIR"
           fi
@@ -413,6 +419,14 @@ jobs:
       # ---------------------------------------------------------------------
       # Build
       # ---------------------------------------------------------------------
+      # Free the 24 GB of .repo before compiling: it was only needed for the
+      # sync that already finished, so deleting it is lossless on a fresh
+      # checkout and is the difference between dying at 7 GB free and
+      # finishing the image set on this 146 GB runner.
+      - name: Free .repo before build
+        run: |
+          rm -rf "$EASYDROID_AOSP_DIR/.repo"
+          df -h /
       - name: Build
         id: build
         # A cold AOSP build cannot finish in one job. Let this step fail so the

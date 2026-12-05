@@ -34,7 +34,7 @@
     "targets": ["nsis"],
     "category": "DeveloperTool",
     "shortDescription": "Open-source Android emulator for Windows x86_64",
-    "longDescription": "EasyDroid runs Android on Windows using QEMU/WHPX, shows the device in its own scrcpy window, and provides a MuMu-style key mapping overlay. ARM translation layers are installed separately and are not distributed with EasyDroid.",
+    "longDescription": "EasyDroid runs Android on Windows using QEMU/WHPX, shows the device in QEMU's own SDL window, and provides a MuMu-style key mapping overlay. ARM translation layers are installed separately and are not distributed with EasyDroid.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
