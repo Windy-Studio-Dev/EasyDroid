@@ -146,7 +146,7 @@ env:
   EASYDROID_PROXY: "none"
   EASYDROID_SYNC_JOBS: "16"
   EASYDROID_TRIM_MANIFEST: "true"
-  EASYDROID_PARTIAL_CLONE: "true"
+  EASYDROID_PARTIAL_CLONE: "false"
   EASYDROID_SYNC_DEPTH: "1"
   EASYDROID_USE_CCACHE: "true"
   EASYDROID_ENABLE_32BIT_ARM: "false"
@@ -259,6 +259,34 @@ jobs:
           restore-keys: |
             ccache-aosp12-${{ inputs.bridge || 'libndk' }}-
 
+      # Run 47484772175 restored a 195-byte empty cache saved by a failed run.
+      # Every compile then died with:
+      #   ccache: error: Failed to create directory .../.ccache/tmp:
+      #   Read-only file system
+      # and `ccache -s` showed 0 hits / 0 misses: USE_CCACHE=1 had turned every
+      # clang invocation into a hard failure. Repair the restored directory and
+      # prove it is writable before building. If it genuinely cannot be made
+      # writable, disable ccache for this run instead of failing edge by edge.
+      - name: Make ccache writable
+        run: |
+          set -u
+          chmod -R u+rwX "$CCACHE_DIR" 2>/dev/null || true
+          mkdir -p "$CCACHE_DIR/tmp" 2>/dev/null || true
+          if ! touch "$CCACHE_DIR/.write-test" 2>/dev/null; then
+            echo "restored ccache dir is not writable; rebuilding it"
+            rm -rf "$CCACHE_DIR"
+            mkdir -p "$CCACHE_DIR/tmp"
+          fi
+          if ! touch "$CCACHE_DIR/.write-test" 2>/dev/null; then
+            echo "::warning::$CCACHE_DIR is read-only; disabling ccache for this run"
+            echo "EASYDROID_USE_CCACHE=false" >> "$GITHUB_ENV"
+          else
+            rm -f "$CCACHE_DIR/.write-test"
+            ccache -o temporary_dir="$CCACHE_DIR/tmp" || true
+            ccache -M 5G || true
+            echo "ccache ready at $CCACHE_DIR"
+          fi
+
       # ---------------------------------------------------------------------
       # Source
       # ---------------------------------------------------------------------
@@ -277,20 +305,18 @@ jobs:
           mkdir -p "$EASYDROID_AOSP_DIR"
           cd "$EASYDROID_AOSP_DIR"
 
-          # --depth=1 drops history. --partial-clone fetches blobs lazily, so
-          # .repo holds one class of objects instead of a full copy of every
-          # file's history. Together these are what keep the tree near the
-          # measured ~119 GB rather than growing past the disk.
-          # (Run 47481084841 used --depth=1 alone and still occupied 119 GB.)
-          #
-          # The filter flag is --clone-filter, NOT --git-repo-filter: run
-          # 47482982876 died with "repo: error: no such option:
-          # --git-repo-filter" before syncing a single project. This is the
-          # spelling repo init --help lists ("filter for use with
-          # --partial-clone"), and matches scripts/aosp12-build.sh.
+          # Plain --depth=1, deliberately NO partial clone. Run 47484772175
+          # tried --partial-clone --clone-filter=blob:none and measured 118G
+          # used / 28G free afterwards -- no better than the 119G / 27G of run
+          # 47481084841 with --depth=1 alone -- while attempt 1 failed with
+          # "Cannot initialize work tree" for boringssl, bouncycastle and
+          # system/core, plus a blob:none fetch failure on prebuilts/ktlint.
+          # Only the retry loop saved that sync. The optimisation bought no
+          # disk and risked an incomplete tree, so it is gone.
+          # (--git-repo-filter, tried in 47482982876, is not a repo option at
+          # all; --clone-filter is, but is only useful with --partial-clone.)
           repo init -u https://android.googlesource.com/platform/manifest \
-                    -b "$EASYDROID_AOSP_TAG" --depth=1 --partial-clone \
-                    --clone-filter=blob:none
+                    -b "$EASYDROID_AOSP_TAG" --depth=1
 
           # The trim manifest removes kernel prebuilts and upstream CI tooling
           # that this product provably never references. It deliberately keeps

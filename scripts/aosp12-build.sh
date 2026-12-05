@@ -433,13 +433,26 @@ fi
 # would have filled D: (it has ~72 GB free). scripts/setup-ccache.sh sets 20G.
 if [ "${EASYDROID_USE_CCACHE}" = true ]; then
     if command -v ccache >/dev/null 2>&1; then
-        export USE_CCACHE=1
-        export CCACHE_DIR="${CCACHE_DIR:-${HOME}/.ccache}"
-        export CCACHE_EXEC="$(command -v ccache)"
-        easydroid_log "ccache    : enabled (dir=${CCACHE_DIR})"
-        # Report the hit rate up front so a stale/undersized cache is visible
-        # instead of being blamed on the machine later.
-        timeout 10 "${CCACHE_EXEC}" -s 2>/dev/null | head -3 || true
+        CCACHE_DIR="${CCACHE_DIR:-${HOME}/.ccache}"
+        # USE_CCACHE=1 puts ccache in front of EVERY clang invocation. When the
+        # directory is not writable (run 47484772175: "Failed to create
+        # directory .../.ccache/tmp: Read-only file system" after restoring an
+        # empty actions/cache entry), that converts every compile into a hard
+        # failure. Prove writability up front and degrade to a plain build.
+        if ! mkdir -p "${CCACHE_DIR}/tmp" 2>/dev/null || \
+           ! touch "${CCACHE_DIR}/.write-test" 2>/dev/null; then
+            easydroid_log "WARNING: ccache dir ${CCACHE_DIR} is not writable; building without ccache"
+            EASYDROID_USE_CCACHE=false
+        else
+            rm -f "${CCACHE_DIR}/.write-test"
+            export USE_CCACHE=1
+            export CCACHE_DIR
+            export CCACHE_EXEC="$(command -v ccache)"
+            easydroid_log "ccache    : enabled (dir=${CCACHE_DIR})"
+            # Report the hit rate up front so a stale/undersized cache is
+            # visible instead of being blamed on the machine later.
+            timeout 10 "${CCACHE_EXEC}" -s 2>/dev/null | head -3 || true
+        fi
     else
         easydroid_log "ccache    : requested but not installed; building without it"
     fi
