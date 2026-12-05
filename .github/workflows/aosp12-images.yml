@@ -5,15 +5,21 @@ name: AOSP 12 system images
 # ---------------------------------------------------------------------------
 # The disk budget, and why this workflow is shaped the way it is
 # ---------------------------------------------------------------------------
-# A GitHub-hosted Linux runner has 4 CPU / 16 GB RAM / 14 GB SSD (documented in
-# Actions limits). A cold AOSP 12 build for this product needs roughly:
+# A GitHub-hosted Linux runner (ubuntu-22.04) has 4 CPU / 16 GB RAM and,
+# measured on run 47470384182, a 146 GB root filesystem with ~87 GB free before
+# cleanup and ~118 GB after. (The 14 GB figure in the docs applies to the
+# `ubuntu-slim` single-CPU label, which is not used here.)
+#
+# That is comfortably enough for AOSP 12:
 #
 #   source tree (repo sync --depth=1)   ~40 GB
 #   out/                                ~40 GB
 #   ------------------------------------------------------------------
-#   total                               ~80 GB
+#   total                               ~80 GB   vs ~118 GB available
 #
-# 14 GB is not enough, so this workflow does three things to make it fit:
+# So disk is NOT the binding constraint on this runner. Deleting preinstalled
+# toolchains is still worthwhile: it buys margin for out/ growth and costs
+# nothing, but the workflow's abort threshold is deliberately modest (40 GB).
 #
 #  1. Free every preinstalled toolchain the build does not use. That recovers
 #     ~25-30 GB, which is what makes the difference between "cannot start" and
@@ -122,9 +128,11 @@ env:
   EASYDROID_SYNC_DEPTH: "1"
   EASYDROID_USE_CCACHE: "true"
   EASYDROID_ENABLE_32BIT_ARM: "false"
-  # The build script's default disk bar is 120 GB, which a 14 GB runner can never
-  # meet. 35 GB is what is actually available after deleting preinstalled
-  # toolchains, and is enough for a shallow clone plus one target's out/.
+  # The build script's default disk bar is 120 GB, sized for a local tree that
+  # holds every architecture. It is not reached on this runner (118 GB free),
+  # but leave it explicit rather than relying on that margin. 35 GB means the
+  # job would still proceed after deleting preinstalled toolchains if GitHub
+  # ever changes the image.
   EASYDROID_MIN_FREE_GB: "35"
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   # See the header: without this the cache never hits across runs.
@@ -238,7 +246,15 @@ jobs:
 
           # --depth=1 is the single biggest disk saving: it drops history and
           # takes .repo from tens of GB to a few.
-          repo init -u "$EASYDROID_AOSP_MANIFEST" -b "$EASYDROID_AOSP_TAG" --depth=1
+          #
+          # Use the OFFICIAL AOSP source here, not the TUNA mirror. On a local
+          # machine TUNA is much faster, but from GitHub's runners its TLS
+          # connections get terminated mid-fetch (GnuTLS recv error -110 on
+          # platform/external/bazelbuild-rules_android, run 47470384182).
+          # github.com can reach android.googlesource.com reliably, so the
+          # mirror is only used for the local WSL path via aosp12-env.sh.
+          repo init -u https://android.googlesource.com/platform/manifest \
+                    -b "$EASYDROID_AOSP_TAG" --depth=1
 
           # The trim manifest removes kernel prebuilts and upstream CI tooling
           # that this product provably never references. It deliberately keeps
@@ -248,10 +264,30 @@ jobs:
           cp "$GITHUB_WORKSPACE/system/aosp12/local_manifests/easydroid-trim.xml" \
              .repo/local_manifests/
 
-          # repo sync is network bound, not CPU bound: more streams than cores
-          # is correct here.
-          repo sync -c -j"$EASYDROID_SYNC_JOBS" --force-sync --no-clone-bundle \
-                    --no-tags --optimized-fetch --fail-fast
+          # Repo sync is network bound, and a shallow sync of ~1000 projects
+          # WILL hit occasional TLS resets. Two differences from the first run:
+          #
+          #   * no --fail-fast. That flag aborted the whole sync on the first
+          #     project that hit a transient GnuTLS error; a plain `repo sync`
+          #     reports failures at the end but gets everything else downloaded.
+          #   * retry up to 3 times. Each retry resumes from whatever was
+          #     fetched, so the second attempt only re-fetches what actually
+          #     failed. -j8 rather than -j16 keeps the TLS connections calmer.
+          ok=0
+          for attempt in 1 2 3; do
+            echo "=== repo sync attempt ${attempt}/3 ==="
+            if repo sync -c -j8 --force-sync --no-clone-bundle \
+                         --no-tags --optimized-fetch; then
+              ok=1
+              break
+            fi
+            echo "sync attempt ${attempt} failed; retrying after a short pause"
+            sleep 15
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::repo sync failed after 3 attempts"
+            exit 1
+          fi
 
           echo "--- after sync ---"
           df -h /
@@ -380,6 +416,14 @@ jobs:
 
       # Saved on failure too, which is the whole point: a run killed by the
       # timeout still banks every object it compiled.
+      #
+      # actions/cache/save errors out when the path does not exist at all, and
+      # there are legitimate runs where ccache never gets used (a repo sync
+      # failure, for instance). Create an empty directory first so the save
+      # always succeeds; saving an empty cache is harmless.
+      - name: Save ccache
+        if: always()
+        run: mkdir -p "$CCACHE_DIR"
       - name: Save ccache
         if: always()
         uses: actions/cache/save@v4
