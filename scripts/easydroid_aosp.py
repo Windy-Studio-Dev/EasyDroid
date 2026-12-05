@@ -533,6 +533,14 @@ def fetch_lawnchair(out_dir: Path, proxy: str | None, local_apk: Path | None) ->
 
 
 def download(url: str, destination: Path, proxy: str | None) -> None:
+    # CI passes --proxy none (a literal string) to mean "no proxy". It is truthy
+    # in Python, so without this normalisation urllib would try to use the host
+    # named "none" as a proxy and fail with "Temporary failure in name
+    # resolution" -- exactly what happened on GitHub Actions run 47478609559
+    # while downloading the Lawnchair APK. Treat the common spellings of "off"
+    # the same as None.
+    if proxy and proxy.strip().lower() in ("none", "off", "direct", ""):
+        proxy = None
     handlers = []
     if proxy:
         handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
