@@ -78,11 +78,15 @@ on:
         default: libndk
         options: [libndk, houdini]
       target:
-        description: ninja target
+        description: >-
+          Image target. bootimage is deliberately absent: this product uses a
+          GKI kernel, so AOSP defines no boot.img edge and `make bootimage`
+          silently does nothing (ninja: no work to do). vendor_bootimage is the
+          smallest target that actually builds an image here.
         required: true
         type: choice
         default: systemimage
-        options: [systemimage, superimage, bootimage]
+        options: [systemimage, superimage, vendor_bootimage, productimage]
       jobs:
         description: ninja parallelism (-j)
         required: true
@@ -258,17 +262,14 @@ jobs:
           mkdir -p "$EASYDROID_AOSP_DIR"
           cd "$EASYDROID_AOSP_DIR"
 
-          # --depth=1 is the single biggest disk saving: it drops history and
-          # takes .repo from tens of GB to a few.
-          #
-          # Use the OFFICIAL AOSP source here, not the TUNA mirror. On a local
-          # machine TUNA is much faster, but from GitHub's runners its TLS
-          # connections get terminated mid-fetch (GnuTLS recv error -110 on
-          # platform/external/bazelbuild-rules_android, run 47470384182).
-          # github.com can reach android.googlesource.com reliably, so the
-          # mirror is only used for the local WSL path via aosp12-env.sh.
+          # --depth=1 drops history. --partial-clone fetches blobs lazily, so
+          # .repo holds one class of objects instead of a full copy of every
+          # file's history. Together these are what keep the tree near the
+          # measured ~119 GB rather than growing past the disk.
+          # (Run 47481084841 used --depth=1 alone and still occupied 119 GB.)
           repo init -u https://android.googlesource.com/platform/manifest \
-                    -b "$EASYDROID_AOSP_TAG" --depth=1
+                    -b "$EASYDROID_AOSP_TAG" --depth=1 --partial-clone \
+                    --git-repo-filter=blob:none
 
           # The trim manifest removes kernel prebuilts and upstream CI tooling
           # that this product provably never references. It deliberately keeps

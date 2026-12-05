@@ -460,12 +460,20 @@ easydroid_log "building (this is the other long part)"
 # `systemimage`, `vendorimage`, `superimage` and `productimage` are defined the
 # same way. Guessing `vendor_bootimage` costs a full soong re-init and fails.
 #
+# NOTE on `bootimage`: this product uses a GKI kernel, so AOSP generates NO
+# boot.img edge (verified: out/build-*.ninja has no
+# out/target/product/<product>/boot.img rule). `make bootimage` therefore
+# expands to an empty target and ninja reports "no work to do" while appearing
+# to succeed -- run 47481084841 did exactly that and produced no artifact.
+# vendor_bootimage is the smallest target that really builds an image here.
+#
 # EASYDROID_TARGETS narrows this to a subset. That matters on a CI runner with a
-# small disk and a hard job timeout: building `bootimage` alone finishes in
-# minutes, while the full set takes hours. Accepts a space-separated list, e.g.
-#     EASYDROID_TARGETS="systemimage"      scripts/aosp12-build.sh --skip-sync
-#     EASYDROID_TARGETS="bootimage"        scripts/aosp12-build.sh --skip-sync
-# The default stays the complete image set.
+# small disk and a hard job timeout: building `vendor_bootimage` alone finishes
+# in minutes, while the full set takes hours. Accepts a space-separated list, e.g.
+#     EASYDROID_TARGETS="systemimage"        scripts/aosp12-build.sh --skip-sync
+#     EASYDROID_TARGETS="vendor_bootimage"   scripts/aosp12-build.sh --skip-sync
+# The default stays the complete image set. `bootimage` is included only for
+# compatibility with other products that do define it; it is a no-op here.
 EASYDROID_TARGETS="${EASYDROID_TARGETS:-systemimage vendorimage productimage userdataimage bootimage vendorbootimage superimage}"
 # Word splitting is intentional: this is a list of make targets.
 # shellcheck disable=SC2086
