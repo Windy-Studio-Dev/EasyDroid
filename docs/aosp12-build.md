@@ -148,12 +148,14 @@ successfully on the same runner class:
      mtime, and a fresh checkout gives `prebuilts/clang` a new mtime every run,
      so every object would be treated as a different compiler and nothing would
      ever hit.
-   - `Make ccache writable` runs immediately after the restore. A cache saved
-     by a failed run is an empty directory; on run 47484772175 it came back
-     unwritable and ccache failed every compile with `Failed to create
-     directory .../.ccache/tmp: Read-only file system`. The step repairs or
-     rebuilds the directory, and disables ccache if it is still read-only.
-     `scripts/aosp12-build.sh` has the same writability guard for local builds.
+   - `Verify ccache` runs immediately after the restore. `CCACHE_DIR` lives in
+     `runner.temp`, not `GITHUB_WORKSPACE`: on runs 47484772175 and
+     47486886847 a cache restored into the workspace looked writable to
+     `chmod`/`touch` yet ccache could not create temporary files there once
+     ninja started (`Read-only file system`), and `USE_CCACHE=1` turned that
+     into a failure of every compile. The step compiles a tiny probe through
+     ccache and disables ccache for the run if the probe fails.
+     `scripts/aosp12-build.sh` has a writability guard for local builds too.
 
 4. **One target per run.** `EASYDROID_TARGETS` narrows `make` to a single goal.
    Use `vendor_bootimage` for a fast pipeline check: `bootimage` is deliberately

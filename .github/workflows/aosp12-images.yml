@@ -156,7 +156,12 @@ env:
   # never be met here. bootimage needs only a few GB of out/, so 20 GB is a
   # realistic floor: it still catches "disk nearly full" before make starts.
   EASYDROID_MIN_FREE_GB: "20"
-  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  # NOT under GITHUB_WORKSPACE: runs 47484772175 and 47486886847 both restored
+  # a cache into <workspace>/.ccache and then every compile died with
+  # "ccache: error: Failed to create temporary file .../.ccache/tmp/...:
+  # Read-only file system", even though chmod/touch probes had passed. A fresh
+  # directory under runner.temp avoids that restored tree entirely.
+  CCACHE_DIR: ${{ runner.temp }}/easydroid-ccache
   # See the header: without this the cache never hits across runs.
   CCACHE_COMPILERCHECK: content
   CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_stat_matches
@@ -259,32 +264,30 @@ jobs:
           restore-keys: |
             ccache-aosp12-${{ inputs.bridge || 'libndk' }}-
 
-      # Run 47484772175 restored a 195-byte empty cache saved by a failed run.
-      # Every compile then died with:
-      #   ccache: error: Failed to create directory .../.ccache/tmp:
+      # Runs 47484772175 / 47486886847: a cache restored into the workspace
+      # looked writable (chmod + touch passed, ccache -M worked) but ccache
+      # could not create temporary files there once ninja started:
+      #   ccache: error: Failed to create temporary file .../.ccache/tmp/...:
       #   Read-only file system
-      # and `ccache -s` showed 0 hits / 0 misses: USE_CCACHE=1 had turned every
-      # clang invocation into a hard failure. Repair the restored directory and
-      # prove it is writable before building. If it genuinely cannot be made
-      # writable, disable ccache for this run instead of failing edge by edge.
-      - name: Make ccache writable
+      # USE_CCACHE=1 puts ccache in front of EVERY clang call, so that single
+      # failure killed the whole build. CCACHE_DIR now lives in runner.temp;
+      # prove ccache can actually compile something here. If it cannot, switch
+      # it off for this run instead of failing every edge.
+      - name: Verify ccache
         run: |
           set -u
-          chmod -R u+rwX "$CCACHE_DIR" 2>/dev/null || true
-          mkdir -p "$CCACHE_DIR/tmp" 2>/dev/null || true
-          if ! touch "$CCACHE_DIR/.write-test" 2>/dev/null; then
-            echo "restored ccache dir is not writable; rebuilding it"
-            rm -rf "$CCACHE_DIR"
-            mkdir -p "$CCACHE_DIR/tmp"
-          fi
-          if ! touch "$CCACHE_DIR/.write-test" 2>/dev/null; then
-            echo "::warning::$CCACHE_DIR is read-only; disabling ccache for this run"
+          rm -rf "$CCACHE_DIR"
+          mkdir -p "$CCACHE_DIR/tmp"
+          if ! printf 'int main(void){return 0;}\n' | \
+                ccache gcc -x c - -o "$CCACHE_DIR/probe" 2>"$CCACHE_DIR/probe.err"; then
+            cat "$CCACHE_DIR/probe.err" 2>/dev/null || true
+            echo "::warning::ccache cannot write a compiled result; disabling ccache for this run"
             echo "EASYDROID_USE_CCACHE=false" >> "$GITHUB_ENV"
           else
-            rm -f "$CCACHE_DIR/.write-test"
-            ccache -o temporary_dir="$CCACHE_DIR/tmp" || true
+            rm -f "$CCACHE_DIR/probe" "$CCACHE_DIR/probe.err"
             ccache -M 5G || true
-            echo "ccache ready at $CCACHE_DIR"
+            ccache -s | head -12 || true
+            echo "ccache verified at $CCACHE_DIR"
           fi
 
       # ---------------------------------------------------------------------
