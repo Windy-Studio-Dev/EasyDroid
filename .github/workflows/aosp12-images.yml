@@ -89,17 +89,20 @@ on:
         default: "8"
       layer_url:
         description: >-
-          HTTPS URL of the translation-layer ZIP (or a JSON manifest). Leave
-          empty to use the URL pinned in scripts/easydroid_aosp.py.
-        required: false
+          HTTPS URL of the translation-layer ZIP (or a JSON manifest). The
+          translator is proprietary and nb_research/ is gitignored, so this is
+          mandatory for a fresh CI checkout.
+        required: true
         default: ""
-  push:
-    branches: [main]
-    paths:
-      - "system/aosp12/**"
-      - "scripts/aosp12-*.sh"
-      - "scripts/easydroid_aosp.py"
-      - ".github/workflows/aosp12-images.yml"
+
+# Intentionally NO `push:` trigger.
+#
+# An automatic run has no layer_url, so it dies at "Fetch translation layer"
+# after spending several minutes on repo sync. Worse, push runs and manual runs
+# with different targets fight over the same ccache key. A build this expensive
+# should be started deliberately, with the bridge and target chosen each time.
+# The cheap checks (ci_validate.py, manifest validation) belong in ci.yml and
+# already run on every push there.
 
 permissions:
   contents: read
