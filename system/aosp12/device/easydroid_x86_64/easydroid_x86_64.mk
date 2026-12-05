@@ -22,6 +22,18 @@
 #   2. the native bridge (translator blobs, properties, init hooks),
 #   3. EasyDroid overrides (removals, Lawnchair, branding).
 # `PRODUCT_PACKAGES` accumulates through inheritance, so step 3 can filter it.
+#
+# QEMU_DISABLE_AVB must be set *before* the goldfish product is inherited:
+# product makefiles are parsed before BoardConfig.mk (envsetup.mk runs
+# product_config.mk first, board_config.mk afterwards), and goldfish's
+# x86_64-vendor.mk checks `ifeq ($(QEMU_DISABLE_AVB),true)` at product parse
+# time to copy dummy.vbmeta.img into $(PRODUCT_OUT). Declared only in
+# BoardConfig.mk, that check sees an unset variable, skips the copy, and the
+# QEMU packaging rules (mk_vbmeta_boot_params.sh / mk_combined_img) fail later
+# for lack of vbmeta.img. Declaring it here also makes the two settings
+# consistent; BoardConfig.mk repeats it for the board-level
+# BOARD_AVB_ENABLE=false that BoardConfigEmuCommon.mk derives from it.
+QEMU_DISABLE_AVB := true
 
 $(call inherit-product, device/generic/goldfish/64bitonly/product/sdk_phone64_x86_64.mk)
 
