@@ -1,0 +1,165 @@
+#
+# EasyDroid AOSP 12 image build.
+#
+# Three task groups:
+#
+#   validate        fast, runs on every push/PR. Checks the device tree, the
+#                   committed generated inputs, the scripts and the patch
+#                   description. No AOSP checkout, so it costs seconds.
+#
+#   prepare         builds the build *inputs*: extracts the translation layer
+#                   (SHA-256 pinned), downloads Lawnchair (SHA-256 pinned),
+#                   renders the boot animation and the wallpaper. Needs network
+#                   and takes about a minute. Useful on its own.
+#
+#   build           syncs AOSP and builds the image set. Expensive; see the
+#                   resource note below.
+#
+# ---------------------------------------------------------------------------
+# Read this before expecting `build` to pass
+# ---------------------------------------------------------------------------
+# Cirrus's free Cloud containers are hard-capped at 8 CPU / 32 GB RAM, the disk
+# size is not configurable, and a task is killed at 2 hours. A cold AOSP 12 build
+# for this product needs roughly 150 GB, 16 GB+ RAM and 1.5-4 hours. So on the
+# free tier `build` will generally hit the timeout or run out of disk. That is a
+# property of the free offering, not of this repository.
+#
+# Options that do fit, cheapest first:
+#
+#   1. Your own machine (free): run scripts/aosp12-build.sh under WSL2.
+#      This is the supported path and what the docs walk through.
+#   2. Oracle Cloud Always Free: Ampere A1 (4 OCPU / 24 GB) plus 200 GB block
+#      storage - free indefinitely, large enough, and ARM-native so no
+#      emulation. Run the same script there.
+#   3. Cirrus `persistent_worker:` on any spare Linux box.
+#   4. Paid: `gce_instance:` with disk: 200, cpu: 16, memory: 64G.
+#
+# `build` is kept here because the pipeline shape is what makes a paid/self-
+# hosted runner a one-line change, and because the cache/fingerprint setup is
+# worth validating even on a run that cannot finish.
+#
+# ---------------------------------------------------------------------------
+# Network
+# ---------------------------------------------------------------------------
+# repo sync, git and the Lawnchair download all honour EASYDROID_PROXY. The
+# default in scripts/aosp12-env.sh is the local clash instance, which a CI runner
+# cannot reach, so provide one from the repository's encrypted variables
+# (Cirrus CI -> repository settings -> Environment variables):
+#
+#   EASYDROID_PROXY     = http://<host>:<port>   (or `none` for direct)
+#   EASYDROID_LAYER_URL = https URLs of the two translation-layer archives
+#
+# Encrypted variables are only decrypted for builds started by someone with
+# write access, so tasks that need them are guarded with only_if and a fork PR
+# skips them instead of failing.
+
+env:
+  EASYDROID_PROXY: "none"          # overridden by the encrypted variable
+  EASYDROID_AOSP_TAG: "android-12.0.0_r34"
+  EASYDROID_SRC_DIR: "easydroid-aosp"
+  GIT_DEPTH: "1"
+  PYTHONUNBUFFERED: "1"
+
+auto_cancellation: true
+
+# ---------------------------------------------------------------------------
+# 1. Validation: no AOSP, no secrets
+# ---------------------------------------------------------------------------
+validate_task:
+  name: Validate
+  alias: validate
+  container:
+    image: python:3.12-slim
+    cpu: 2
+    memory: 2G
+  install_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends shellcheck unzip
+    - pip install --no-cache-dir pillow pyyaml
+  validate_script: python scripts/ci_validate.py
+
+# ---------------------------------------------------------------------------
+# 2. Inputs: translation layers, launcher, branding
+# ---------------------------------------------------------------------------
+prepare_task:
+  name: Prepare ${BRIDGE}
+  alias: prepare
+  depends_on: validate
+  matrix:
+    BRIDGE: [libndk, houdini]
+  container:
+    image: python:3.12-slim
+    cpu: 2
+    memory: 2G
+  install_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends unzip curl
+    - pip install --no-cache-dir pillow
+  prepare_script: |
+    set -eu
+    # The translation layers are proprietary and not committed, so a CI build
+    # fetches the archives from EASYDROID_LAYER_URL and checks them against the
+    # SHA-256 pinned in scripts/easydroid_aosp.py. Without the variable the step
+    # is skipped and `verify` reports the missing layer, which is the honest
+    # result for a fork PR.
+    if [ -n "${EASYDROID_LAYER_URL:-}" ]; then
+      python scripts/ci_fetch_layers.py --bridge "${BRIDGE}" --url "${EASYDROID_LAYER_URL}"
+    else
+      echo "EASYDROID_LAYER_URL is not set: skipping translation-layer download"
+    fi
+    python scripts/easydroid_aosp.py prepare --bridge "${BRIDGE}" --proxy "${EASYDROID_PROXY}"
+    python scripts/easydroid_aosp.py verify --bridge "${BRIDGE}"
+  # Artifacts are public to anyone who can read the repo, and the translator is
+  # proprietary: only the parts that are ours are uploaded.
+  branding_artifacts:
+    path: "system/aosp12/device/easydroid_x86_64/branding/*"
+
+# ---------------------------------------------------------------------------
+# 3. The real build
+# ---------------------------------------------------------------------------
+build_task:
+  name: Build ${BRIDGE}
+  alias: build
+  depends_on: prepare
+  only_if: $CIRRUS_BRANCH == 'main' || $CIRRUS_TAG != ''
+  matrix:
+    BRIDGE: [libndk, houdini]
+  container:
+    image: ubuntu:22.04
+    cpu: 8
+    memory: 32G
+  # The free tier's cap. Matching it makes the failure mode explicit: the task is
+  # killed by the limit rather than by a mysterious OOM or "no space left".
+  timeout_in: 120m
+  env:
+    DEBIAN_FRONTEND: noninteractive
+    EASYDROID_NATIVE_BRIDGE: ${BRIDGE}
+    EASYDROID_JOBS: "8"
+    EASYDROID_USE_CCACHE: "false"
+  install_script: |
+    set -eu
+    apt-get update
+    apt-get install -y --no-install-recommends \
+      bc bison build-essential ccache curl flex g++-multilib gcc-multilib git \
+      gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev \
+      liblz4-tool libssl-dev libxml2 libxml2-utils lz4 pngcrush rsync \
+      schedtool squashfs-tools xsltproc zip zlib1g-dev python3 unzip \
+      openjdk-11-jdk-headless
+    # Buy disk: nothing AOSP needs lives in these.
+    rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost 2>/dev/null || true
+    df -h /
+  # Caches the repo manifests and smaller projects. The 5 GB free cache does not
+  # hold the whole tree, but it removes most of the repo-sync wall clock on a
+  # retry, which matters when a run is killed at the 2-hour limit.
+  aosp_cache:
+    folder: "${EASYDROID_SRC_DIR}/.repo"
+    fingerprint_script: echo "${EASYDROID_AOSP_TAG} ${CIRRUS_OS}"
+  build_script: |
+    set -eu
+    chmod +x scripts/*.sh
+    ./scripts/aosp12-build.sh --bridge "${BRIDGE}"
+  image_set_artifacts:
+    path: "artifacts/*"
+    expire_in: 7 days
+  always:
+    disk_report_script: df -h /

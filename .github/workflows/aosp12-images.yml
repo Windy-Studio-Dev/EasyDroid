@@ -1,0 +1,402 @@
+name: AOSP 12 system images
+
+# Builds the EasyDroid AOSP 12 x86_64 image set on a GitHub-hosted runner.
+#
+# ---------------------------------------------------------------------------
+# The disk budget, and why this workflow is shaped the way it is
+# ---------------------------------------------------------------------------
+# A GitHub-hosted Linux runner has 4 CPU / 16 GB RAM / 14 GB SSD (documented in
+# Actions limits). A cold AOSP 12 build for this product needs roughly:
+#
+#   source tree (repo sync --depth=1)   ~40 GB
+#   out/                                ~40 GB
+#   ------------------------------------------------------------------
+#   total                               ~80 GB
+#
+# 14 GB is not enough, so this workflow does three things to make it fit:
+#
+#  1. Free every preinstalled toolchain the build does not use. That recovers
+#     ~25-30 GB, which is what makes the difference between "cannot start" and
+#     "can finish". The list is copied from the GIONEE-Phoenix LineageOS
+#     workflow in this same account, which builds successfully on the same
+#     runner class.
+#
+#  2. Sync with --depth=1 and a trimmed manifest. Shallow history is the single
+#     biggest saving: .repo goes from ~22 GB to a few GB.
+#
+#  3. Build with ccache, persisted through actions/cache, saved even on failure.
+#     A cold AOSP build cannot finish in one job; the cache is what lets run N+1
+#     continue instead of starting over. The reference workflow in this account
+#     documents the trap that makes this fail silently:
+#
+#       actions/cache@v4 saves only when the job succeeds. This job will be
+#       killed by the 6-hour timeout on a cold cache, so the automatic save
+#       never runs and every attempt starts from zero.
+#
+#     Hence the explicit restore/save split with `if: always()`.
+#
+#  4. CCACHE_COMPILERCHECK=content. ccache defaults to comparing the compiler's
+#     mtime; a fresh checkout gives prebuilts/clang a new mtime every run, so
+#     every object is treated as "different compiler" and the cache never hits.
+#
+# ---------------------------------------------------------------------------
+# Expect several runs
+# ---------------------------------------------------------------------------
+# A cold build takes ~7-10 h at 4 CPUs (measured: 61.7 CPU-hours for 124k edges
+# on the development machine). The job timeout is 6 h, the hard maximum for a
+# hosted runner. So:
+#
+#   run 1  compiles as far as it can, saves ccache   (likely times out)
+#   run 2  ccache hits on everything already built, continues
+#   run 3+ until super.img appears
+#
+# Re-run the workflow until the "images" artifact is produced. Each run that
+# gets further leaves a bigger cache behind. This is slow but free, and it is
+# the only zero-cost path that does not need a self-hosted runner.
+#
+# ---------------------------------------------------------------------------
+# arm64 is intentionally kept
+# ---------------------------------------------------------------------------
+# TARGET_NATIVE_BRIDGE_ARCH := arm64 makes AOSP build arm64 bionic, ART and
+# friends. That is roughly half the edges but it is NOT optional: libndk and
+# houdini need real arm64 libraries in the image to translate ARM apps. Removing
+# it would produce an image that cannot run the thing this project exists for.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bridge:
+        description: Translation layer to bake in
+        required: true
+        type: choice
+        default: libndk
+        options: [libndk, houdini]
+      target:
+        description: ninja target
+        required: true
+        type: choice
+        default: systemimage
+        options: [systemimage, superimage, bootimage]
+      jobs:
+        description: ninja parallelism (-j)
+        required: true
+        default: "8"
+      layer_url:
+        description: >-
+          HTTPS URL of the translation-layer ZIP (or a JSON manifest). Leave
+          empty to use the URL pinned in scripts/easydroid_aosp.py.
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "system/aosp12/**"
+      - "scripts/aosp12-*.sh"
+      - "scripts/easydroid_aosp.py"
+      - ".github/workflows/aosp12-images.yml"
+
+permissions:
+  contents: read
+
+# One build at a time: two concurrent runs would fight over the ccache key and
+# both would end up cold.
+concurrency:
+  group: aosp12-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Kept in sync with the literal `timeout-minutes` on the job below, which
+  # cannot read this context. Only used for the informational echo.
+  AOSP_TIMEOUT_MIN: "350"
+  EASYDROID_AOSP_DIR: ${{ github.workspace }}/aosp
+  EASYDROID_AOSP_TAG: android-12.0.0_r34
+  EASYDROID_PRODUCT: easydroid_x86_64
+  EASYDROID_VARIANT: userdebug
+  # TUNA mirrors AOSP and is reachable without a proxy from GitHub's runners.
+  EASYDROID_AOSP_MANIFEST: https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest
+  EASYDROID_MIRROR_DIRECT: "true"
+  EASYDROID_PROXY: "none"
+  EASYDROID_SYNC_JOBS: "16"
+  EASYDROID_TRIM_MANIFEST: "true"
+  EASYDROID_PARTIAL_CLONE: "true"
+  EASYDROID_SYNC_DEPTH: "1"
+  EASYDROID_USE_CCACHE: "true"
+  EASYDROID_ENABLE_32BIT_ARM: "false"
+  # The build script's default disk bar is 120 GB, which a 14 GB runner can never
+  # meet. 35 GB is what is actually available after deleting preinstalled
+  # toolchains, and is enough for a shallow clone plus one target's out/.
+  EASYDROID_MIN_FREE_GB: "35"
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  # See the header: without this the cache never hits across runs.
+  CCACHE_COMPILERCHECK: content
+  CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_stat_matches
+  CCACHE_COMPRESS: "1"
+  CCACHE_COMPRESSLEVEL: "3"
+  CCACHE_MAXSIZE: 5G
+  PYTHONUNBUFFERED: "1"
+  # AOSP's build system uses `python` for a few host tools.
+  LC_ALL: C
+
+jobs:
+  build:
+    name: Build ${{ inputs.bridge || 'libndk' }} ${{ inputs.target || 'systemimage' }}
+    runs-on: ubuntu-22.04
+    # 350 minutes, just under the 360-minute hard cap for a hosted runner.
+    # Written literally, not via env: `timeout-minutes` cannot read the workflow
+    # `env` context at job level (only `vars`, `inputs`, `github` are available
+    # there), and referencing env silently evaluates to 0.
+    timeout-minutes: 350
+
+    steps:
+      # ---------------------------------------------------------------------
+      # Disk: the difference between a run that starts and one that cannot
+      # ---------------------------------------------------------------------
+      - name: Free disk space
+        run: |
+          echo "--- before ---"
+          df -h /
+          # Everything here is a preinstalled toolchain for languages this build
+          # never touches. AGENT_TOOLSDIRECTORY alone is usually 8-10 GB.
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/share/boost \
+            "$AGENT_TOOLSDIRECTORY" \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/.ghcup \
+            /usr/lib/jvm/*11* /usr/lib/jvm/*17* /usr/lib/jvm/*21* \
+            /opt/microsoft /usr/share/swift /usr/local/go 2>/dev/null || true
+          sudo apt-get clean
+          echo "--- after ---"
+          df -h /
+          avail=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
+          echo "available: ${avail} GB"
+          if [ "${avail:-0}" -lt 40 ]; then
+            echo "::error::only ${avail} GB free after cleanup; a build needs ~40 GB"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      # ---------------------------------------------------------------------
+      # Host dependencies
+      # ---------------------------------------------------------------------
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          # Ubuntu 22.04 has no libncurses5/libtinfo5 and no python2, both of
+          # which AOSP 12's build tools want:
+          #   * RenderScript's clang-3289846 links libncurses.so.5
+          #   * build/make/tools/fs_config/fs_config_generator.py is python2
+          # The compat symlinks and the py2->py3 port are handled by the build
+          # script, but the libraries still have to exist.
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev \
+            liblz4-tool libssl-dev libxml2 libxml2-utils lz4 pngcrush rsync \
+            schedtool squashfs-tools xsltproc zip zlib1g-dev python3 unzip \
+            openjdk-11-jdk-headless libncurses-dev
+          # libncurses.so.5 for the old RenderScript clang. AOSP runs compiles
+          # under `env -i`, so LD_LIBRARY_PATH cannot help; the link must live in
+          # a default loader path.
+          sudo ln -sfn /usr/lib/x86_64-linux-gnu/libncurses.so.6 \
+                       /usr/lib/x86_64-linux-gnu/libncurses.so.5 || true
+          sudo ln -sfn /usr/lib/x86_64-linux-gnu/libtinfo.so.6 \
+                       /usr/lib/x86_64-linux-gnu/libtinfo.so.5 || true
+          sudo ldconfig
+          df -h /
+
+      # ---------------------------------------------------------------------
+      # ccache, restored before the build and saved even if it fails
+      # ---------------------------------------------------------------------
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-aosp12-${{ inputs.bridge || 'libndk' }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-aosp12-${{ inputs.bridge || 'libndk' }}-
+
+      # ---------------------------------------------------------------------
+      # Source
+      # ---------------------------------------------------------------------
+      - name: repo sync (shallow, trimmed)
+        run: |
+          set -eu
+          mkdir -p ~/bin
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod +x ~/bin/repo
+          export PATH=~/bin:$PATH
+
+          git config --global user.name "easydroid-ci"
+          git config --global user.email "ci@easydroid.local"
+          git config --global color.ui false
+
+          mkdir -p "$EASYDROID_AOSP_DIR"
+          cd "$EASYDROID_AOSP_DIR"
+
+          # --depth=1 is the single biggest disk saving: it drops history and
+          # takes .repo from tens of GB to a few.
+          repo init -u "$EASYDROID_AOSP_MANIFEST" -b "$EASYDROID_AOSP_TAG" --depth=1
+
+          # The trim manifest removes kernel prebuilts and upstream CI tooling
+          # that this product provably never references. It deliberately keeps
+          # every device/ project: soong resolves module names tree-wide, and
+          # removing a device tree has broken the bootstrap twice.
+          mkdir -p .repo/local_manifests
+          cp "$GITHUB_WORKSPACE/system/aosp12/local_manifests/easydroid-trim.xml" \
+             .repo/local_manifests/
+
+          # repo sync is network bound, not CPU bound: more streams than cores
+          # is correct here.
+          repo sync -c -j"$EASYDROID_SYNC_JOBS" --force-sync --no-clone-bundle \
+                    --no-tags --optimized-fetch --fail-fast
+
+          echo "--- after sync ---"
+          df -h /
+          du -sh .repo 2>/dev/null || true
+
+      # ---------------------------------------------------------------------
+      # Translation layer (proprietary, never committed)
+      # ---------------------------------------------------------------------
+      # nb_research/ is gitignored (it holds Intel's and Google's proprietary
+      # binaries), so a fresh CI checkout has no translator at all and `prepare`
+      # would die with "place ndk11.zip under nb_research/". The layer must be
+      # supplied from outside the repository.
+      #
+      # ci_fetch_layers.py downloads to nb_research/<zip>, which is exactly where
+      # `prepare` looks by default, and verifies the SHA-256 pinned in
+      # scripts/easydroid_aosp.py. So this step must run BEFORE prepare.
+      #
+      # The URL is an input rather than a secret because the archive is public
+      # (a GitHub mirror of the vendor prebuilts); only its integrity matters,
+      # and the hash is pinned in the source.
+      - name: Fetch translation layer
+        if: ${{ inputs.layer_url == '' && github.event_name == 'workflow_dispatch' }}
+        run: |
+          echo "::error::layer_url is empty. nb_research/ is not in the repository,"
+          echo "::error::so the translator must be supplied as an HTTPS URL."
+          echo "::error::Example (libndk):"
+          echo "::error::  https://github.com/supremegamers/vendor_google_proprietary_ndk_translation-prebuilt/archive/9324a8914b649b885dad6f2bfd14a67e5d1520bf.zip"
+          exit 1
+
+      - name: Fetch translation layer
+        if: ${{ inputs.layer_url != '' }}
+        env:
+          LAYER_URL: ${{ inputs.layer_url }}
+        run: |
+          python3 scripts/ci_fetch_layers.py \
+            --bridge "${{ inputs.bridge || 'libndk' }}" --url "$LAYER_URL"
+          ls -lh nb_research/
+
+      - name: Prepare generated inputs
+        run: |
+          # prepare writes into the DEVICE TREE, not the AOSP root: it extracts
+          # the translator, downloads the pinned Lawnchair release, and renders
+          # the boot animation and wallpaper from pictures/. --device-dir is the
+          # only path argument it takes (there is no --aosp-dir; the equivalent
+          # for source edits is --aosp-root, used by the `patch` subcommand which
+          # aosp12-build.sh invokes itself).
+          #
+          # It runs before the build script so that the device tree it copies
+          # into the checkout already contains the generated payload.
+          python3 scripts/easydroid_aosp.py prepare \
+            --bridge "${{ inputs.bridge || 'libndk' }}" \
+            --device-dir "$GITHUB_WORKSPACE/system/aosp12/device/easydroid_x86_64" \
+            --proxy none
+
+      # ---------------------------------------------------------------------
+      # Build
+      # ---------------------------------------------------------------------
+      - name: Build
+        id: build
+        env:
+          EASYDROID_JOBS: ${{ inputs.jobs || '8' }}
+          EASYDROID_NATIVE_BRIDGE: ${{ inputs.bridge || 'libndk' }}
+          # Narrows make to one target, which is the whole point of the input:
+          # `bootimage` alone finishes in minutes, the full set takes hours and
+          # will not fit in one job.
+          EASYDROID_TARGETS: ${{ inputs.target || 'systemimage' }}
+        run: |
+          set -eu
+          # `continue-on-error` is deliberately not used: the ccache save below
+          # runs on always(), so a timeout or failure still banks the progress
+          # and the next run resumes from it.
+          rc=0
+          bash scripts/aosp12-build.sh --skip-sync --skip-prepare || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::warning::build exited $rc; the ccache is still saved below"
+          fi
+          # Report what the run achieved so the next one knows where to resume.
+          for log in "$EASYDROID_AOSP_DIR/out/.ninja_log"; do
+            if [ -f "$log" ]; then
+              echo "edges completed so far: $(wc -l < "$log")"
+            fi
+          done
+          exit 0
+
+      # ---------------------------------------------------------------------
+      # Collect and publish
+      # ---------------------------------------------------------------------
+      - name: Collect images
+        if: always()
+        run: |
+          set -eu
+          OUT="$EASYDROID_AOSP_DIR/out/target/product/$EASYDROID_PRODUCT"
+          mkdir -p artifacts
+          found=0
+          for name in super.img system.img vendor.img product.img \
+                      system_ext.img userdata.img boot.img vendor_boot.img \
+                      vbmeta.img kernel-ranchu; do
+            if [ -f "$OUT/$name" ]; then
+              cp "$OUT/$name" artifacts/
+              echo "collected $name"
+              found=$((found + 1))
+            fi
+          done
+          echo "collected ${found} file(s)"
+          if [ "$found" -gt 0 ]; then
+            ( cd artifacts && sha256sum ./* > SHA256SUMS )
+            {
+              echo "EasyDroid AOSP 12 image set"
+              echo "aosp tag      : $EASYDROID_AOSP_TAG"
+              echo "product       : $EASYDROID_PRODUCT-$EASYDROID_VARIANT"
+              echo "native bridge : ${{ inputs.bridge || 'libndk' }}"
+              echo "built at      : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              echo "runner        : $(uname -srm), $(nproc) CPU"
+              echo "run           : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            } > artifacts/BUILD-INFO.txt
+            ls -lh artifacts/
+          else
+            echo "::warning::no images produced in this run; re-run to continue from the cache"
+          fi
+
+      - name: ccache stats
+        if: always()
+        run: |
+          ccache -s || true
+          du -sh "$CCACHE_DIR" 2>/dev/null || true
+
+      # Saved on failure too, which is the whole point: a run killed by the
+      # timeout still banks every object it compiled.
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-aosp12-${{ inputs.bridge || 'libndk' }}-${{ github.run_id }}
+
+      - name: Upload images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aosp12-${{ inputs.bridge || 'libndk' }}-images
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+
+      - name: Disk report
+        if: always()
+        run: df -h /

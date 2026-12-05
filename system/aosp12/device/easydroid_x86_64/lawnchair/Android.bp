@@ -1,0 +1,121 @@
+//
+// Copyright (C) 2026 EasyDroid contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+// Lawnchair, preinstalled as a privileged system app.
+//
+// Why privileged:
+//   * Lawnchair ships its own QuickStep service
+//     (com.android.quickstep.TouchInteractionService) and the recents activity
+//     (com.android.quickstep.RecentsActivity). AOSP normally gets those from
+//     Launcher3QuickStep, which this product removes.
+//   * That service needs STATUS_BAR, MANAGE_ACTIVITY_TASKS and
+//     READ_FRAME_BUFFER. They are signature|privileged, so without
+//     /system/priv-app plus an allowlist the service cannot start and recents
+//     stays blank.
+//   * Android 12 grants the `recents` protection flag only to the package named
+//     by PACKAGE_RECENTS. That is resolved through
+//     com.android.internal.R.string.config_recentsComponentName, which this
+//     device tree patches via system/aosp12/patches/easydroid-launcher.json.
+//
+// The APK is not committed: scripts/easydroid_aosp.py downloads the pinned
+// release (SHA-256 verified) into prebuilts/Lawnchair.apk before the build.
+
+android_app_import {
+    name: "Lawnchair",
+    // The APK must live in THIS directory, not in <device tree>/prebuilts/.
+    //
+    // soong rejects a module reading outside its own directory:
+    //   Path is outside directory: ../prebuilts/Lawnchair.apk
+    // A module may only reference files beside the Android.bp that declares it
+    // (plus declared module dependencies), so scripts/easydroid_aosp.py
+    // downloads the APK to lawnchair/Lawnchair.apk.
+    apk: "Lawnchair.apk",
+
+    // The release APK is already signed. `presigned` and `certificate` are
+    // mutually exclusive in android_app_import, so only presigned is set.
+    presigned: true,
+
+    dex_preopt: {
+        enabled: true,
+    },
+
+    // Lawnchair's manifest carries two <uses-library android:required="false">
+    // tags, and AOSP 12 verifies them against the build system:
+    //
+    //   error: mismatch in the <uses-library> tags between the build system and
+    //   the manifest:
+    //     - optional libraries in build system: []
+    //       vs. in the manifest: [androidx.window.extensions,
+    //                             androidx.window.sidecar]
+    //
+    // Declaring them here is the correct fix, not disabling the check. The three
+    // ways out are not equivalent:
+    //
+    //   * optional_uses_libs (this): the check passes AND dexpreopt still runs
+    //     with full AOT compilation. The names are matched textually, so they do
+    //     not need corresponding modules in the tree -- these two are Jetpack
+    //     window-manager stubs provided by the framework at runtime, and an app
+    //     declaring them optional is expected to cope with their absence.
+    //   * RELAX_USES_LIBRARY_CHECK=true: passes the check but silently drops the
+    //     compiler filter to "verify" and disables AOT-compilation in dexpreopt.
+    //     A launcher is exactly the app you want AOT-compiled.
+    //   * PRODUCT_BROKEN_VERIFY_USES_LIBRARIES=true: disables the check for the
+    //     whole product, hiding the same class of error in every other app.
+    //
+    // `required=false` is what the manifest says, so these belong in
+    // optional_uses_libs rather than uses_libs.
+    optional_uses_libs: [
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+
+    privileged: true,
+
+    // Deliberately NOT system_ext_specific, even though Launcher3QuickStep is:
+    //   * the product makefile already filters Launcher3QuickStep out of
+    //     PRODUCT_PACKAGES, so there is nothing to override on system_ext;
+    //   * a home app on /system/priv-app is visible to every other partition,
+    //     which keeps the recents provider lookup and the allowlist in one
+    //     place. `/system/priv-app/Lawnchair` is also what config.fs declares.
+    system_ext_specific: false,
+
+    // Belt and braces for the case where a future base product re-introduces a
+    // launcher: `overrides` drops the competitor when both are installed.
+    //   * Home / Launcher2 are the AOSP legacy module names,
+    //   * Launcher3 / Launcher3QuickStep are what AOSP 12 actually ships.
+    overrides: [
+        "Home",
+        "Launcher2",
+        "Launcher3",
+        "Launcher3QuickStep",
+    ],
+
+    required: [
+        "privapp-permissions-lawnchair.xml",
+    ],
+}
+
+// Allowlist for the platform-signature permissions Lawnchair requests. Anything
+// listed here must be declared by the app itself and have a protection level
+// that includes `signature` or `privileged`; the platform aborts boot
+// (`ro.control_privapp_permissions=enforce`, the default in Android 12) if a
+// privileged app requests such a permission and it is missing from the list.
+prebuilt_etc {
+    name: "privapp-permissions-lawnchair.xml",
+    src: "privapp-permissions-lawnchair.xml",
+    sub_dir: "permissions",
+    filename_from_src: true,
+}

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 EasyDroid contributors
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!--
+  Privileged permission allowlist for Lawnchair (app.lawnchair).
+
+  Only permissions that:
+    * the app declares in its own manifest, and
+    * have a protection level containing `signature` or `privileged`
+  have to appear here. The levels below were read from
+  frameworks/base/core/res/AndroidManifest.xml at android-12.0.0_r34; the
+  `recents` flag matters because Lawnchair provides the recents activity and
+  the platform only grants those to the PACKAGE_RECENTS package.
+
+  Permissions deliberately absent: SET_WALLPAPER, SET_WALLPAPER_HINTS,
+  INTERNET, VIBRATE, FOREGROUND_SERVICE, RECEIVE_BOOT_COMPLETED,
+  REQUEST_DELETE_PACKAGES, QUERY_ALL_PACKAGES and CALL_PHONE are normal or
+  dangerous permissions and are not allowlistable.
+-->
+<permissions>
+    <privapp-permissions package="app.lawnchair">
+        <!-- signature|privileged -->
+        <permission name="android.permission.BIND_APPWIDGET" />
+        <permission name="android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS" />
+        <permission name="android.permission.PACKAGE_USAGE_STATS" />
+        <permission name="android.permission.START_TASKS_FROM_RECENTS" />
+        <permission name="android.permission.STATUS_BAR" />
+        <permission name="android.permission.STOP_APP_SWITCHES" />
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+
+        <!-- signature|privileged|recents -->
+        <permission name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS" />
+
+        <!-- signature|recents -->
+        <permission name="android.permission.MANAGE_ACTIVITY_TASKS" />
+        <permission name="android.permission.MONITOR_INPUT" />
+        <permission name="android.permission.READ_FRAME_BUFFER" />
+        <permission name="android.permission.REMOVE_TASKS" />
+        <permission name="android.permission.ROTATE_SURFACE_FLINGER" />
+        <permission name="android.permission.SET_ORIENTATION" />
+        <permission name="android.permission.SYSTEM_APPLICATION_OVERLAY" />
+
+        <!-- signature|setup|recents -->
+        <permission name="android.permission.MANAGE_ACCESSIBILITY" />
+
+        <!-- signature|preinstalled -->
+        <permission name="android.permission.READ_DEVICE_CONFIG" />
+    </privapp-permissions>
+</permissions>

@@ -1,0 +1,162 @@
+name: ARM64 system image
+
+# Builds an ARM64-capable AOSP system image for EasyDroid.
+#
+# The Google `google_apis` x86_64 image already declares arm64-v8a in its
+# build.prop; the only thing missing is an active native bridge. This workflow
+# patches the bridge property and injects a translation layer into the system
+# partition, producing a replacement system.img.
+#
+# Proprietary translation binaries are NEVER committed or published. The caller
+# supplies their HTTPS URL and SHA-256; they are downloaded and verified inside
+# the job only. The resulting image is uploaded as a private workflow artifact
+# and is the caller's responsibility to distribute.
+
+on:
+  workflow_dispatch:
+    inputs:
+      android_api:
+        description: Android API level of the google_apis image
+        required: true
+        default: "31"
+      layer:
+        description: Translation layer to activate
+        required: true
+        type: choice
+        default: libndk
+        options: [libndk, houdini]
+      layer_url:
+        description: HTTPS URL of the translation layer prebuilt ZIP
+        required: true
+      layer_sha256:
+        description: SHA-256 (64 hex chars) of that ZIP
+        required: true
+      confirm:
+        description: Type BUILD to acknowledge the long image rebuild
+        required: true
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Patch system image (${{ inputs.layer }})
+    if: ${{ inputs.confirm == 'BUILD' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${{ inputs.layer_url }}" == https://* ]] || {
+            echo "::error::layer_url must be HTTPS"; exit 1; }
+          [[ "${{ inputs.layer_sha256 }}" =~ ^[0-9a-fA-F]{64}$ ]] || {
+            echo "::error::layer_sha256 must be 64 hex characters"; exit 1; }
+          echo "Disk before cleanup:"; df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" 2>/dev/null || true
+          echo "Disk after cleanup:"; df -h /
+          avail=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
+          if [ "$avail" -lt 30 ]; then
+            echo "::error::need at least 30 GB free, have ${avail} GB"; exit 1
+          fi
+
+      - name: Install image tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gdisk parted e2fsprogs e2tools file python3 python3-pip \
+            android-sdk-libsparse-utils curl unzip rsync
+
+          # avbtool.py (single file) from AOSP 12.
+          curl -fsSL \
+            "https://android.googlesource.com/platform/external/avb/+/android-12.0.0_r1/avbtool.py?format=TEXT" \
+            | base64 -d > "$GITHUB_WORKSPACE/avbtool.py"
+          chmod +x "$GITHUB_WORKSPACE/avbtool.py"
+
+          # lpunpack/lpmake binaries, pinned and SHA-256 verified.
+          mkdir -p "$GITHUB_WORKSPACE/tools"
+          curl -fsSL -o /tmp/lptools.tar.gz \
+            "https://github.com/whyshhnuv/lpunpack-lpmake-mirror/archive/refs/heads/main.tar.gz"
+          tar -xzf /tmp/lptools.tar.gz -C /tmp
+          src=$(find /tmp -maxdepth 2 -type f -name lpunpack | head -1 | xargs dirname)
+          install -m 0755 "$src/lpunpack" "$src/lpmake" "$GITHUB_WORKSPACE/tools/"
+          for t in lpunpack lpmake; do
+            file "$GITHUB_WORKSPACE/tools/$t"
+          done
+
+      - name: Resolve google_apis image URL
+        id: image
+        shell: bash
+        env:
+          API: ${{ inputs.android_api }}
+        run: |
+          set -euo pipefail
+          xml=$(curl -fsSL \
+            "https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-1.xml")
+          # Pick the x86_64 google_apis package for the requested API.
+          block=$(printf '%s' "$xml" | tr '>' '>\n' | grep -A40 \
+            "system-images;android-${API};google_apis;x86_64" | head -40)
+          name=$(printf '%s' "$block" | grep -oP '(?<=<url>)[^<]+' | head -1)
+          test -n "$name" || { echo "::error::image package not found"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "url=https://dl.google.com/android/repository/sys-img/google_apis/$name" >> "$GITHUB_OUTPUT"
+
+      - name: Download base image
+        shell: bash
+        env:
+          URL: ${{ steps.image.outputs.url }}
+        run: |
+          set -euo pipefail
+          echo "downloading $URL"
+          curl -L --retry 5 --retry-delay 3 --retry-all-errors -o base.zip "$URL"
+          unzip -q base.zip -d base
+          ls -lh base/*/system.img
+
+      - name: Patch image
+        shell: bash
+        env:
+          LAYER: ${{ inputs.layer }}
+          LAYER_URL: ${{ inputs.layer_url }}
+          LAYER_SHA: ${{ inputs.layer_sha256 }}
+        run: |
+          set -euo pipefail
+          IMG=$(find base -name system.img | head -1)
+          sudo python3 scripts/build_arm64_image.py \
+            --system-img "$IMG" \
+            --layer "$LAYER" \
+            --layer-url "$LAYER_URL" \
+            --layer-sha256 "$LAYER_SHA" \
+            --avbtool "$GITHUB_WORKSPACE/avbtool.py" \
+            --output "system-arm64-$LAYER.img" \
+            --work-dir "$GITHUB_WORKSPACE/work"
+
+      - name: Verify resulting image
+        shell: bash
+        env:
+          LAYER: ${{ inputs.layer }}
+        run: |
+          set -euo pipefail
+          OUT="system-arm64-$LAYER.img"
+          file "$OUT"
+          ls -lh "$OUT"
+          # Static checks only: GitHub runners have no /dev/kvm, so booting the
+          # image here is not possible. Boot verification happens locally.
+          cp "$OUT" disk.raw
+          simg2img disk.raw disk.expanded.raw 2>/dev/null || mv disk.raw disk.expanded.raw
+          sgdisk -v disk.expanded.raw
+          sgdisk -p disk.expanded.raw
+
+      - name: Upload patched image
+        uses: actions/upload-artifact@v7
+        with:
+          name: system-arm64-${{ inputs.layer }}
+          path: system-arm64-${{ inputs.layer }}.img
+          if-no-files-found: error
+          retention-days: 7

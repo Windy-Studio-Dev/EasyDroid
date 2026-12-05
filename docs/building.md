@@ -80,6 +80,23 @@ writes a `manifest.json`.
 See [`system/README.md`](../system/README.md) for the device tree used by
 external builds. Images are artifacts and are never committed.
 
+## AOSP 12 images
+
+The supported way to build the guest from source is
+[`aosp12-build.md`](aosp12-build.md): a pinned AOSP 12 tree, EasyDroid's device
+tree, an ARM translation layer built in, Lawnchair instead of Launcher3, and
+EasyDroid's boot animation and wallpaper.
+
+```bash
+./scripts/aosp12-build.sh                     # Linux or WSL2
+python3 scripts/ci_validate.py                # fast local checks, no AOSP
+```
+
+That build is Linux-only and needs roughly 150 GB of disk and 1.5-4 hours; it
+does not run on Windows directly. The document explains the three realistic
+options (WSL2, an Oracle Always Free arm64 instance, or a self-hosted CI runner)
+and why Cirrus's free containers are not one of them.
+
 ## Packaging
 
 The release artifact is Tauri's NSIS installer; optional translation layers and
@@ -98,6 +115,10 @@ system images are installed from the app UI by the Rust host. See
 - `.github/workflows/lineageos.yml` – manual LineageOS image build. Needs a
   runner with roughly 250 GB free disk, so it is not run on hosted
   `ubuntu-latest`.
+- `.cirrus.yml` – AOSP 12 image build. `validate` and `prepare` run on the free
+  container tier; `build` needs either a self-hosted worker or paid compute
+  (cirrus containers are capped at 8 CPU / 32 GB, a 2-hour timeout and an
+  unconfigurable disk). See [`aosp12-build.md`](aosp12-build.md).
 
 ## Troubleshooting
 

@@ -293,14 +293,7 @@ function configModal(): string {
 
       <section>
         <h3 class="section-title"><span class="section-dot bg-warn"></span>${esc(t("config.system"))}</h3>
-        <div class="mt-3">
-          <label class="field-label">${esc(t("config.translation"))}</label>
-          <select class="input" id="cfg-translation">
-            <option value="none" ${cfg.translationLayer === "none" ? "selected" : ""}>${esc(t("config.translationNone"))}</option>
-            <option value="houdini" ${cfg.translationLayer === "houdini" ? "selected" : ""}>${esc(t("config.translationHoudini"))}</option>
-            <option value="libndk" ${cfg.translationLayer === "libndk" ? "selected" : ""}>${esc(t("config.translationLibndk"))}</option>
-          </select>
-        </div>
+        <p class="text-[12px] text-content-muted leading-relaxed mb-3">${esc(t("config.translationBundledHint"))}</p>
         <div class="mt-3">
           <label class="field-label">${esc(t("config.adbPort"))}</label>
           <input class="input" id="cfg-adb" type="number" value="${cfg.adbPort}" />
@@ -566,8 +559,9 @@ function attachDevices(): void {
     try {
       const env = state.info!.environment;
       // The emulator package is not optional: upstream QEMU cannot boot these
-      // images under WHPX, so install it together with the images.
-      if (!env.qemuPresent || !env.systemImagePresent || env.translationLayerFiles === 0) {
+      // images under WHPX. The ARM translation layer is baked into the system
+      // image by CI, so a separate download is no longer required here.
+      if (!env.qemuPresent || !env.systemImagePresent) {
         await bootstrapComponents();
       }
       const started = await api.startEmulator();
@@ -759,8 +753,9 @@ function attachModal(): void {
       },
       renderer: (byId<HTMLSelectElement>("cfg-renderer")?.value ?? cfg.renderer) as AppConfig["renderer"],
       accel: (byId<HTMLSelectElement>("cfg-accel")?.value ?? cfg.accel) as AppConfig["accel"],
-      translationLayer: (byId<HTMLSelectElement>("cfg-translation")?.value ??
-        cfg.translationLayer) as AppConfig["translationLayer"],
+      // The ARM translation layer is baked into the system image by CI now,
+      // so there is no runtime selection to persist.
+      translationLayer: cfg.translationLayer,
       adbPort: num("cfg-adb", cfg.adbPort),
       storage: {
         // `0` is the automatic sentinel the backend understands.

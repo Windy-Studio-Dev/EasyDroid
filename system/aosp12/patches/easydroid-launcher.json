@@ -1,0 +1,67 @@
+{
+  "id": "easydroid-aosp12-launcher",
+  "comment": [
+    "Source edits applied to the AOSP 12 checkout before the build.",
+    "",
+    "Why a source edit is needed for the recents component:",
+    "Android 12 resolves the PACKAGE_RECENTS package through",
+    "com.android.internal.R.string.config_recentsComponentName, which AOSP sets to",
+    "'com.android.launcher3/com.android.quickstep.RecentsActivity'. Only the package",
+    "named there is granted the `recents` protection flag (MANAGE_ACTIVITY_TASKS,",
+    "READ_FRAME_BUFFER, SET_ORIENTATION, REMOVE_TASKS, ...), enforced in",
+    "PermissionManagerService#isPermissionGrantedByAllowlist-style logic:",
+    "",
+    "    if (!allowed && bp.isRecents()",
+    "            && ArrayUtils.contains(mPackageManagerInt.getKnownPackageNames(",
+    "                    PackageManagerInternal.PACKAGE_RECENTS, UserHandle.USER_SYSTEM),",
+    "                    pkg.getPackageName())) {",
+    "        allowed = true;",
+    "    }",
+    "",
+    "A runtime resource overlay is the wrong tool here, for two independent reasons:",
+    "",
+    "  1. Values: config_recentsComponentName is read from the framework's resource",
+    "     table, and an RRO override only takes effect for resources the framework",
+    "     actually re-reads through Resources. The framework caches this string in",
+    "     SystemServer startup paths, so an overlay that is not enabled before",
+    "     boot races the value it is supposed to replace.",
+    "",
+    "  2. Enablement: with no <overlayable> declared, AOSP 12 falls back to the",
+    "     legacy permission check in OverlayActorEnforcer.isAllowedActor(), which",
+    "     requires CHANGE_OVERLAY_PACKAGES plus the overlay to be enabled for that",
+    "     user. A mis-enabled overlay is silent: the image builds and boots with",
+    "     the stock value, which is exactly the failure this patch exists to",
+    "     prevent.",
+    "",
+    "Patching the value at build time has neither problem.",
+    "",
+    "config_secondaryHomePackage is patched for the same reason: the framework uses",
+    "it to identify the launcher that hosts system decorations and secondary",
+    "displays, and leaving it at com.android.launcher3 points those paths at a",
+    "package the image no longer contains.",
+    "",
+    "Each edit is matched by exact text so it fails loudly when an AOSP update",
+    "changes the source, rather than silently patching the wrong place."
+  ],
+  "edits": [
+    {
+      "path": "frameworks/base/core/res/res/values/config.xml",
+      "why": "recents component -> Lawnchair's QuickStep activity",
+      "find": "<string name=\"config_recentsComponentName\" translatable=\"false\"\n            >com.android.launcher3/com.android.quickstep.RecentsActivity</string>",
+      "replace": "<string name=\"config_recentsComponentName\" translatable=\"false\"\n            >app.lawnchair/com.android.quickstep.RecentsActivity</string>"
+    },
+    {
+      "path": "frameworks/base/core/res/res/values/config.xml",
+      "why": "secondary home package -> Lawnchair",
+      "find": "<string name=\"config_secondaryHomePackage\" translatable=\"false\">com.android.launcher3</string>",
+      "replace": "<string name=\"config_secondaryHomePackage\" translatable=\"false\">app.lawnchair</string>"
+    },
+    {
+      "path": "frameworks/base/packages/SystemUI/res/values/config.xml",
+      "why": "SystemUI's overlayable target package for launcher theming",
+      "find": "<string name=\"launcher_overlayable_package\" translatable=\"false\">com.android.launcher3</string>",
+      "replace": "<string name=\"launcher_overlayable_package\" translatable=\"false\">app.lawnchair</string>",
+      "optional": true
+    }
+  ]
+}

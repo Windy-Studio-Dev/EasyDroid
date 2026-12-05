@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  EasyDroid: local manifest that trims the AOSP 12 tree where it is provably
+  safe.
+
+  Place this file at .repo/local_manifests/easydroid-trim.xml inside the AOSP
+  checkout. `repo sync` merges it with the default manifest.
+
+  Scope: kernel prebuilts and upstream CI tooling only. Device trees are NOT
+  trimmed - see below.
+
+  Why device trees stay
+  (see below)
+  The first version of this file removed 57 device/ projects. That broke the
+  build twice in a row, at soong_build, with errors such as:
+
+      external/crosvm/rutabaga_gfx/Android.bp: "librutabaga_gfx" depends on
+      undefined module "libgfxstream_backend"          <- device/generic/vulkan-cereal
+      packages/modules/Virtualization/.../Android.bp: "mk_payload" depends on
+      undefined module "libcdisk_spec"                 <- device/google/cuttlefish
+
+  Soong parses every Android.bp in the tree and resolves module names across all
+  of them. A project that nothing in *our* product inherits can still be the only
+  provider of a module that some unrelated project links against, and removing it
+  fails the whole bootstrap. There is no per-project way to ask soong to ignore a
+  subtree.
+
+  And the saving would be negligible: measured on this tree, all of device/ is
+  463 MB out of an 84 GB checkout, while prebuilts/ alone is 42 GB. Removing
+  device trees buys well under 1% of the tree and costs a full soong bootstrap
+  per mistake.
+
+  What is trimmed, and why each is safe
+  (see below)
+  Kernel prebuilts: goldfish's x86_64-kernel.mk pins TARGET_KERNEL_USE = 5.10
+  and reads exactly two paths:
+      kernel/prebuilts/5.10/x86_64/kernel-5.10
+      kernel/prebuilts/common-modules/virtual-device/5.10/x86-64/*.ko
+  No Android.bp in the tree references the arm64 / 4.19 / 5.4 / mainline
+  variants as *modules*; they are plain prebuilt file trees declared with
+  prebuilt_etc / copy rules inside their own projects. Verified with
+  scripts/check_trim_manifest.py.
+
+  Upstream CI tooling: tools/adt, tools/idea, tools/base, tools/swt and friends
+  are already in the `notdefault` group upstream, meaning AOSP's own default sync
+  skips them. Listing them makes that explicit.
+
+  Measured saving: roughly 2-4 GB of download, ~15-25 minutes at 6 MB/s.
+-->
+
+<manifest>
+
+  <!-- ===================================================================== -->
+  <!-- Kernel prebuilts for versions and architectures this build cannot use. -->
+  <!--                                                                       -->
+  <!-- Each is a few hundred MB of binaries. The 5.10 x86_64 pair must stay: -->
+  <!-- that is what EMULATOR_KERNEL_FILE and BOARD_VENDOR_RAMDISK_KERNEL_    -->
+  <!-- MODULES resolve to.                                                    -->
+  <!-- ===================================================================== -->
+
+  <remove-project name="kernel/prebuilts/4.19/arm64" />
+  <remove-project name="kernel/prebuilts/5.4/arm64" />
+  <remove-project name="kernel/prebuilts/5.4/x86-64" />
+  <remove-project name="kernel/prebuilts/5.10/arm64" />
+  <remove-project name="kernel/prebuilts/mainline/arm64" />
+
+  <remove-project name="kernel/prebuilts/common-modules/virtual-device/4.19/arm64" />
+  <remove-project name="kernel/prebuilts/common-modules/virtual-device/4.19/x86-64" />
+  <remove-project name="kernel/prebuilts/common-modules/virtual-device/5.4/arm64" />
+  <remove-project name="kernel/prebuilts/common-modules/virtual-device/5.4/x86-64" />
+  <remove-project name="kernel/prebuilts/common-modules/virtual-device/5.10/arm64" />
+  <remove-project name="kernel/prebuilts/common-modules/virtual-device/mainline/arm64" />
+  <remove-project name="kernel/prebuilts/common-modules/virtual-device/mainline/x86-64" />
+
+  <!-- Test-only kernel tree, not referenced by any product. -->
+  <remove-project name="kernel/tests" />
+
+  <!-- ===================================================================== -->
+  <!-- Upstream CI tooling. Already `notdefault` upstream; listed to be      -->
+  <!-- explicit and to survive a manifest bump.                             -->
+  <!-- ===================================================================== -->
+
+  <remove-project name="platform/external/adt-infra" />
+  <remove-project name="platform/tools/adt/idea" />
+  <remove-project name="platform/tools/base" />
+  <remove-project name="platform/tools/build" />
+  <remove-project name="platform/tools/idea" />
+  <remove-project name="platform/tools/motodev" />
+  <remove-project name="platform/tools/studio/cloud" />
+  <remove-project name="platform/tools/swt" />
+
+</manifest>

@@ -10,7 +10,7 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 🧪 experimental
 | M1 | Boot a LineageOS x86_64 image under QEMU/WHPX with console + ADB | 🚧 |
 | M2 | Stable display path: ANGLE/EGL host renderer, virtio-gpu, input, audio | 🚧 |
 | M3 | Release installer: NSIS artifact, optional translation download, signing | 🚧 |
-| M4 | ARM app support: inject libhoudini/libndk, props/init integration, compatibility patch pipeline | ⏳ |
+| M4 | ARM app support: inject libhoudini/libndk, props/init integration, compatibility patch pipeline | 🚧 |
 | M5 | Plugin sandbox, signed bundles, update channel | ⏳ |
 | M6 | Public beta: performance, docs, security review, reproducible builds | ⏳ |
 
@@ -41,6 +41,32 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 🧪 experimental
 - Houdini vs libndk compatibility matrix per Android API and app ABI.
 - Patch application pipeline with smoke tests; collect redacted reports.
 - Never redistribute the translator; keep the downloader opt-in.
+
+### AOSP 12 image (in progress)
+
+A from-source image is now buildable; see
+[`aosp12-build.md`](aosp12-build.md). Done:
+
+- device tree on the goldfish ARM-on-x86 board, with the native bridge declared
+  in the board config and installed to `/system` (where the linker's
+  native-bridge search paths are);
+- both translators supported (`EASYDROID_NATIVE_BRIDGE=libndk|houdini`), with
+  the archive's `/vendor` paths rewritten to `/system` and a matching SELinux
+  policy;
+- Launcher3QuickStep replaced by Lawnchair, privileged and allowlisted, with the
+  framework's recents component patched to match;
+- boot animation and default wallpaper generated from the art in `pictures/`;
+- `scripts/ci_validate.py` for the checks that are cheap locally and expensive
+  during a multi-hour build.
+
+Remaining:
+
+- a CI host that can finish the build (the free Cirrus container tier cannot:
+  see the resource note in the build document);
+- boot verification on EasyDroid's own QEMU, which still needs the
+  goldfish/virtio-gpu work from M1/M2;
+- `armeabi-v7a` support (`EASYDROID_ENABLE_32BIT_ARM`), which builds but is not
+  yet validated on a device.
 
 ## M5 plugins
 

@@ -41,6 +41,14 @@ cargo-fetch.log
 *.vmdk
 
 # Translation layer binaries are proprietary and must never be committed
+#
+# The patterns below are deliberately broad, but they are *filename* patterns
+# and they do NOT cover the upstream archives kept under nb_research/. The
+# libndk tree in particular is named vendor_google_proprietary_ndk_translation-
+# prebuilt/, which matches none of them, so 139 of its files (41.6 MB of .so
+# payload) showed up as untracked and would have been committed. Ignore the
+# whole directory instead of relying on per-file patterns.
+/nb_research/
 translation/
 **/libhoudini*
 **/libndk*
@@ -79,3 +87,28 @@ Desktop.ini
 # Portable emulator package staged for a release build (never committed)
 /bin/qemu/*
 !/bin/qemu/README.md
+
+# AOSP 12 device tree: generated inputs
+#
+# Both are produced by scripts/easydroid_aosp.py from pictures/ (which IS
+# committed) and from the archives under nb_research/ (which are proprietary and
+# never are). Regenerating them is cheaper than storing 3 MB of derived PNGs and
+# a 12 MB APK, and it keeps the repository's "no binaries" rule.
+/system/aosp12/device/easydroid_x86_64/branding/
+/system/aosp12/device/easydroid_x86_64/prebuilts/
+/system/aosp12/device/easydroid_x86_64/nativebridge/copy_files_*.mk
+# The launcher APK is a downloaded release (Apache-2.0, SHA-256 pinned in
+# scripts/easydroid_aosp.py), not a source file. Committing 11.5 MB of prebuilt
+# APK would break the "no binaries" rule above and bloat every clone; `prepare`
+# fetches it by hash instead.
+/system/aosp12/device/easydroid_x86_64/lawnchair/Lawnchair.apk
+/system/aosp12/device/easydroid_x86_64/nativebridge/*/sepolicy/
+
+# AOSP checkout, if someone points it inside the repository
+/easydroid-aosp/
+/system/aosp12/out/
+
+# Python bytecode from scripts/
+scripts/__pycache__/
+__pycache__/
+

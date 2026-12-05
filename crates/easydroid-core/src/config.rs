@@ -314,13 +314,9 @@ impl AppConfig {
                 "androidApi must be between 21 and 35".into(),
             ));
         }
-        if self.translation_layer != TranslationLayer::None && self.android_api > 32 {
-            return Err(CoreError::InvalidConfig(
-                "libhoudini/libndk are only reliable up to Android 12 (API 32); \
-                 use androidApi 31 or 32, or set translationLayer to none"
-                    .into(),
-            ));
-        }
+        // translationLayer is retained only for reading older config files; the
+        // ARM bridge is now baked into the system image at build time, so there
+        // is no runtime compatibility check left to do here.
         if let Some(value) = &self.scrcpy_path {
             if value.trim().is_empty() || value.len() > 1024 || value.contains('\0') {
                 return Err(CoreError::InvalidConfig(
