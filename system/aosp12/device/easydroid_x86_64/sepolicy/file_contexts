@@ -1,0 +1,28 @@
+# EasyDroid device file contexts.
+
+# minigbm's allocator service needs the same domain as AOSP's stock one.
+#
+# AOSP labels the allocator HAL with a rule that matches only the exact name
+# (system/sepolicy/vendor/file_contexts:40):
+#
+#   /(vendor|system/vendor)/bin/hw/android\.hardware\.graphics\.allocator@4\.0-service
+#       u:object_r:hal_graphics_allocator_default_exec:s0
+#
+# minigbm's variant is called android.hardware.graphics.allocator@4.0-service.minigbm,
+# so the "$`-anchored" pattern above does not match it. The binary therefore stays
+# vendor_file, init cannot find a domain transition, and the service never starts:
+#
+#   init: Control message: Could not ctl.interface_start for
+#   'android.hardware.graphics.allocator@4.0::IAllocator/default':
+#   File .../android.hardware.graphics.allocator@4.0-service.minigbm
+#   (labeled "u:object_r:vendor_file:s0") has incorrect label or no domain
+#   transition from u:r:init:s0
+#
+# SurfaceFlinger then blocks forever in
+#   HidlServiceManagement: Waited one second for
+#   android.hardware.graphics.allocator@4.0::IAllocator/default
+# and SystemServer waits on SurfaceFlinger, so the boot never completes.
+#
+# Reusing hal_graphics_allocator_default_exec keeps the service in the same domain
+# as the stock allocator, so no new policy has to be written or reviewed.
+/(vendor|system/vendor)/bin/hw/android\.hardware\.graphics\.allocator@4\.0-service\.minigbm    u:object_r:hal_graphics_allocator_default_exec:s0

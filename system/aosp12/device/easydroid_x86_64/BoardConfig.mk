@@ -109,6 +109,10 @@ TARGET_FS_CONFIG_GEN := device/easydroid/easydroid_x86_64/config.fs
 # build system reads product makefiles first and BoardConfig.mk afterwards
 # (build/make/core/envsetup.mk: product_config.mk at ~L312, board_config.mk at
 # ~L323), so anything a product appends would be overwritten.
+# Device-level policy, independent of which translator is selected. It labels
+# minigbm's allocator service so init can start it; see sepolicy/file_contexts.
+BOARD_SEPOLICY_DIRS += device/easydroid/easydroid_x86_64/sepolicy
+
 ifeq ($(EASYDROID_NATIVE_BRIDGE),houdini)
 BOARD_SEPOLICY_DIRS += device/easydroid/easydroid_x86_64/nativebridge/houdini/sepolicy
 else ifeq ($(EASYDROID_NATIVE_BRIDGE),libndk)
