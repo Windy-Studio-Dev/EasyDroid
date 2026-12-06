@@ -162,4 +162,50 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.adb.secure=0 \
     ro.logd.size=1M
 
+
+# ---------------------------------------------------------------------------
+# virtio-gpu graphics stack (crosvm compatibility)
+# ---------------------------------------------------------------------------
+# The stock goldfish graphics stack cannot work under crosvm. Two independent
+# reasons, both proven from guest logcat on /dev/hvc1 (rounds 17-20):
+#
+#   1. goldfish-opengl picks its host transport from
+#      ro.boot.qemu.gltransport.name (HostConnection.cpp). Unset, it falls back
+#      to HOST_CONNECTION_QEMU_PIPE, i.e. /dev/goldfish_pipe, which crosvm does
+#      not provide -> "failed to connect to opengles pipe" -> eglInitialize
+#      fails -> SurfaceFlinger aborts with "no suitable EGLConfig found".
+#   2. Even with the transport switched to virtio-gpu, the *gralloc* HAL is the
+#      goldfish one: mapper3.cpp unconditionally constructs
+#      GoldfishAddressSpaceHostMemoryAllocator and CRASH_IF's when
+#      /dev/goldfish_address_space is missing -- another goldfish-only device
+#      crosvm does not emulate.
+#
+# minigbm has neither dependency: it only needs the DRM render node
+# (/dev/dri/renderD128), which the kernel already exposes for virtio-gpu-pci
+# ("[drm] Initialized virtio_gpu 0.1.0"). This is the same combination
+# Cuttlefish uses (device/google/cuttlefish/shared/device.mk) for virtio-gpu.
+#
+# The goldfish packages are removed rather than left installed: two gralloc
+# modules both claiming ro.hardware.gralloc would be ambiguous, and the
+# ranchu mapper crashes in its own constructor anyway.
+PRODUCT_PACKAGES := $(filter-out \
+    android.hardware.graphics.allocator@3.0-service \
+    android.hardware.graphics.mapper@3.0-impl-ranchu \
+    hwcomposer.ranchu \
+    ,$(PRODUCT_PACKAGES))
+
+PRODUCT_PACKAGES += \
+    android.hardware.graphics.allocator@4.0-service.minigbm \
+    android.hardware.graphics.mapper@4.0-impl.minigbm \
+    android.hardware.graphics.composer@2.3-impl \
+    hwcomposer.drm_minigbm \
+    gralloc.minigbm
+
+# ro.hardware.gralloc / hwcomposer are read by the graphics HAL loader and by
+# goldfish-opengl's getGrallocTypeFromProperty(). Set at build time rather than
+# in init.rc so the value is present before any HAL starts.
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.hardware.gralloc=minigbm \
+    ro.hardware.hwcomposer=drm_minigbm
+
 PRODUCT_SHIPPING_API_LEVEL := 31

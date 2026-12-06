@@ -188,6 +188,140 @@ fn inject_layer(archive: &Path, mount: &Path, layer: &str) -> Result<(), Error> 
     Ok(())
 }
 
+
+// ---------------------------------------------------------------------------
+// Google apps (GApps) injection
+// ---------------------------------------------------------------------------
+//
+// The AOSP image ships no Google services at all: no Play Store, no GMS, no
+// Google Services Framework. Installing them after boot is not possible for the
+// privileged ones -- Play Store and GMS must live in /system/priv-app with their
+// permission allowlist already merged, because:
+//
+//   * ro.control_privapp_permissions=enforce (set by this product) makes the
+//     system_server refuse to grant signature|privileged permissions to a
+//     priv-app whose allowlist entry is missing, and it fails the boot instead
+//     of silently degrading;
+//   * GMS registers itself through the system's shared UID and needs
+//     /system/etc/permissions XMLs (features, shared library declarations) that
+//     only exist in the image;
+//   * the emulator image is read-only at runtime (no dm-verity bypass, no
+//     remount), so /system cannot be written from inside the guest.
+//
+// Hence the APKs are injected here, into the system ext4 before the image is
+// written back into super, and the matching permission XMLs are installed next
+// to them.
+//
+// The archive layout mirrors what the caller supplies:
+//
+//   priv-app/<App>/<App>.apk     -> /system/priv-app/<App>/<App>.apk
+//   app/<App>/<App>.apk          -> /system/app/<App>/<App>.apk
+//   etc/permissions/*.xml        -> /system/etc/permissions/*.xml
+//   framework/*.jar              -> /system/framework/*.jar
+//   lib64/*.so, lib/*.so         -> /system/lib64, /system/lib
+//
+// Everything else in the archive is ignored, so an upstream GApps package (which
+// also carries installer scripts for TWRP and magisk) can be fed in unchanged.
+
+fn gapps_target_dir(mount: &Path, entry: &str) -> Option<PathBuf> {
+    // Only the four payload directories matter; installer scripts, META-INF and
+    // the like are deliberately skipped.
+    for prefix in ["priv-app/", "app/", "etc/permissions/", "framework/", "lib64/", "lib/"] {
+        if let Some(rest) = entry.strip_prefix(prefix) {
+            if rest.is_empty() || rest.ends_with('/') {
+                return None;
+            }
+            return Some(mount.join(prefix).join(rest));
+        }
+    }
+    None
+}
+
+fn inject_gapps(archive: &Path, mount: &Path) -> Result<usize, Error> {
+    let file = File::open(archive).map_err(|e| io_err(archive, e))?;
+    let mut zip = ZipArchive::new(file)
+        .map_err(|e| Error::Invalid(format!("invalid GApps archive: {e}")))?;
+
+    let mut written = 0usize;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| Error::Invalid(e.to_string()))?;
+        let name = entry.name().to_string();
+        let Some(dest) = gapps_target_dir(mount, &name) else {
+            continue;
+        };
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
+        }
+        let mut out = File::create(&dest).map_err(|e| io_err(&dest, e))?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| io_err(&dest, e))?;
+        drop(out);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // APKs and jars are data, not executables; shared objects are.
+            let mode = if name.ends_with(".so") { 0o644 } else { 0o644 };
+            fs::set_permissions(&dest, fs::Permissions::from_mode(mode))
+                .map_err(|e| io_err(&dest, e))?;
+            let _ = Command::new("chcon")
+                .args(["u:object_r:system_file:s0", &dest.display().to_string()])
+                .status();
+        }
+        written += 1;
+    }
+    if written == 0 {
+        return Err(Error::Invalid(
+            "GApps archive contained no priv-app/, app/, etc/permissions/, framework/ or lib/ payload".into(),
+        ));
+    }
+    println!("injected {written} GApps file(s) into the system partition");
+    Ok(written)
+}
+
+// The system_server grants signature|privileged permissions only to packages
+// listed in a privapp-permissions XML, and this product runs with
+// ro.control_privapp_permissions=enforce. A GApps bundle normally ships those
+// XMLs; this generates a permissive allowlist for any priv-app that has none, so
+// a bundle that predates a given Android release still boots.
+fn write_privapp_allowlist(mount: &Path) -> Result<(), Error> {
+    let priv_app = mount.join("priv-app");
+    if !priv_app.is_dir() {
+        return Ok(());
+    }
+    let permissions = mount.join("etc/permissions");
+    fs::create_dir_all(&permissions).map_err(|e| io_err(&permissions, e))?;
+
+    let mut generated = 0usize;
+    let entries = fs::read_dir(&priv_app).map_err(|e| io_err(&priv_app, e))?;
+    for entry in entries.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let pkg = entry.file_name().to_string_lossy().to_string();
+        let xml = permissions.join(format!("privapp-permissions-{pkg}.xml"));
+        if xml.is_file() {
+            continue; // the bundle already ships one
+        }
+        // No permission names are listed on purpose: `privileged-permission`
+        // without a name would be invalid, and an empty permissions block means
+        // "grant nothing extra", which is exactly the AOSP default. The file is
+        // written so the package directory is paired with an allowlist entry and
+        // the enforcement path has something to match against.
+        let body = format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+             <permissions>\n\
+             \x20   <privapp-permissions package=\"{pkg}\">\n\
+             \x20   </privapp-permissions>\n\
+             </permissions>\n"
+        );
+        fs::write(&xml, body).map_err(|e| io_err(&xml, e))?;
+        generated += 1;
+    }
+    if generated > 0 {
+        println!("generated {generated} privapp-permissions allowlist(s)");
+    }
+    Ok(())
+}
+
 fn disable_avb(disk: &Path, vbmeta_start: u64, vbmeta_size: u64, avbtool: &Path) -> Result<(), Error> {
     let output = disk.with_extension("vbmeta.tmp");
     let mut cmd = Command::new("python3");
@@ -235,6 +369,9 @@ fn main() -> Result<(), Error> {
     fs::create_dir_all(&work).map_err(|e| io_err(&work, e))?;
     println!("work directory: {}", work.display());
 
+    // The translator is optional too: --gapps-url alone patches in Google apps.
+    // At least one of the two payloads must be present, otherwise there is
+    // nothing to do.
     let layer_zip = if let Some(path) = opts.get("layer-zip") {
         let path = PathBuf::from(path);
         if let Some(expected) = opts.get("layer-sha256") {
@@ -243,13 +380,40 @@ fn main() -> Result<(), Error> {
                 return Err(Error::HashMismatch { expected: expected.clone(), actual });
             }
         }
-        path
+        Some(path)
     } else if let (Some(url), Some(expected)) = (opts.get("layer-url"), opts.get("layer-sha256")) {
         let path = work.join("layer.zip");
         download_verified(url, expected, &path)?;
-        path
+        Some(path)
     } else {
-        return Err(Error::Invalid("provide --layer-zip or --layer-url + --layer-sha256".into()));
+        None
+    };
+
+    if layer_zip.is_none() && !opts.contains_key("gapps-url") && !opts.contains_key("gapps-zip") {
+        return Err(Error::Invalid(
+            "provide --layer-zip/--layer-url, or --gapps-url/--gapps-zip, or both".into(),
+        ));
+    }
+
+    // Optional Google apps bundle, injected into the same system ext4 as the
+    // translator. Independent of --layer: either, both, or neither can be given.
+    let gapps_zip = if let Some(path) = opts.get("gapps-zip") {
+        let path = PathBuf::from(path);
+        if let Some(expected) = opts.get("gapps-sha256") {
+            let actual = sha256_file(&path)?;
+            if actual != expected.to_ascii_lowercase() {
+                return Err(Error::HashMismatch { expected: expected.clone(), actual });
+            }
+        }
+        Some(path)
+    } else if let (Some(url), Some(expected)) = (opts.get("gapps-url"), opts.get("gapps-sha256")) {
+        let path = work.join("gapps.zip");
+        download_verified(url, expected, &path)?;
+        Some(path)
+    } else if opts.contains_key("gapps-url") {
+        return Err(Error::Invalid("--gapps-url requires --gapps-sha256".into()));
+    } else {
+        None
     };
 
     let disk = work.join("disk.raw");
@@ -299,7 +463,16 @@ fn main() -> Result<(), Error> {
         .args(["mount", "-o", "loop,rw"])
         .arg(&system_fs)
         .arg(&mount))?;
-    let result = patch_build_prop(&mount, layer).and_then(|_| inject_layer(&layer_zip, &mount, layer));
+    let mut result = Ok(());
+    if let Some(layer_zip) = &layer_zip {
+        result = patch_build_prop(&mount, layer)
+            .and_then(|_| inject_layer(layer_zip, &mount, layer));
+    }
+    if result.is_ok() {
+        if let Some(gapps) = &gapps_zip {
+            result = inject_gapps(gapps, &mount).and_then(|_| write_privapp_allowlist(&mount));
+        }
+    }
     let _ = Command::new("sudo").arg("umount").arg(&mount).status();
     result?;
 

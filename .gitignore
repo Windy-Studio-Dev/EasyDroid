@@ -116,3 +116,7 @@ __pycache__/
 # DSH workspace state
 /.workbuddy/
 -w
+
+# Release tarballs are produced by scripts/pack_remote.sh and uploaded to GitHub
+# Releases; they are 500 MB-1 GB each and must never enter the repository.
+/release/

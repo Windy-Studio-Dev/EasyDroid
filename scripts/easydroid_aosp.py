@@ -581,7 +581,19 @@ def download(url: str, destination: Path, proxy: str | None) -> None:
 # AOSP source edits
 # ---------------------------------------------------------------------------
 
-PATCH_FILE = REPO_ROOT / "system" / "aosp12" / "patches" / "easydroid-launcher.json"
+PATCH_DIR = REPO_ROOT / "system" / "aosp12" / "patches"
+PATCH_FILE = PATCH_DIR / "easydroid-launcher.json"
+
+# Every *.json under patches/ is applied, in name order. Keeping them separate
+# per concern (launcher branding, crosvm graphics, ...) means one patch can be
+# dropped without touching another, and a patch that no longer matches its
+# target fails on its own instead of blocking the rest.
+def _patch_specs():
+    import json
+    specs = []
+    for path in sorted(PATCH_DIR.glob("*.json")):
+        specs.append((path, json.loads(path.read_text(encoding="utf-8"))))
+    return specs
 
 
 def apply_patches(aosp_root: Path) -> int:
@@ -594,39 +606,40 @@ def apply_patches(aosp_root: Path) -> int:
     """
     import json
 
-    if not PATCH_FILE.is_file():
-        raise SystemExit(f"patch description missing: {PATCH_FILE}")
-    spec = json.loads(PATCH_FILE.read_text(encoding="utf-8"))
+    if not PATCH_DIR.is_dir():
+        raise SystemExit(f"patch directory missing: {PATCH_DIR}")
 
     if not (aosp_root / "build" / "envsetup.sh").is_file():
         raise SystemExit(f"{aosp_root} is not an AOSP checkout (no build/envsetup.sh)")
 
     failures = 0
-    for edit in spec["edits"]:
-        target = aosp_root / edit["path"]
-        optional = bool(edit.get("optional"))
-        if not target.is_file():
-            if optional:
-                log(f"patch: skipped (absent) {edit['path']}")
+    for spec_path, spec in _patch_specs():
+        log(f"patch set: {spec_path.name}")
+        for edit in spec["edits"]:
+            target = aosp_root / edit["path"]
+            optional = bool(edit.get("optional"))
+            if not target.is_file():
+                if optional:
+                    log(f"patch: skipped (absent) {edit['path']}")
+                    continue
+                print(f"  ! missing file: {edit['path']}", file=sys.stderr)
+                failures += 1
                 continue
-            print(f"  ! missing file: {edit['path']}", file=sys.stderr)
-            failures += 1
-            continue
 
-        text = target.read_text(encoding="utf-8")
-        if edit["replace"] in text:
-            log(f"patch: already applied  {edit['path']}")
-            continue
-        if edit["find"] not in text:
-            if optional:
-                log(f"patch: skipped (pattern gone) {edit['path']}")
+            text = target.read_text(encoding="utf-8")
+            if edit["replace"] in text:
+                log(f"patch: already applied  {edit['path']}")
                 continue
-            print(f"  ! pattern not found in {edit['path']}: {edit['why']}", file=sys.stderr)
-            failures += 1
-            continue
+            if edit["find"] not in text:
+                if optional:
+                    log(f"patch: skipped (pattern gone) {edit['path']}")
+                    continue
+                print(f"  ! pattern not found in {edit['path']}: {edit['why']}", file=sys.stderr)
+                failures += 1
+                continue
 
-        target.write_text(text.replace(edit["find"], edit["replace"], 1), encoding="utf-8")
-        log(f"patch: {edit['why']}  [{edit['path']}]")
+            target.write_text(text.replace(edit["find"], edit["replace"], 1), encoding="utf-8")
+            log(f"patch: {edit['why']}  [{edit['path']}]")
 
     if failures:
         print(f"{failures} source edit(s) could not be applied", file=sys.stderr)

@@ -1,0 +1,41 @@
+{
+  "id": "easydroid-aosp12-crosvm-graphics",
+  "comment": [
+    "Make the guest graphics stack work under crosvm (virtio-gpu) instead of QEMU/goldfish.",
+    "",
+    "Problem chain, proven from guest logcat on /dev/hvc1:",
+    "",
+    "  1. goldfish-opengl selects its host transport from",
+    "     ro.boot.qemu.gltransport.name (HostConnection.cpp:",
+    "     getConnectionTypeFromProperty). Nothing ever set that property, so it",
+    "     fell through to HOST_CONNECTION_QEMU_PIPE, i.e. /dev/goldfish_pipe.",
+    "     crosvm does not emulate /dev/goldfish_pipe, so libEGL_emulation's",
+    "     eglInitialize failed and SurfaceFlinger aborted with",
+    "     'no suitable EGLConfig found, giving up'.",
+    "",
+    "     Note the virtio-gpu code was already compiled in: goldfish-opengl's",
+    "     Android.mk sets GFXSTREAM=true (and -DVIRTIO_GPU) automatically for",
+    "     API >= 28, so VirtioGpuStream.cpp / VirtioGpuPipeStream.cpp were",
+    "     present all along. Only the runtime choice was wrong.",
+    "",
+    "  2. With the transport switched to virtio-gpu the next crash was the",
+    "     gralloc HAL: mapper3.cpp unconditionally constructs",
+    "     GoldfishAddressSpaceHostMemoryAllocator and CRASH_IF's when",
+    "     /dev/goldfish_address_space is missing -- another goldfish-only",
+    "     device crosvm does not emulate. That one is fixed in the device tree",
+    "     (minigbm gralloc instead), not here.",
+    "",
+    "This patch only supplies the property default. It is deliberately written",
+    "with a :- fallback so a caller can still override it from the kernel",
+    "command line (androidboot.qemu.gltransport.name=...), which keeps",
+    "QEMU/goldfish usable with the same image."
+  ],
+  "edits": [
+    {
+      "path": "device/generic/goldfish/init.ranchu.rc",
+      "why": "default the goldfish-opengl host transport to virtio-gpu",
+      "find": "on boot\n    setprop ro.hardware.egl ${ro.boot.hardwareegl:-emulation}\n",
+      "replace": "on boot\n    setprop ro.hardware.egl ${ro.boot.hardwareegl:-emulation}\n    # crosvm provides virtio-gpu, not the QEMU goldfish pipe. Without this the\n    # transport falls back to HOST_CONNECTION_QEMU_PIPE and eglInitialize fails.\n    setprop ro.boot.qemu.gltransport.name ${ro.boot.qemu.gltransport.name:-virtio-gpu}\n"
+    }
+  ]
+}
