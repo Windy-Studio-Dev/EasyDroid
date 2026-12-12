@@ -8,17 +8,17 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
-开源的 Android 模拟器：QEMU 负责虚拟化（crosvm 作为后续替代），ANGLE 负责
-OpenGL ES 渲染，AOSP 12 作为系统，设备画面由自带的模拟器窗口直接呈现，
-按键映射参照 MuMu 的交互。adb 通道可开可关：关闭时输入经由 QEMU 自己的
-QMP 监视器注入。
+开源的 Android 模拟器：QEMU 与 crosvm 双虚拟化后端，ANGLE 负责 OpenGL ES
+渲染，AOSP 12 作为系统，设备画面由自带的模拟器窗口直接呈现，按键映射参照
+MuMu 的交互。adb 通道可开可关：关闭时输入经由 QEMU 自己的 QMP 监视器注入。
 
 [English](README.en.md) · [文档](docs/README.md) · [路线图](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md)
 
-> **状态：AOSP 12 镜像已发布，启动链路打通中。** 桌面端、插件、错误报告、
-> 按键映射与安装器已可用；AOSP 12 系统镜像（libndk 与 libhoudini 两套转译层）
-> 已构建完成并发布，可在镜像仓库直接下载。见 [镜像获取](#获取镜像) 与
-> [路线图](docs/roadmap.md)。
+> **状态：AOSP 12 镜像已发布，crosvm 后端已能启动到 `BOOT_COMPLETED`。**
+> 桌面端、插件、错误报告、按键映射与安装器均已可用；AOSP 12 系统镜像
+> （libndk 与 libhoudini 两套转译层）已发布。crosvm + WHPX 的图形栈
+> （ANGLE + Vulkan + minigbm + GuestComposer）已跑通，硬件 Vulkan 仍在推进。
+> 见 [镜像获取](#获取镜像) 与 [路线图](docs/roadmap.md)。
 
 ## 快速开始
 
@@ -42,15 +42,18 @@ pnpm --dir apps/desktop build
 
 ## 获取镜像
 
-AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyAOSP 设备树，发布在：
+AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyDroid 设备树，发布在：
 
-> **WindyAOSP 镜像仓库**：<https://github.com/Windy-Studio-Dev/WindyAOSP/releases>
+> **WindyDroid 镜像仓库**：<https://github.com/Windy-Studio-Dev/WindyDroid/releases>
 
-- `EasyDroid-aosp12-libndk.tar.xz` — libndk（Google）转译层镜像；
-- `EasyDroid-aosp12-houdini.tar.xz` — libhoudini（Intel）转译层镜像；
+> **AMD 用户下载 `libndk` 版；Intel 用户下载 `houdini` 版。**
+> 两个版本除 ARM 转译层外完全相同（都带 KernelSU、GApps 安装器与 crosvm 图形栈）。
+
+- `EasyDroid-aosp12-libndk.tar.xz` — libndk（Google）转译层镜像，**AMD CPU**；
+- `EasyDroid-aosp12-houdini.tar.xz` — libhoudini（Intel）转译层镜像，**Intel CPU**；
 - `SHA256SUMS` — 与上述 tar.xz 一同校验的哈希清单。
 
-镜像由 [WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP)（独立的 AOSP
+镜像由 [WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid)（独立的 AOSP
 设备树仓库）构建打包；EasyDroid 仓库本体不携带任何系统镜像二进制。
 转译层（libndk / libhoudini）为专有组件，构建时需要你自备归档，见
 [`docs/translation-layer.md`](docs/translation-layer.md)。
@@ -59,8 +62,8 @@ AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyAOSP 设备树，发�
 
 | 模块 | 实现 |
 | --- | --- |
-| 虚拟化 | QEMU + WHPX（crosvm + WHPX 在研） |
-| 渲染 | ANGLE（OpenGL ES → Direct3D 11） |
+| 虚拟化 | QEMU + WHPX；crosvm + WHPX 已跑通启动（`BOOT_COMPLETED`） |
+| 渲染 | ANGLE（OpenGL ES → Direct3D 11）；crosvm 下为 ANGLE + Vulkan 图形栈 |
 | 显示 | 模拟器窗口，可移动、可缩放 |
 | 按键映射 | 全局钩子捕获；adb 开启时经 `adb shell input` 注入，关闭时经 QMP 监视器注入；置顶浮层只做显示 |
 | 插件 | 本地目录 + 声明式权限，每次调用校验令牌 |
@@ -88,8 +91,8 @@ docs/                    架构、构建、插件、许可证等文档
 ```
 
 AOSP 设备树与镜像构建产物在独立的
-[WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP) 仓库维护。
-crosvm 后端目前处于仓库外的实验阶段（见 [路线图](docs/roadmap.md)）。
+[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid) 仓库维护。
+crosvm 后端已在实验分支跑通到 `BOOT_COMPLETED`（见 [路线图](docs/roadmap.md)）。
 
 ## 数据目录
 
