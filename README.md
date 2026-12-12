@@ -125,13 +125,17 @@ EasyDroid 站在许多开源项目的肩上，感谢它们的作者与维护者�
 - **[QEMU QMP](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)** — adb 关闭时，
   按键与触摸经由 QEMU 监视器的 `input-send-event` 注入虚拟键盘/平板。
 - **[ANGLE](https://github.com/google/angle)** — 把 OpenGL ES 翻译到 Direct3D。
-- **[LineageOS](https://lineageos.org/)** 与 **[AOSP](https://source.android.com/)** — 系统来源。
+- **[AOSP](https://source.android.com/)** — 系统基底。系统镜像由本项目自己的
+  **[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid)** 设备树构建维护。
 - **[Tauri](https://tauri.app/)** — 让 Rust 桌面应用不必背一个浏览器。
 - **[Tailwind CSS](https://tailwindcss.com/)** 与 **[Lucide](https://lucide.dev/)** — 界面样式与图标。
 - **[waydroid_script](https://github.com/casualsnek/waydroid_script)** — ARM 兼容层打包方式的参考。
-- **[MuMu 模拟器](https://mumu.163.com/)** — 按键映射的交互设计参考。
 
 以及所有提交 issue、反馈崩溃日志和使用体验的人。
+
+> 说明：按键映射的操作布局参考了 **MuMu 模拟器**的交互设计，但 MuMu 是闭源商业
+> 软件，本项目未使用其任何代码或资源，也不属于上文所列的开源依赖。
+
 
 本项目的开发过程借助了 **DeepSeek V4.1 Flash** 辅助编码与调试。
 
