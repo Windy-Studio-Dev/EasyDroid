@@ -9,6 +9,9 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
 import { icon, type IconName } from "./icons";
 import { t, setLocale, type MessageKey } from "./i18n";
+import { renderSettingsPage } from "./settings-page";
+import { logPanel, startLogPolling, stopLogPolling, setLogKind, copyLog } from "./log-panel";
+import type { VirtualizationStatus, UpdateInfo } from "./types";
 import { applyTheme, loadPrefs, savePrefs, watchSystemTheme, type Locale, type Theme } from "./prefs";
 import { escapeHtml as esc, toast } from "./toast";
 import type { AppConfig, AppInfo } from "./types";
@@ -25,6 +28,7 @@ applyTheme(prefs.theme);
 watchSystemTheme(() => renderShell());
 
 const state = {
+  virtualization: null as VirtualizationStatus | null,
   tab: "devices" as Tab,
   info: null as AppInfo | null,
   bootError: "",
@@ -35,6 +39,9 @@ const state = {
   polling: 0,
   crashSeen: false,
   dataLocation: null as import("./api").DataLocation | null,
+  settingsSection: "performance",
+  logOpen: false,
+  update: null as UpdateInfo | null,
 };
 
 /* ------------------------------- Helpers ------------------------------- */
@@ -200,11 +207,78 @@ function displayPanel(): string {
   </div>`;
 }
 
+/**
+ * One-click hardware-acceleration banner.
+ *
+ * Rendered above the device list so a first-time user sees "your PC is ready"
+ * or a single button that fixes it, instead of a WHPX ✕ buried in a status
+ * line. The banner stays invisible while the probe is still running, so a slow
+ * PowerShell round-trip does not make the page flash.
+ */
+function virtualizationBanner(): string {
+  const v = state.virtualization;
+  if (!v) return "";
+  if (v.ready) {
+    return `
+  <div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center gap-3">
+    <span class="text-emerald-600">${icon("check-circle", 16)}</span>
+    <div class="text-[13px] text-emerald-800">
+      <span class="font-medium">${esc(t("virt.ready"))}</span>
+      <span class="text-emerald-700/80">${esc(t("virt.readyHint"))}</span>
+    </div>
+  </div>`;
+  }
+  if (v.rebootRequired) {
+    return `
+  <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-3">
+    <span class="text-amber-600 mt-0.5">${icon("alert-triangle", 16)}</span>
+    <div class="text-[13px] text-amber-900 flex-1">
+      <div class="font-medium">${esc(t("virt.rebootTitle"))}</div>
+      <div class="text-amber-800/80 mt-0.5">${esc(t("virt.rebootHint"))}</div>
+    </div>
+    <button class="btn-primary btn-sm shrink-0" id="btn-reboot">${esc(t("virt.reboot"))}</button>
+  </div>`;
+  }
+  const items = v.problems
+    .map((p) => `<li class="text-[12px] text-amber-800/90">${esc(describeVirtualizationProblem(p))}</li>`)
+    .join("");
+  const canFix = !v.cpuVirtualization ? false : true;
+  return `
+  <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-3">
+    <span class="text-amber-600 mt-0.5">${icon("alert-triangle", 16)}</span>
+    <div class="text-[13px] text-amber-900 flex-1">
+      <div class="font-medium">${esc(t("virt.notReady"))}</div>
+      <ul class="mt-1 space-y-0.5 list-disc list-inside">${items}</ul>
+      ${canFix ? "" : `<div class="text-amber-800/80 mt-1">${esc(t("virt.biosHint"))}</div>`}
+    </div>
+    ${canFix ? `<button class="btn-primary btn-sm shrink-0" id="btn-fix-virt">${esc(t("virt.fix"))}</button>` : ""}
+  </div>`;
+}
+
+/** Map a `code: detail` problem string to a localised sentence. */
+function describeVirtualizationProblem(problem: string): string {
+  const code = problem.split(":")[0]?.trim() ?? "";
+  switch (code) {
+    case "cpu-virtualization-off":
+      return t("virt.problemCpu");
+    case "hypervisor-platform-off":
+      return t("virt.problemPlatform");
+    case "hyper-v-off":
+      return t("virt.problemHyperV");
+    case "hypervisor-launch-off":
+      return t("virt.problemLaunch");
+    default:
+      return problem;
+  }
+}
+
 function devicesPage(): string {
   const env = state.info!.environment;
   const envOk = env.qemuPresent && env.systemImagePresent;
 
   return `
+  ${virtualizationBanner()}
+  ${state.logOpen ? logPanel() : ""}
   <header class="flex items-start justify-between gap-4 mb-6">
     <div>
       <h1 class="text-[22px] font-semibold tracking-tight title-gradient">${esc(t("devices.title"))}</h1>
@@ -213,6 +287,7 @@ function devicesPage(): string {
       </p>
     </div>
     <div class="flex items-center gap-1">
+      <button class="btn-ghost btn-sm" id="btn-embed">${icon("monitor", 14)}${esc(t("devices.embed"))}</button>
       <button class="btn-ghost btn-sm" id="btn-import">${icon("import", 14)}${esc(t("devices.import"))}</button>
       <button class="btn-primary btn-sm" id="btn-add">${icon("plus", 14)}${esc(t("devices.add"))}</button>
     </div>
@@ -410,74 +485,13 @@ function pluginsPage(): string {
 
 function settingsPage(): string {
   const info = state.info!;
-  const env = info.environment;
-  const dataLocation = state.dataLocation;
-
-  return `
-  <header class="mb-6">
-    <h1 class="text-[22px] font-semibold tracking-tight">${esc(t("settings.title"))}</h1>
-  </header>
-
-  <section class="card p-5 mb-4">
-    <h2 class="text-[14px] font-semibold mb-4">${esc(t("settings.appearance"))}</h2>
-    <div class="grid grid-cols-2 gap-4">
-      <div>
-        <label class="field-label">${esc(t("settings.language"))}</label>
-        <select class="input" id="pref-locale">
-          <option value="zh" ${prefs.locale === "zh" ? "selected" : ""}>简体中文</option>
-          <option value="en" ${prefs.locale === "en" ? "selected" : ""}>English</option>
-        </select>
-      </div>
-      <div>
-        <label class="field-label">${esc(t("settings.theme"))}</label>
-        <select class="input" id="pref-theme">
-          <option value="system" ${prefs.theme === "system" ? "selected" : ""}>${esc(t("settings.themeSystem"))}</option>
-          <option value="dark" ${prefs.theme === "dark" ? "selected" : ""}>${esc(t("settings.themeDark"))}</option>
-          <option value="light" ${prefs.theme === "light" ? "selected" : ""}>${esc(t("settings.themeLight"))}</option>
-        </select>
-      </div>
-    </div>
-  </section>
-
-  <section class="card p-5 mb-4">
-    <h2 class="text-[14px] font-semibold mb-3">${esc(t("settings.display"))}</h2>
-    <div class="space-y-2 text-[12.5px]">
-      <div class="flex justify-between gap-4">
-        <span class="text-content-muted">${esc(t("settings.displayBackend"))}</span>
-        <span class="font-mono truncate text-content">QEMU SDL</span>
-      </div>
-      <div class="flex justify-between gap-4">
-        <span class="text-content-muted">${esc(t("config.adbEnabled"))}</span>
-        <span class="font-mono truncate ${env.adb.present ? "text-success" : "text-content-faint"}">
-          ${esc(env.adb.present ? `${env.adb.serial} · ${env.adb.deviceOnline ? "online" : t("keymap.adbOffline")}` : t("keymap.noAdb"))}
-        </span>
-      </div>
-    </div>
-    <p class="text-[11.5px] text-content-faint mt-3">${esc(t("settings.displayHint"))}</p>
-  </section>
-
-  <section class="card p-5">
-    <h2 class="text-[14px] font-semibold mb-3">${esc(t("settings.storage"))}</h2>
-    <div class="space-y-2 text-[12.5px]">
-      <div class="flex justify-between gap-4"><span class="text-content-muted">${esc(t("settings.dataDir"))}</span><span class="font-mono text-content-muted truncate" title="${esc(info.dirs.root)}">${esc(info.dirs.root)}</span></div>
-      <div class="flex justify-between gap-4"><span class="text-content-muted">${esc(t("settings.imageDir"))}</span><span class="font-mono text-content-muted truncate" title="${esc(info.dirs.images)}">${esc(info.dirs.images)}</span></div>
-    </div>
-    <div class="flex items-center gap-2 mt-4 flex-wrap">
-      <button class="btn-ghost btn-sm" id="btn-open-data">${icon("folder", 14)}${esc(t("settings.openDir"))}</button>
-      <button class="btn-ghost btn-sm" id="btn-move-data">${icon("move", 14)}${esc(t("settings.moveData"))}</button>
-      ${dataLocation?.relocated ? `<button class="btn-ghost btn-sm" id="btn-reset-data">${icon("refresh", 14)}${esc(t("settings.resetData"))}</button>` : ""}
-    </div>
-    <p class="text-[11.5px] text-content-faint mt-3 leading-relaxed">
-      ${esc(
-        dataLocation?.freeMb != null
-          ? t("settings.freeSpace", {
-              gb: Math.round((dataLocation.freeMb / 1024) * 10) / 10,
-            })
-          : "",
-      )}
-      ${esc(t("settings.moveDataHint"))}
-    </p>
-  </section>`;
+  return renderSettingsPage(
+    state.settingsSection,
+    info.config,
+    info,
+    state.dataLocation,
+    prefs,
+  );
 }
 
 /** Progress panel shown on the device card while components download. */
@@ -500,9 +514,24 @@ function bootstrapPanel(): string {
 
 /* -------------------------------- About -------------------------------- */
 
+/** Banner shown on the About page when a newer release exists. */
+function updateBanner(): string {
+  const u = state.update;
+  if (!u || !u.available) return "";
+  return `
+  <div class="mb-4 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex items-center gap-3">
+    <span class="text-blue-600">${icon("download", 16)}</span>
+    <div class="text-[13px] text-blue-900 flex-1">
+      <span class="font-medium">${esc(t("update.available", { version: u.latestVersion }))}</span>
+    </div>
+    <button class="btn-primary btn-sm shrink-0" id="btn-open-release">${esc(t("update.download"))}</button>
+  </div>`;
+}
+
 function aboutPage(): string {
   const info = state.info!;
   return `
+  ${updateBanner()}
   <header class="mb-6">
     <h1 class="text-[22px] font-semibold tracking-tight">${esc(t("about.title"))}</h1>
   </header>
@@ -571,6 +600,8 @@ function attachDevices(): void {
       }
       const started = await api.startEmulator();
       state.startedAt = Date.now();
+      state.logOpen = true;
+      startLogPolling();
       state.crashSeen = false;
       await loadInfo();
       if (!started.gpuAccelerated) {
@@ -1007,6 +1038,12 @@ function renderShell(): void {
       break;
     case "plugins":
       attachPlugins();
+      attachVirtualization();
+      attachSettingsPage();
+      attachLogPanel();
+      attachUpdate();
+      attachEmbed();
+      attachSettings();
       break;
     case "settings":
       attachSettings();
@@ -1016,6 +1053,185 @@ function renderShell(): void {
 
 async function loadInfo(): Promise<void> {
   state.info = await api.appInfo();
+}
+
+/**
+ * Wire the one-click virtualization banner.
+ *
+ * Two buttons: the fix (runs DISM + bcdedit elevated) and, after a fix has
+ * staged features, a reboot prompt. Both re-probe afterwards so the banner
+ * always reflects reality rather than what we hoped the command did.
+ */
+/**
+ * Wire the settings page: category rail, segmented controls and steppers.
+ *
+ * All three mutate `state` first and persist afterwards, so the UI stays
+ * responsive while the config round-trip is in flight.
+ */
+function attachSettingsPage(): void {
+  root.querySelectorAll<HTMLElement>("[data-settings-section]").forEach((el) => {
+    el.addEventListener("click", () => {
+      state.settingsSection = el.dataset.settingsSection!;
+      renderShell();
+    });
+  });
+
+  root.querySelectorAll<HTMLElement>("[data-segmented]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      const group = el.dataset.segmented!;
+      const value = el.dataset.value!;
+      const config = { ...state.info!.config } as Record<string, unknown>;
+      if (group === "locale") {
+        setLocale(value as Locale);
+        savePrefs({ ...prefs, locale: value as Locale });
+        renderShell();
+        return;
+      }
+      if (group === "theme") {
+        applyTheme(value as Theme);
+        savePrefs({ ...prefs, theme: value as Theme });
+        renderShell();
+        return;
+      }
+      if (group === "accel") config.accel = value;
+      else if (group === "resolution") config.resolution = value;
+      else if (group === "orientation") config.orientation = value;
+      else if (group === "vsync") config.vsync = value === "on";
+      else if (group === "adb_enabled") config.adbEnabled = value === "on";
+      else return;
+      try {
+        state.info!.config = await api.saveConfig(config as unknown as AppConfig);
+        toast(t("config.saved"), "success");
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+      renderShell();
+    });
+  });
+
+  root.querySelectorAll<HTMLElement>("[data-stepper]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const name = el.dataset.stepper!;
+      const delta = Number(el.dataset.delta ?? "0");
+      const input = root.querySelector<HTMLInputElement>(`[data-stepper-input="${name}"]`);
+      if (!input) return;
+      const next = Number(input.value) + delta;
+      const min = Number(input.min || "0");
+      const max = Number(input.max || "999999");
+      input.value = String(Math.min(max, Math.max(min, next)));
+      void commitStepper(name, Number(input.value));
+    });
+  });
+
+  root.querySelectorAll<HTMLInputElement>("[data-stepper-input]").forEach((input) => {
+    input.addEventListener("change", () => {
+      void commitStepper(input.dataset.stepperInput!, Number(input.value));
+    });
+  });
+}
+
+/** Persist a stepper change; shared by the buttons and direct input. */
+async function commitStepper(name: string, value: number): Promise<void> {
+  if (!Number.isFinite(value)) return;
+  const config = { ...state.info!.config } as Record<string, unknown>;
+  if (name === "cpu_cores") config.cpuCores = value;
+  else if (name === "memory_mb") config.ramMb = value;
+  else if (name === "adb_port") config.adbPort = value;
+  else if (name === "fps") config.frameRate = value;
+  else if (name === "density") config.density = value;
+  else return;
+  try {
+    state.info!.config = await api.saveConfig(config as unknown as AppConfig);
+    toast(t("config.saved"), "success");
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+/**
+ * Wire the log panel: stream tabs, follow toggle, copy and close.
+ *
+ * The panel is opened automatically when the emulator starts, so the very
+ * first thing a user sees after pressing Start is evidence that something is
+ * happening.
+ */
+/**
+ * Embed the emulator's native window into the app window.
+ *
+ * crosvm paints the guest into its own Win32 window; re-parenting it makes the
+ * device look like part of EasyDroid instead of a stray top-level window.
+ * Detaching on stop matters: a child window whose parent's message loop is
+ * going away behaves badly.
+ */
+function attachEmbed(): void {
+  on("btn-embed", "click", async () => {
+    try {
+      const result = await api.attachEmulatorWindow();
+      toast(t("devices.embedOk", { w: result.width, h: result.height }), "success");
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  });
+}
+
+function attachUpdate(): void {
+  on("btn-open-release", "click", async () => {
+    const url = state.update?.releaseUrl;
+    if (!url) return;
+    try {
+      await api.openUrl(url);
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  });
+}
+
+function attachLogPanel(): void {
+  root.querySelectorAll<HTMLElement>("[data-log-kind]").forEach((el) => {
+    el.addEventListener("click", () => {
+      setLogKind(el.dataset.logKind as "qemu" | "serial");
+      renderShell();
+    });
+  });
+
+  on("log-follow", "click", () => {
+    const btn = byId("log-follow");
+    const body = byId("log-body");
+    if (!btn || !body) return;
+    // Toggle: sticky-to-bottom vs. stay where the user scrolled.
+    const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 8;
+    btn.classList.toggle("is-active", atBottom);
+  });
+
+  on("log-copy", "click", () => void copyLog());
+
+  on("log-close", "click", () => {
+    state.logOpen = false;
+    stopLogPolling();
+    renderShell();
+  });
+}
+
+function attachVirtualization(): void {
+  on("btn-fix-virt", "click", async () => {
+    try {
+      state.virtualization = await api.enableVirtualization();
+      toast(t("virt.fixed"), "success");
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+    renderShell();
+  });
+
+  on("btn-reboot", "click", async () => {
+    const ok = await confirm(t("virt.rebootConfirm"), { title: t("virt.reboot"), kind: "warning" });
+    if (!ok) return;
+    try {
+      await api.restartComputer();
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  });
 }
 
 async function boot(): Promise<void> {
@@ -1033,6 +1249,25 @@ async function boot(): Promise<void> {
     renderShell();
     startPolling();
     void watchInstallProgress();
+    // Hardware acceleration is the difference between "usable" and "unusable",
+    // so probe it on every launch and surface the result as a banner. Async:
+    // the probe shells out to PowerShell and must not delay the first paint.
+    // Update check runs last and is entirely optional: offline users see
+    // nothing, and a slow GitHub never delays the first paint.
+    void api
+      .checkForUpdate()
+      .then((u) => {
+        state.update = u;
+        if (u?.available && state.tab === "about") renderShell();
+      })
+      .catch(() => undefined);
+    void api
+      .checkVirtualization()
+      .then((v) => {
+        state.virtualization = v;
+        if (state.tab === "devices") renderShell();
+      })
+      .catch(() => undefined);
   } catch (error) {
     state.bootError = errorText(error);
     renderShell();

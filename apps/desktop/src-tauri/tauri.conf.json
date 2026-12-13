@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "EasyDroid",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha",
   "identifier": "org.easydroid.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -31,10 +31,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "category": "DeveloperTool",
-    "shortDescription": "Open-source Android emulator for Windows x86_64",
-    "longDescription": "EasyDroid runs Android on Windows using QEMU/WHPX, shows the device in QEMU's own SDL window, and provides a MuMu-style key mapping overlay. ARM translation layers are installed separately and are not distributed with EasyDroid.",
+    "shortDescription": "开源的 Android 模拟器（Windows x86_64）",
+    "longDescription": "EasyDroid 在 Windows 上用 QEMU/WHPX 运行 Android，内置 ARM 转译层（libndk / houdini，按 CPU 自动选择），支持 MuMu 风格的按键映射与独立窗口运行应用。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -50,11 +52,20 @@
         "installMode": "both",
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
-        "compression": "lzma"
+        "compression": "lzma",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "startMenuFolder": "EasyDroid",
+        "installerHooks": "windows/installer-hooks.nsh"
       },
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       }
-    }
+    },
+    "publisher": "Windy Studio",
+    "copyright": "Copyright (c) 2026 EasyDroid contributors",
+    "licenseFile": null
   }
 }

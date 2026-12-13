@@ -22,6 +22,11 @@ mod commands;
 mod hotkeys;
 mod overlay;
 mod state;
+mod virtualization;
+mod keymap_presets;
+mod app_windows;
+mod update;
+mod emulator_window;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -89,6 +94,16 @@ pub fn run() {
             commands::plugin_session,
             commands::plugin_call,
             commands::refresh_environment,
+            commands::check_virtualization,
+            commands::enable_virtualization,
+            commands::restart_computer,
+            commands::check_for_update,
+            commands::open_url,
+            commands::attach_emulator_window,
+            commands::detach_emulator_window,
+            commands::list_keymap_presets,
+            commands::list_launchable_apps,
+            commands::launch_app_window,
             commands::analyze_report,
             commands::install_translation_layer,
             commands::install_system_images,
@@ -115,3 +130,4 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("failed to run the EasyDroid desktop app");
 }
+

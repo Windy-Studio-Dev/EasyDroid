@@ -478,3 +478,336 @@
   background-clip: text;
   color: transparent;
 }
+
+/* ----------------------------- Settings page ----------------------------- */
+/*
+ * MuMu-style two-column settings: a narrow category rail on the left, the
+ * selected category's rows on the right. The rail is a plain flex column so it
+ * scrolls with the page on short windows instead of clipping.
+ */
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.settings-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--surface-raised, rgba(127, 127, 127, 0.06));
+}
+
+.settings-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--content-muted, #6b7280);
+  text-align: left;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.settings-rail-item:hover {
+  background: rgba(127, 127, 127, 0.1);
+  color: var(--content, #111827);
+}
+
+.settings-rail-item.is-active {
+  background: var(--accent-soft, rgba(59, 130, 246, 0.12));
+  color: var(--accent, #2563eb);
+  font-weight: 600;
+}
+
+.settings-panel {
+  min-width: 0;
+}
+
+.settings-title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+}
+
+.settings-subtitle {
+  font-size: 12.5px;
+  color: var(--content-muted, #6b7280);
+  margin-bottom: 18px;
+  line-height: 1.6;
+}
+
+.settings-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 4px 0 10px;
+}
+
+.settings-divider {
+  height: 1px;
+  background: rgba(127, 127, 127, 0.14);
+  margin: 18px 0;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.1);
+}
+
+.settings-row:last-of-type {
+  border-bottom: none;
+}
+
+.settings-row-label {
+  min-width: 0;
+}
+
+.settings-row-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings-row-hint {
+  font-size: 11.5px;
+  color: var(--content-faint, #9ca3af);
+  margin-top: 2px;
+  line-height: 1.5;
+}
+
+.settings-row-control {
+  flex-shrink: 0;
+}
+
+.settings-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--content-muted, #6b7280);
+  max-width: 380px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+}
+
+.settings-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+/* Segmented control */
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.segmented-item {
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--content-muted, #6b7280);
+  transition: background-color 0.12s ease, color 0.12s ease;
+  white-space: nowrap;
+}
+
+.segmented-item.is-active {
+  background: var(--surface, #fff);
+  color: var(--content, #111827);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Stepper */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 9px;
+  background: rgba(127, 127, 127, 0.12);
+  padding: 2px;
+}
+
+.stepper-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--content-muted, #6b7280);
+}
+
+.stepper-btn:hover {
+  background: var(--surface, #fff);
+  color: var(--content, #111827);
+}
+
+.stepper-input {
+  width: 68px;
+  text-align: center;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--content, #111827);
+  -moz-appearance: textfield;
+}
+
+.stepper-input::-webkit-outer-spin-button,
+.stepper-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.stepper-unit {
+  font-size: 11px;
+  color: var(--content-faint, #9ca3af);
+  padding-right: 4px;
+}
+
+/* Status row */
+.settings-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(127, 127, 127, 0.07);
+}
+
+.settings-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.settings-dot-ok {
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.settings-dot-warn {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+}
+
+.settings-status-text {
+  font-size: 12.5px;
+  color: var(--content-muted, #6b7280);
+}
+
+/* ------------------------------- Log panel ------------------------------- */
+/*
+ * Live log view shown while the emulator boots. Monospace, dark, and
+ * bottom-following: the newest line is the one that matters.
+ */
+
+.log-panel {
+  margin-bottom: 16px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0f1115;
+  border: 1px solid rgba(127, 127, 127, 0.18);
+}
+
+.log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.log-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.log-tab {
+  padding: 4px 11px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.log-tab:hover {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.log-tab.is-active {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-weight: 600;
+}
+
+.log-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.log-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.log-action:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.log-action.is-active {
+  color: #6ee7b7;
+}
+
+.log-body {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.log-line-error {
+  color: #f87171;
+}
+
+.log-line-warn {
+  color: #fbbf24;
+}
+
+.log-line-ok {
+  color: #34d399;
+  font-weight: 600;
+}

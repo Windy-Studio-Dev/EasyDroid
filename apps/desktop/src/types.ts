@@ -187,6 +187,33 @@ export interface AdbInfo {
   deviceOnline: boolean;
 }
 
+/** Result of probing the machine for hardware-virtualization readiness. */
+export interface VirtualizationStatus {
+  cpuVirtualization: boolean;
+  whpxLibrary: boolean;
+  hypervisorPlatform: boolean;
+  hyperV: boolean;
+  hypervisorLaunchAuto: boolean;
+  ready: boolean;
+  /** Machine-readable problem codes, e.g. "hyper-v-off: ...". */
+  problems: string[];
+  rebootRequired: boolean;
+}
+
+export interface EmbedResult {
+  attached: boolean;
+  width: number;
+  height: number;
+}
+
+export interface UpdateInfo {
+  available: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  notes: string;
+}
+
 export interface EnvironmentInfo {
   qemuPath: string;
   qemuPresent: boolean;
@@ -324,3 +351,4 @@ export interface ReportDocument {
   redactions: { enabled: boolean; count: number; keys: string[] };
   notes: string[];
 }
+

@@ -11,6 +11,9 @@ import type {
   LogTail,
   PluginCatalog,
   PluginSession,
+  VirtualizationStatus,
+  UpdateInfo,
+  EmbedResult,
   ReportPayload,
   StartResult,
 } from "./types";
@@ -22,6 +25,13 @@ export function isTauri(): boolean {
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   refreshEnvironment: () => invoke<AppInfo>("refresh_environment"),
+  checkVirtualization: () => invoke<VirtualizationStatus>("check_virtualization"),
+  enableVirtualization: () => invoke<VirtualizationStatus>("enable_virtualization"),
+  restartComputer: () => invoke<void>("restart_computer"),
+  checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
+  attachEmulatorWindow: () => invoke<EmbedResult>("attach_emulator_window"),
+  detachEmulatorWindow: () => invoke<void>("detach_emulator_window"),
   saveConfig: (config: AppConfig) => invoke<AppConfig>("save_config", { config }),
   startEmulator: () => invoke<StartResult>("start_emulator"),
   stopEmulator: () => invoke<EmulatorStatus>("stop_emulator"),
@@ -123,3 +133,4 @@ export function errorText(error: unknown): string {
     return String(error);
   }
 }
+

@@ -282,6 +282,238 @@ pub fn refresh_environment(state: State<'_, AppState>) -> Result<AppInfo, String
     collect_app_info(state.inner())
 }
 
+/// List the launcher activities installed in the guest.
+///
+/// Used by the "run in its own window" picker. Returns an empty list (not an
+/// error) when the emulator is not running: the UI shows "start the device
+/// first" rather than a red error box.
+#[tauri::command]
+pub async fn list_launchable_apps(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::app_windows::LaunchableApp>, String> {
+    let config = match state.inner().config() {
+        Ok(config) => config,
+        Err(_) => return Ok(Vec::new()),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(adb) = easydroid_core::resolve_adb() else {
+            return Ok(Vec::new());
+        };
+        let serial = easydroid_core::adb_serial(&config, &adb);
+        if !easydroid_core::device_online(&adb, &serial) {
+            return Ok(Vec::new());
+        }
+        let out = easydroid_core::adb_query(
+            &adb,
+            &[
+                "-s",
+                &serial,
+                "shell",
+                "cmd",
+                "package",
+                "query-activities",
+                "--brief",
+                "-a",
+                "android.intent.action.MAIN",
+                "-c",
+                "android.intent.category.LAUNCHER",
+            ],
+            Duration::from_secs(15),
+        )
+        .unwrap_or_default();
+        Ok(crate::app_windows::parse_launcher_activities(&out))
+    })
+    .await
+    .map_err(|e| format!("failed to list apps: {e}"))?
+}
+
+/// Launch an app on a dedicated Android display and report which display it
+/// landed on, so the host can open a window streaming that display.
+#[tauri::command]
+pub async fn launch_app_window(
+    state: State<'_, AppState>,
+    package: String,
+    activity: String,
+    display_id: Option<u32>,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> Result<crate::app_windows::AppWindowInfo, String> {
+    // Reject anything that could smuggle extra adb arguments.
+    if !is_safe_identifier(&package) || !is_safe_identifier(&activity) {
+        return Err("invalid package or activity name".to_string());
+    }
+    let config = state.inner().config()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let adb = easydroid_core::resolve_adb()
+            .ok_or_else(|| "adb not found; install platform-tools".to_string())?;
+        let serial = easydroid_core::adb_serial(&config, &adb);
+        if !easydroid_core::device_online(&adb, &serial) {
+            return Err("the emulator is not running".to_string());
+        }
+
+        // Create a secondary display unless the caller pinned one.
+        let display = match display_id {
+            Some(id) => id,
+            None => {
+                let w = width.unwrap_or(960);
+                let h = height.unwrap_or(540);
+                let args = crate::app_windows::create_virtual_display_args(w, h, 240, "EasyDroid");
+                let mut full: Vec<String> = vec!["-s".into(), serial.clone()];
+                full.extend(args);
+                let refs: Vec<&str> = full.iter().map(String::as_str).collect();
+                let out = easydroid_core::adb_query(&adb, &refs, Duration::from_secs(15))
+                    .ok_or_else(|| "failed to create a virtual display".to_string())?;
+                crate::app_windows::parse_created_display_id(&out)
+                    .ok_or_else(|| format!("unexpected display output: {out}"))?
+            }
+        };
+
+        let args = crate::app_windows::am_start_args(&package, &activity, display);
+        let mut full: Vec<String> = vec!["-s".into(), serial.clone()];
+        full.extend(args);
+        let refs: Vec<&str> = full.iter().map(String::as_str).collect();
+        easydroid_core::adb_query(&adb, &refs, Duration::from_secs(20))
+            .ok_or_else(|| format!("failed to start {package}/{activity}"))?;
+
+        Ok(crate::app_windows::AppWindowInfo {
+            window_label: format!("app-{package}"),
+            package,
+            display_id: display,
+        })
+    })
+    .await
+    .map_err(|e| format!("failed to launch app: {e}"))?
+}
+
+/// `[A-Za-z0-9._]` only: enough for every real package/activity name and
+/// nothing that adb could reinterpret as a flag or shell metacharacter.
+fn is_safe_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 255
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '$')
+}
+
+/// Built-in key-mapping presets for the editor's "start from a template" menu.
+#[tauri::command]
+pub fn list_keymap_presets() -> Vec<crate::keymap_presets::KeymapPreset> {
+    crate::keymap_presets::presets()
+}
+
+/// Re-parent the emulator's native window into the EasyDroid window.
+///
+/// `window` is the Tauri window the command was invoked from; its native handle
+/// becomes the parent. Returns the embedded client size so the frontend can
+/// reserve the right amount of space.
+#[tauri::command]
+pub fn attach_emulator_window(
+    window: tauri::Window,
+) -> Result<crate::emulator_window::EmbedResult, String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        let hwnd = window
+            .hwnd()
+            .map_err(|e| format!("no native window handle: {e}"))?
+            .0 as isize;
+        crate::emulator_window::attach(hwnd)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Err("window embedding is Windows-only".to_string())
+    }
+}
+
+/// Send the emulator window back to the desktop.
+#[tauri::command]
+pub fn detach_emulator_window() -> Result<(), String> {
+    crate::emulator_window::detach()
+}
+
+/// Open a URL in the user's default browser.
+///
+/// Only http(s) is accepted: this is reachable from the webview, and a
+/// `file://` or `javascript:` URL would be an obvious escalation path.
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("only http(s) URLs can be opened".to_string());
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("cmd.exe")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to open the browser: {e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("unsupported platform".to_string())
+    }
+}
+
+/// Look for a newer release on GitHub.
+///
+/// Returns `None` when the check fails (offline, rate limited, no releases
+/// yet): a failed update check is not an error the user needs to see.
+#[tauri::command]
+pub async fn check_for_update(app: tauri::AppHandle) -> Result<Option<crate::update::UpdateInfo>, String> {
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || crate::update::check_for_update(&version))
+        .await
+        .map_err(|e| format!("update check failed: {e}"))
+}
+
+/// Restart Windows after a virtualization fix has been staged.
+///
+/// Deliberately explicit and user-confirmed in the UI: rebooting someone's
+/// machine is not something a background path should do.
+#[tauri::command]
+pub fn restart_computer() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("shutdown.exe")
+            .args(["/r", "/t", "5", "/c", "EasyDroid: restarting to enable hardware acceleration"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to request a restart: {e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("unsupported platform".to_string())
+    }
+}
+
+/// Probe for hardware virtualization readiness.
+///
+/// Runs on a blocking thread: the probe shells out to PowerShell and DISM,
+/// which take a few hundred milliseconds and must not stall the webview.
+#[tauri::command]
+pub async fn check_virtualization() -> Result<crate::virtualization::VirtualizationStatus, String> {
+    tauri::async_runtime::spawn_blocking(crate::virtualization::probe_virtualization)
+        .await
+        .map_err(|e| format!("virtualization probe failed: {e}"))
+}
+
+/// One-click enable of the Windows Hypervisor Platform.
+///
+/// Requires the app to be running elevated; the error message says so when
+/// DISM refuses. Returns the post-fix probe so the UI can show the reboot
+/// prompt without a second round-trip.
+#[tauri::command]
+pub async fn enable_virtualization() -> Result<crate::virtualization::VirtualizationStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        crate::virtualization::apply_virtualization_fix(
+            crate::virtualization::VirtualizationFix::EnableWhpx,
+        )
+    })
+    .await
+    .map_err(|e| format!("virtualization fix failed: {e}"))?
+}
+
 #[tauri::command]
 pub fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
     state.set_config(config)
@@ -1964,3 +2196,4 @@ fn epoch_millis() -> u128 {
         .map(|duration| duration.as_millis())
         .unwrap_or_default()
 }
+
