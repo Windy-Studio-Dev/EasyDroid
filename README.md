@@ -8,16 +8,19 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
-开源的 Android 模拟器：QEMU 与 crosvm 双虚拟化后端，ANGLE 负责 OpenGL ES
-渲染，AOSP 12 作为系统，设备画面由自带的模拟器窗口直接呈现，按键映射参照
-MuMu 的交互。adb 通道可开可关：关闭时输入经由 QEMU 自己的 QMP 监视器注入。
+开源的 Android 模拟器，虚拟化后端是 **crosvm**（Windows 上走 WHPX），ANGLE
+负责 OpenGL ES 渲染，AOSP 12 作为系统，按键映射参照 MuMu 的交互。
+
+> crosvm 正在替代 QEMU 成为唯一后端：宿主程序、设备树、镜像与图形栈都已围绕
+> crosvm 重建。仓库里的 `qemu/` 目录只保留历史补丁，不再参与构建。
 
 [English](README.en.md) · [文档](docs/README.md) · [路线图](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md)
 
-> **状态：AOSP 12 镜像已发布，crosvm 后端已能启动到 `BOOT_COMPLETED`。**
+> **状态：AOSP 12 镜像已发布，crosvm 后端已启动到 `BOOT_COMPLETED`。**
 > 桌面端、插件、错误报告、按键映射与安装器均已可用；AOSP 12 系统镜像
-> （libndk 与 libhoudini 两套转译层）已发布。crosvm + WHPX 的图形栈
-> （ANGLE + Vulkan + minigbm + GuestComposer）已跑通，硬件 Vulkan 仍在推进。
+> （libndk 与 libhoudini 两套转译层）已发布。crosvm + WHPX 的 GPU 栈
+> （gfxstream + ASG 共享内存、fence、capset、60Hz VSYNC）已验证可用，
+> **画面输出仍在攻坚**（SurfaceFlinger 尚未调用 HWC present）。
 > 见 [镜像获取](#获取镜像) 与 [路线图](docs/roadmap.md)。
 
 ## 快速开始
@@ -62,8 +65,8 @@ AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyDroid 设备树，发�
 
 | 模块 | 实现 |
 | --- | --- |
-| 虚拟化 | QEMU + WHPX；crosvm + WHPX 已跑通启动（`BOOT_COMPLETED`） |
-| 渲染 | ANGLE（OpenGL ES → Direct3D 11）；crosvm 下为 ANGLE + Vulkan 图形栈 |
+| 虚拟化 | crosvm + WHPX（`BOOT_COMPLETED` 已验证） |
+| 渲染 | gfxstream + ANGLE（OpenGL ES → Direct3D 11），Vulkan 走宿主 GPU |
 | 显示 | 模拟器窗口，可移动、可缩放 |
 | 按键映射 | 全局钩子捕获；adb 开启时经 `adb shell input` 注入，关闭时经 QMP 监视器注入；置顶浮层只做显示 |
 | 插件 | 本地目录 + 声明式权限，每次调用校验令牌 |
@@ -86,7 +89,7 @@ AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyDroid 设备树，发�
 apps/desktop/src/        TypeScript 界面（i18n、主题、按键映射编辑器）
 apps/desktop/src-tauri/  Tauri 2 Rust 壳
 crates/                  主机核心、插件运行时、错误分析、组件安装
-qemu/ angle/ system/     QEMU、ANGLE、LineageOS 构建脚手架
+crates/ apps/ angle/ system/   crosvm 前端、ANGLE、系统构建脚手架
 docs/                    架构、构建、插件、许可证等文档
 ```
 
@@ -118,8 +121,8 @@ crosvm 后端已在实验分支跑通到 `BOOT_COMPLETED`（见 [路线图](docs
 
 EasyDroid 站在许多开源项目的肩上，感谢它们的作者与维护者：
 
-- **[QEMU](https://www.qemu.org/)** — 当前虚拟化后端，本项目的大量工作都建立在它之上。
-- **[crosvm](https://crosvm.dev/)** — BSD-3-Clause 的虚拟化后端，作为 QEMU 的长期替代在研。
+- **[crosvm](https://crosvm.dev/)** — 当前虚拟化后端（BSD-3-Clause），Windows 上通过 WHPX 运行。
+
 - **[Google Android Emulator](https://developer.android.com/studio/run/emulator)** — 其 QEMU
   分支是当前唯一能在 WHPX 下启动这些镜像的实现。
 - **[QEMU QMP](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)** — adb 关闭时，
