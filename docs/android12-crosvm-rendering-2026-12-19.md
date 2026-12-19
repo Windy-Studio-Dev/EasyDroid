@@ -367,3 +367,75 @@ const bool useDesktopCoreGlsl = isCoreProfile() && !isGles2Gles();
 也就是说：**黑窗直接根因（ColorBuffer blit 永远失败）已修并在 harness 验证**；
 真实 VM 里 UI 仍未出现的原因是另一层 guest 渲染失败（程序名/GLSharedGroup 串台），
 需要继续处理；这与 Launcher 的 Java 崩溃是独立问题。
+
+## 9. 最终修复：窗口已显示真实 Android UI（2026-12-20 02:34）
+
+### 9.1 找到并修复的其余根因
+
+1. **同一个 ASG ring 被两个 RenderThread 并发消费**
+   - `ASG RT ctor` 日志显示同一 `ringStorage` 被两个 RenderThread 包装（如 contextId 5 的两个
+     RT 都指向 `0x20E20000`，contextId 12 的 4 个 RT 只有 2 个 ring、每个 ring 2 个 RT）。
+   - 两个消费者并发读取同一 ring，导致命令/回复重排；guest 侧日志看到
+     `glCreateProgram ret=16777216`（0x01000000）反复出现、`glCreateShader ret=0`，
+     host 侧随即大量 `0x501/0x502`、SurfaceFlinger 反复 `Unable to generate SkSurface` 崩溃。
+   - 修复：`RenderThread` 维护 active ringStorage 集合，同一个 ring 只允许第一个 RenderThread
+     消费，第二个 duplicate 直接 idle（不读 ring）。之后 `glCreateProgram` 一直返回正常 small id，
+     hostErrors 从数千降到 1（仅一个残留 glActiveTexture 0x500），SF 不再重启。
+
+2. **GuestComposer 混合合成漏拷 client target**
+   - `GuestComposer::presentDisplay()` 在 all-client 分支会 memcpy clientTarget，但在
+     “有 Client + Device 混合”分支只合成 Device 层，完全忽略 client target → SF RenderEngine
+     画出的 UI 被丢弃（screencap 白、HWC buffer 黑）。
+   - 修复：混合分支同样先拷贝 clientTarget 到 compositionResultBuffer，再叠加 Device 层。
+
+3. **gfxstream ColorBuffer handle 与 virtio-gpu res_handle 不一致**
+   - guest minigbm mapper 通过 `rcCreateColorBuffer()` 额外创建 gfxstream ColorBuffer
+     （例如 ColorBuffer 100 for res_handle 26），但 GuestComposer 的 DRM
+     `flushToDisplay` 走 virtio-gpu `RESOURCE_FLUSH(res_handle=26)` → host
+     `FrameBuffer::post(26)`，post 到错误/旧的 handle（一直 watch 到 `postedCB handle=2`）。
+   - 修复：guest `HostConnection::getOrCreateGfxstreamColorBuffer()` 改用
+     `rcCreateColorBufferWithHandle(..., res_handle)`，让 gfxstream ColorBuffer handle
+     等于 virtio-gpu res_handle；之后 host post 的 handle 变为正确的资源 handle，
+     postedCB 读回出现真实 UI 颜色（`f0f0f3ff` 等）。
+
+4. **crosvm 调用 `gfxstream_backend_setup_window` 时窗口/帧缓冲宽高为 0**
+   - host 日志：
+
+     ```text
+     setupSubWindow enter window=... wx=0 wy=0 ww=0 wh=0 fb=0x0 dpr=1.00 useSubWindow=1
+     EmulationGl::createWindowSurface 0x0 window=...
+     ```
+
+     gfxstream 因此创建了 **0×0 的 EGL window surface**，viewport 从未被设置
+     （每轮真实 VM 都出现 `viewportFallback=1`）。所有 draw 都对一个不可见 0×0 surface
+     执行，DWM 窗口只能保持黑色。
+   - 修复：`FrameBuffer::Impl::setupSubWindow()` 在 ww/wh/fbw/fbh 为 0 时回退到
+     FrameBuffer 配置尺寸（1280×720）；修复后 `viewportFallback=0`，并创建
+     1280×720 的 window surface。
+
+### 9.2 其他保留下来的修复
+
+- GLSL blit shader 在 ANGLE ES 上下文用 `#version 300 es`（见 §8）；
+- 第一个 guest context 默认与 `mEglContext` 共享，pinned ShareGroup 让后续 context 都在同一组；
+- 去掉 `packetSize > 1MB` 对 3.68MB `glTexImage2D` 的误判（阈值 64MB）；
+- PostWorker 每次 post 都 `setupContext()`，避免绑定到 fake/旧 surface；
+- post worker 的 ColorBuffer 采样前已有 EGLImage fence wait + glFinish（调试，可后续精简）。
+
+### 9.3 验证结果（20261220-023238，SwiftShader + GuestComposer）
+
+```text
+bootCompleted=True  crosvmAlive=True
+elapsed = 125s
+DisplayGl::post=60 (first 60 logged; total posts ~700+)
+skipped=0  viewportFallback=0
+hostErrors=1 (残留 glActiveTexture 0x500, 无 0x501/0x502)
+presentDisplay=638
+```
+
+窗口截图已显示真实 Android UI：状态栏时间 `6:34`、电池图标，以及系统的
+**“Lawnchair keeps stopping”** 对话框（`App info` / `Close app`）。窗口截图位于
+`artifacts/android12-crosvm-2026-12-19/android-window-working.png`。
+
+注意：Lawnchair 的崩溃本身是 Java 层的 APK/API 不匹配：
+`java.lang.NoSuchMethodError: getUserId() in TouchInteractionService`，不是渲染问题。
+渲染链路现已正常，如需正常 Launcher 主屏还需要修复/替换 Lawnchair APK。

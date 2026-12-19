@@ -21,11 +21,11 @@
 > （libndk 与 libhoudini 两套转译层）已发布。crosvm + WHPX 的 GPU 栈
 > （gfxstream + ASG 共享内存、fence、capset、60Hz VSYNC）已验证可用，
 > Skia RenderEngine 也已能成功创建 `GrDirectContext` 并提交 `presentDisplay`；
-> **窗口呈现仍在攻坚**：D3D11/D3D9 后端下窗口 post 的 ANGLE `glDraw*` 会崩溃；
-> `ANGLE_DEFAULT_PLATFORM=swiftshader` 可让 crosvm 稳定存活并执行 post。已修复
-> ColorBuffer 回写的 fast-blit GLSL 版本错误（harness 中蓝色窗口已实证显示），
-> 但真实 VM 仍因 guest 程序名/GLSharedGroup 串台导致 RenderEngine 输出为空而黑。
-> 详见
+> **窗口现已显示真实 Android UI（SwiftShader/GuestComposer）**：修复了 GLSL blit
+> 版本、重复 ASG ring 消费者、GuestComposer 混合合成丢 client target、ColorBuffer
+> handle 与 res_handle 不一致、crosvm setup_window 传 0×0 尺寸等问题；验证截图见
+> `artifacts/android12-crosvm-2026-12-19/android-window-working.png`。
+> D3D11/D3D9 的窗口 `glDraw*` 崩溃与 Vulkan 硬件加速仍未处理；详见
 > [渲染调试续篇](docs/android12-crosvm-rendering-2026-12-19.md)。
 > 见 [镜像获取](#获取镜像) 与 [路线图](docs/roadmap.md)。
 
