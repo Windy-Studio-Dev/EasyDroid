@@ -128,3 +128,96 @@ Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass',
 - 或在 `DisplayGl::post` 内按步骤加最小化日志/二分开关（先只 clear+swap、再加 drawWithOverlay、最后 ColorBuffer resize），找出触发 ANGLE 崩溃的具体 GL 调用；
 - 检查 `PostWorkerGl::setupContext()` 的 `mContextBound` 状态与 `DisplaySurfaceGl` 的上下文在 resize/window 变更后是否仍有效，以及 `TextureResize` 在 post 上下文里的 FBO/程序归属；
 - 针对剩余 `0x501`：记录出错 shader/program 的 guest id、当前 host `EmulationGl`/share group/线程，确认是否仍有 guest 线程共用同一 `HostConnection` 或 `GL2Encoder`。
+
+## 6. 后续：host-only harness、SwiftShader 与 viewport 补全（2026-12-19 晚续）
+
+### 6.1 host-only 复现器（秒级）
+
+新增 [`tools/host-post-harness/`](../tools/host-post-harness/README.md)：
+- `easydroid_post_harness.cpp`：直接创建 OS 窗口，初始化 `FrameBuffer` +
+  `PostWorkerGl` + `DisplayGl`，创建 ColorBuffer 并连续 `post()`，不启动 Android、
+  不需要 virtio-gpu/guest 库。
+- `run-harness-matrix.ps1`：自动跑 `mode × ANGLE platform` 矩阵并输出退出码。
+- `install-harness.ps1`：幂等地把 harness 源码和 CMake target 装入 gfxstream checkout。
+
+`DisplayGl::post` 新增诊断模式（环境变量 `EASYDROID_POST_MODE`）：
+`skip` / `swap_only` / `clear_swap` / `draw_no_swap` / `probe_triangle` / `full`。
+另有 `EASYDROID_POST_TEST_TEXTURE=1` 与 `EASYDROID_SKIP_RESIZE=1` 两个局部开关。
+
+### 6.2 二分结果：崩溃在硬件 D3D 后端的 `glDraw*`
+
+`run-harness-matrix.ps1` 本机结果（每个组合 3 帧，约 1 秒一组）：
+
+| platform | skip | swap_only | clear_swap | probe_triangle | draw_no_swap | full |
+| --- | --- | --- | --- | --- | --- | --- |
+| d3d11 | ok | ok | ok | CRASH `0xC0000005` | CRASH | CRASH |
+| d3d9 | ok | ok | ok | CRASH | CRASH | CRASH |
+| swiftshader | ok | ok | ok | ok | ok | ok |
+
+- `swap_only` / `clear_swap` 在 d3d11/d3d9 都正常，说明 EGL window surface 和
+  `eglSwapBuffers` 本身没事；
+- `probe_triangle` 完全在 post 上下文里现场编译一个极简 `gl_Position` 三角形并
+  `glDrawArrays`，仍然崩；`glIsProgram=1 / glIsVbo=1 / glIsIbo=1`，排除了共享对象
+  归属问题；
+- 用 `EASYDROID_POST_TEST_TEXTURE=1` 换成当前上下文新建的纯色纹理也崩；
+- 最终定位到 **d3d11/d3d9 的 ANGLE 在这套 gfxstream GLES translator 调用下执行
+  `glDrawElements/glDrawArrays` 时访问冲突**；切 `ANGLE_DEFAULT_PLATFORM=swiftshader`
+  后完整 `TextureDraw` post 成功。
+
+### 6.3 viewport 缺失修复
+
+真实 crosvm 的 `gfxstream_display` 路径不会先发 `PostCmd::Viewport`。之前
+`DisplayGl::mViewportWidth/mViewportHeight` 一直是 0，既导致 post 被跳过，也让
+`postWithOverlay` 的缩放计算可能除以 0。
+
+在 `PostWorkerGl::postImpl()` 开头补了 fallback：viewport 未设置时取
+`GlobalState::windowWidth()/Height()`，再退回 `cb->getWidth()/height()` 并调用
+`viewportImpl()`。日志出现 `[gfxstream] PostWorkerGl: viewport was unset; using 1280x720 ...`。
+
+### 6.4 切换 SwiftShader 后的真实 VM 结果
+
+使用 `ANGLE_DEFAULT_PLATFORM=swiftshader` 启动真实 VM（不设 `EASYDROID_SKIP_POST`）：
+- crosvm 稳定存活 >150 秒，无 Application Error；
+- `DisplayGl::post` 持续执行，`skipped=0`，`drawImpl step drawElements` 出现，
+  `viewportFallback=1`；
+- SurfaceFlinger / HWC / RenderEngine 正常工作（`presentDisplay` 持续调用）；
+- 但 `screencap` 仍是 1280×720 纯白 PNG（3682 字节），窗口截图客户区仍为黑色。
+
+### 6.5 当前真正的下一层根因（日志已锁定）
+
+SwiftShader 下 host 仍有大量 `0x501/0x502`（每个常见错误约 110 次）：
+- `glShaderSource 0x502`（object data type 不是 SHADER_DATA）
+- `glCompileShader / glGetShaderiv / glAttachShader / glBindAttribLocation 0x502`
+- `glDeleteProgram 0x501`、`glDeleteShader 0x502`、`glUniform1i 0x502`
+
+对应日志显示：
+- `bindContext ctx=1 ... tid=22128` 在 EGL/控制连接线程；
+- 大量 GL 命令在 **另一个 host 线程 `tid=24544`** 上执行，且
+  `activateSelectedContext ... ctx=1 pref=0 ... tid=24544`——它没有自己的
+  `tlPreferredContext`，只能使用全局“最后一次 rcMakeCurrent”的上下文；
+- 多 guest 上下文并发时（ctx=10/11/19/25/50 等先后 bind）全局最后值会串台，
+  于是 GL 对象落到了错误的 `GLESContext`/share group，Skia shader program 失败，
+  SurfaceFlinger 合成输出空白（截图全白），窗口 post 画出来也是黑/空。
+
+**下一步**：为每个 GL 命令流（host RenderThread / ASG context / HostConnection）维护独立的
+EGL current ctx 映射，而不是全局 `mSelectedContext` 回退；并在 `glShaderSource` 实际入口
+记录 shader id、数据类型、share group、线程与 context handle 验证。之后重测 SwiftShader
+下的真实 UI。
+
+### 6.6 一键诊断脚本
+
+[`scripts/run-crosvm-diagnose.ps1`](../scripts/run-crosvm-diagnose.ps1)：
+- 每次运行创建全新目录 `D:\crosvm-exp\runs\<timestamp>\logs`，复制 run 脚本并把日志路径
+  改写为该目录，彻底避免历史日志追加/混淆；
+- 支持 `-AnglePlatform d3d11|d3d9|swiftshader`、`-PostMode ...`、`-SkipPost`、
+  `-BootTimeoutSec`、`-Screenshot`；
+- 自动等待 `BOOT_COMPLETED` / 进程退出，输出并写入 `summary.json`/`summary.txt`：
+  `DisplayGl::post / skipped / drawElements / viewportFallback` 计数、host 错误 top 列表、
+  crosvm 最新崩溃模块（libGLESv2 偏移）、可选窗口截图 `window.png`。
+
+本机验证：
+- `-AnglePlatform d3d11 -BootTimeoutSec 100`：63.7 秒检测 `exitedEarly=True`，
+  `latestCrash` 显示 `libGLESv2.dll` 偏移 `0x4d6d3d`；
+- `-AnglePlatform swiftshader -BootTimeoutSec 150 -Screenshot`：crosvm 存活，
+  `DisplayGl::post=52 skipped=0 drawElements=5 viewportFallback=1`，截图写出。
+  SwiftShader 启动较慢，需要给 `-BootTimeoutSec 300` 左右才能等到 `BOOT_COMPLETED`。

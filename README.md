@@ -21,8 +21,9 @@
 > （libndk 与 libhoudini 两套转译层）已发布。crosvm + WHPX 的 GPU 栈
 > （gfxstream + ASG 共享内存、fence、capset、60Hz VSYNC）已验证可用，
 > Skia RenderEngine 也已能成功创建 `GrDirectContext` 并提交 `presentDisplay`；
-> **窗口呈现仍在攻坚**：正常窗口 post 目前会让宿主 ANGLE 崩溃，设置
-> `EASYDROID_SKIP_POST=1` 可稳定启动到 `BOOT_COMPLETED`。详见
+> **窗口呈现仍在攻坚**：D3D11/D3D9 后端下窗口 post 的 ANGLE `glDraw*` 会崩溃；
+> `ANGLE_DEFAULT_PLATFORM=swiftshader` 可让 crosvm 稳定存活并执行 post，但客户区
+> 目前仍是黑/空白（剩余 guest GL `0x501/0x502`）。详见
 > [渲染调试续篇](docs/android12-crosvm-rendering-2026-12-19.md)。
 > 见 [镜像获取](#获取镜像) 与 [路线图](docs/roadmap.md)。
 
