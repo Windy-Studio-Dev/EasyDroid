@@ -221,3 +221,76 @@ EGL current ctx 映射，而不是全局 `mSelectedContext` 回退；并在 `glS
 - `-AnglePlatform swiftshader -BootTimeoutSec 150 -Screenshot`：crosvm 存活，
   `DisplayGl::post=52 skipped=0 drawElements=5 viewportFallback=1`，截图写出。
   SwiftShader 启动较慢，需要给 `-BootTimeoutSec 300` 左右才能等到 `BOOT_COMPLETED`。
+
+## 7. 续：按 ASG `contextId` 绑定 GL 上下文，以及 Vulkan/硬件加速现状
+
+### 7.1 找到“同一 guest 连接对应多个宿主线程”的规律
+
+在 `RenderThread` 初始化日志中补了 `tid`、`contextId`、`name`。日志显示每个 guest
+HostConnection/ASG context 会起 **两个（或多个）同 `contextId` 的宿主 RenderThread**，例如：
+
+```text
+RenderThread ... tid=22508 ... contextId=5 name=surfaceflinger
+RenderThread ... tid=22572 ... contextId=5 name=surfaceflinger
+RenderThread ... tid=13532 ... contextId=7 name=surfaceflinger
+RenderThread ... tid=13864 ... contextId=7 name=surfaceflinger
+RenderThread ... tid=2440  ... contextId=7 name=surfaceflinger
+RenderThread ... tid=13632 ... contextId=7 name=surfaceflinger
+```
+
+其中 `tid=22508` 处理 `bindContext ctx=1`（`pref=1`），而 `tid=22572` 只跑 GL
+（`pref=0`）。原实现按 OS 线程保存 `tlPreferredContext`、再用进程全局的
+`mSelectedContext` 兜底；多 guest context 并发时，全局值会被其他 context 覆盖，
+导致某条 GL 命令流先后落到不同 context/share group，出现 `glShaderSource 0x502`、
+`glAttachShader 0x501` 等。
+
+### 7.2 修复：`mSelectedContexts` 改为 `contextId -> {ctx, draw, read}`
+
+- `RenderThreadInfoGl` 新增 `uint32_t contextId`，在 `RenderThread` 初始化
+  `initGl()` 后写入 `mContextId`；
+- `EmulationGl` 用 `std::unordered_map<uint32_t, SelectedContextState>` 保存
+  `rcMakeCurrent` 的选择；
+- `bindContext` 写入当前线程的 `contextId` 槽，`activateSelectedContext` 对
+  `pref=0` 的线程按同一个 `contextId` 查找，**不再跨 contextId 兜底**。
+
+### 7.3 验证结果（SwiftShader，正常窗口 post）
+
+使用 `run-crosvm-diagnose.ps1 -AnglePlatform swiftshader -BootTimeoutSec 360`：
+
+```text
+bootCompleted=True  crosvmAlive=True  exitedEarly=False
+elapsed=137.3s  DisplayGl::post=60  skipped=0  drawElements=5  viewportFallback=1
+hostErrors=19（修复前为 668）  presentDisplay=104  guestShaderCompileErrors=10
+```
+
+剩余错误只剩 3 组左右（每组 3 条 `0x501/0x502`）。窗口截图（见
+`artifacts/.../window-current-blackscreen.png`）仍为黑；guest `screencap` 仍是
+3682 字节纯白 PNG；`dumpsys window` 焦点为
+`Application Error: app.lawnchair`，同时还有 Settings ANR。也就是说：
+- 宿主 GL 上下文串台问题基本解决（错误 668→19，完整 `BOOT_COMPLETED` 与
+  `presentDisplay=104`）；
+- 但 Launcher/SystemUI 的 renderer 仍有少量 shader 失败（3 组）并崩溃，UI 仍是空白。
+
+### 7.4 关于“Vulkan 不是硬件加速”
+
+这是事实，原因有两层：
+1. 启动脚本的 `--gpu` 明确带 **`vulkan=false`**，并且设置了
+   `$env:VK_ICD_FILENAMES = ''`；gfxstream 的 guest Vulkan 路径被关掉。
+2. 当前能稳定窗口 post 的 `ANGLE_DEFAULT_PLATFORM=swiftshader` 会让 ANGLE 走
+   **SwiftShader 的软件 Vulkan**（`ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device
+   (Subzero)), SwiftShader driver-5.0.0)`）。`ANGLE_DEFAULT_PLATFORM=d3d11` 才是
+   硬件 Direct3D11（日志中的 `ANGLE (NVIDIA ... Direct3D11)`），但它在窗口
+   `glDraw*` 上崩溃；`ANGLE_DEFAULT_PLATFORM=vulkan` 在本机 harness 中
+   `FrameBuffer::initialize` 直接失败。
+
+所以 SwiftShader 只是“让 VM 不崩、能继续调 guest”的临时诊断路径，不是硬件加速修复。
+要恢复硬件加速，需要继续查 **D3D11 ANGLE 的 `glDraw*` 崩溃**（`probe_triangle` 在
+harness 中已能秒级复现），或让 gfxstream/ANGLE 的 Vulkan 后端能正常初始化硬件设备。
+
+### 7.5 SwiftShader 下的新问题：启动速度与稳定性
+
+SwiftShader 非常慢，而且不稳定：同一镜像/脚本有的轮次约 2 分钟到
+`BOOT_COMPLETED`（`20261219-222020`），有的轮次 3–5 分钟仍卡在启动，
+SystemServer Watchdog 会杀掉 system_server 或 SurfaceFlinger 重启。
+`run-crosvm-diagnose.ps1` 的 `-BootTimeoutSec 300` 默认对 SwiftShader 可能不够，
+建议 360；排障 D3D11/上下文时仍应优先使用 host harness。
