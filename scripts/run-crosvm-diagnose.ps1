@@ -123,6 +123,7 @@ public class EasyDroidDiagWinShot {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 }
 '@
         }
@@ -132,6 +133,7 @@ public class EasyDroidDiagWinShot {
         if ($proc) {
             $hwnd = $proc.MainWindowHandle
             [EasyDroidDiagWinShot]::ShowWindow($hwnd, 9) | Out-Null
+            [EasyDroidDiagWinShot]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0003) | Out-Null
             [EasyDroidDiagWinShot]::SetForegroundWindow($hwnd) | Out-Null
             Start-Sleep -Milliseconds 500
             $rect = New-Object EasyDroidDiagWinShot+RECT

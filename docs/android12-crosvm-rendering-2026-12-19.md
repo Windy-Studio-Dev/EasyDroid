@@ -294,3 +294,76 @@ SwiftShader 非常慢，而且不稳定：同一镜像/脚本有的轮次约 2 �
 SystemServer Watchdog 会杀掉 system_server 或 SurfaceFlinger 重启。
 `run-crosvm-diagnose.ps1` 的 `-BootTimeoutSec 300` 默认对 SwiftShader 可能不够，
 建议 360；排障 D3D11/上下文时仍应优先使用 host harness。
+
+## 8. 黑窗的直接根因：fast blit shader 用错 GLSL 版本（已修并实证）
+
+### 8.1 用 harness 把“黑”定位到 ColorBuffer 没内容
+
+- 直接调 `fb->updateColorBuffer()` 往 ColorBuffer 写蓝色字节 `1a59ccff`：
+  - `readColorBuffer` 读回 `1a59ccff`；
+  - `TextureDraw::drawImpl` 的 `glReadPixels` 中心像素 `1a59ccff`；
+  - harness 窗口截图整块蓝色。**证明 host 的 TextureDraw/DisplayGl/swap 没问题。**
+- 改用“模拟 guest 流程”：在模拟 EGL window surface 上 `glClear` 蓝色后
+  - 清屏后立刻 `glReadPixels`（读 EGL surface）得到 `1959ceff`（蓝色）；
+  - `flushEmulatedEglWindowSurfaceColorBuffer()` 后读 ColorBuffer 得到黑色；
+  - `DisplayGl::post` 画出的中心像素为 `00000000`。
+  → **guest 风格的 EGL surface → ColorBuffer 拷贝（blit）没有生效。**
+  `EASYDROID_HARNESS_SLOW_BLIT`（真正在创建 ColorBuffer 前禁用 fast blit）也一样失败。
+
+### 8.2 找到 shader 编译错误
+
+`setupImageBlitState()` 日志：
+
+```text
+gles_context.cpp(2800)] fail to compile. infolog ERROR: 0:1: 'core' : invalid version directive
+gles_context.cpp(2823)] fail to link program. infolog: Vertex shader is not compiled.
+```
+
+`GLEScontext::setupImageBlitState()` / `initTexImageEmulation()` 用
+`isCoreProfile() ? "#version 330 core" : "#version 300 es"` 选择 GLSL 版本。
+在 Windows/ANGLE 的 **OpenGL ES** 上下文里 `isCoreProfile()` 仍被置位，结果
+给 ES 上下文发送了桌面 `#version 330 core`，ANGLE 拒绝编译；`m_blitState.program`
+是无效 program，blit 的 `glDrawArrays` 不产生像素，ColorBuffer 永远保持初始零值，
+`DisplayGl::post` 只能得到黑/透明黑。
+
+### 8.3 修复
+
+`host/gl/glestranslator/common/gles_context.cpp` 两处版本选择改为：
+
+```cpp
+const bool useDesktopCoreGlsl = isCoreProfile() && !isGles2Gles();
+... useDesktopCoreGlsl ? "#version 330 core\n" : "#version 300 es\n";
+```
+
+### 8.4 修复后的 harness 证据
+
+```text
+[harness] after clear: viewport=0,0,1280,720 pixel=1959ceff err=0x0
+[gfxstream] setupImageBlit readFbo=1 m_defaultFBO=1 sample=1959ceff err=0x0 samples=0
+[harness] drawColor readback center = 1959ceff
+[gfxstream] drawImpl centerPixel=1959ceff call=0 viewport=0,0,1280,720 err=0x0
+```
+
+并且 harness 窗口截图显示**整块蓝色**。这是黑窗的直接根因，已修复。
+
+### 8.5 真实 VM 仍黑的剩余因素（与上一节不同的问题）
+
+把修复后的 DLL 用于真实 SwiftShader VM（`20261219-225350`，`bootCompleted=True`，
+`presentDisplay=127`）后，窗口仍未出现 UI，截图仍黑，`drawImpl centerPixel`
+多次为 `00000000`。已排除/确认：
+
+- Launcher 崩溃是 **Java 层、与 GL 无关**的错误：
+  `java.lang.NoSuchMethodError: No virtual method getUserId()I in
+  Lcom/android/quickstep/TouchInteractionService;`（Lawnchair APK 与系统 API 不匹配）；
+- guest 侧日志出现
+  `emuglGLESv2_enc ... s_glUseProgram ... GL error 0x501 condition [program &&
+  !shared->isShaderOrProgramObject(program)]`；
+- host 侧依然有少量 `0x501/0x502` 与 guest 侧 object-name 校验失败，说明还有
+  guest 线程的 `GL2Encoder` / `GLSharedGroup` 与程序名前缀不一致的问题。
+- 已尝试“同一 contextId 下按创建顺序每两个 RenderThread 一组”的 connectionGroup
+  启发式；实测 70 秒内错误反而升到 407 条（contextId 版本完整 boot 为 19 条），
+  已回退，不保留该改动。
+
+也就是说：**黑窗直接根因（ColorBuffer blit 永远失败）已修并在 harness 验证**；
+真实 VM 里 UI 仍未出现的原因是另一层 guest 渲染失败（程序名/GLSharedGroup 串台），
+需要继续处理；这与 Launcher 的 Java 崩溃是独立问题。

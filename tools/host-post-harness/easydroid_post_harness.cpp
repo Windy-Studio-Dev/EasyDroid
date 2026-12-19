@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "host/frame_buffer.h"
 #include "host/gl/emulated_egl_window_surface.h"
@@ -74,6 +75,8 @@ int main(int argc, char** argv) {
     const int intervalMs = envInt("EASYDROID_HARNESS_INTERVAL_MS", 16);
     const bool drawColor = std::getenv("EASYDROID_HARNESS_DRAW") != nullptr &&
                            std::strcmp(std::getenv("EASYDROID_HARNESS_DRAW"), "1") == 0;
+    const bool fillBytes = std::getenv("EASYDROID_HARNESS_FILL_BYTES") != nullptr &&
+                           std::strcmp(std::getenv("EASYDROID_HARNESS_FILL_BYTES"), "1") == 0;
     const char* mode = std::getenv("EASYDROID_POST_MODE");
 
     logLine("start size=%dx%d posts=%d drawColor=%d mode=%s", width, height, frameCount,
@@ -112,10 +115,33 @@ int main(int argc, char** argv) {
     RenderThreadInfo* renderThreadInfo = new RenderThreadInfo();
     renderThreadInfo->initGl(fb->getEmulationGl());
 
+    if (std::getenv("EASYDROID_HARNESS_SLOW_BLIT") != nullptr) {
+        fb->disableFastBlitForTesting();
+        logLine("fast blit disabled for harness (before color buffer creation)");
+    }
     unsigned int colorBuffer = fb->createColorBuffer(
         width, height, gfxstream::host::GfxstreamFormat::R8G8B8A8_UNORM);
     logLine("created color buffer %u", colorBuffer);
     if (!colorBuffer) return 5;
+
+    if (fillBytes) {
+        std::vector<unsigned char> pixels((size_t)width * height * 4);
+        for (size_t i = 0; i < pixels.size(); i += 4) {
+            pixels[i + 0] = 0x1a;
+            pixels[i + 1] = 0x59;
+            pixels[i + 2] = 0xcc;
+            pixels[i + 3] = 0xff;
+        }
+        bool updated = fb->updateColorBuffer(colorBuffer, 0, 0, width, height,
+                                             gfxstream::host::GfxstreamFormat::R8G8B8A8_UNORM,
+                                             pixels.data());
+        logLine("updateColorBuffer blue -> %d", updated ? 1 : 0);
+        unsigned char readback[4] = {};
+        fb->readColorBuffer(colorBuffer, width / 2, height / 2, 1, 1,
+                            gfxstream::host::GfxstreamFormat::R8G8B8A8_UNORM, readback, 4);
+        logLine("readback center = %02x%02x%02x%02x", readback[0], readback[1], readback[2],
+                readback[3]);
+    }
 
     unsigned int context = 0;
     unsigned int surface = 0;
@@ -128,12 +154,26 @@ int main(int argc, char** argv) {
             fb->setEmulatedEglWindowSurfaceColorBuffer(surface, colorBuffer);
             auto* gl = gfxstream::host::gl::LazyLoadedGLESv2Dispatch::get();
             if (gl) {
+                gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 gl->glViewport(0, 0, width, height);
                 gl->glClearColor(0.10f, 0.35f, 0.80f, 1.0f);
                 gl->glClear(GL_COLOR_BUFFER_BIT);
                 gl->glFinish();
+                GLint vp[4] = {0, 0, 0, 0};
+                gl->glGetIntegerv(GL_VIEWPORT, vp);
+                unsigned char preflush[4] = {};
+                gl->glReadPixels(width / 2, height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                                 preflush);
+                logLine("after clear: viewport=%d,%d,%d,%d pixel=%02x%02x%02x%02x err=0x%x",
+                        vp[0], vp[1], vp[2], vp[3], preflush[0], preflush[1], preflush[2],
+                        preflush[3], (unsigned)gl->glGetError());
             }
             fb->flushEmulatedEglWindowSurfaceColorBuffer(surface);
+            unsigned char readback[4] = {};
+            fb->readColorBuffer(colorBuffer, width / 2, height / 2, 1, 1,
+                                gfxstream::host::GfxstreamFormat::R8G8B8A8_UNORM, readback, 4);
+            logLine("drawColor readback center = %02x%02x%02x%02x", readback[0], readback[1],
+                    readback[2], readback[3]);
             fb->bindContext(0, 0, 0);
         }
     }

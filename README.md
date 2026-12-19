@@ -22,9 +22,9 @@
 > （gfxstream + ASG 共享内存、fence、capset、60Hz VSYNC）已验证可用，
 > Skia RenderEngine 也已能成功创建 `GrDirectContext` 并提交 `presentDisplay`；
 > **窗口呈现仍在攻坚**：D3D11/D3D9 后端下窗口 post 的 ANGLE `glDraw*` 会崩溃；
-> `ANGLE_DEFAULT_PLATFORM=swiftshader` 可让 crosvm 稳定存活并执行 post，按 ASG
-> `contextId` 修复 GL 上下文串台后 host GL 错误从 668 降到 19，但客户区目前仍是
-> 黑/空白（Launcher renderer 仍有少量 shader 失败，且 SwiftShader 为软件 Vulkan）。
+> `ANGLE_DEFAULT_PLATFORM=swiftshader` 可让 crosvm 稳定存活并执行 post。已修复
+> ColorBuffer 回写的 fast-blit GLSL 版本错误（harness 中蓝色窗口已实证显示），
+> 但真实 VM 仍因 guest 程序名/GLSharedGroup 串台导致 RenderEngine 输出为空而黑。
 > 详见
 > [渲染调试续篇](docs/android12-crosvm-rendering-2026-12-19.md)。
 > 见 [镜像获取](#获取镜像) 与 [路线图](docs/roadmap.md)。
