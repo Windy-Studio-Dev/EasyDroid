@@ -8,6 +8,7 @@
 | [error-reporting.md](error-reporting.md) | native analyzer pipeline, schema, classification, redaction |
 | [translation-layer.md](translation-layer.md) | libhoudini/libndk policy, install flow, guest integration, patches |
 | [aosp12-build.md](aosp12-build.md) | building the guest image from AOSP 12: device tree, native bridge, Lawnchair, branding, CI |
+| [android12-crosvm-rendering-2026-12-19.md](android12-crosvm-rendering-2026-12-19.md) | 2026-12-19 晚渲染续篇：shader 名称空间、GL caps/上下文、每线程 guest 连接、窗口 post 崩溃与 GitHub 镜像中转 |
 | [licensing.md](licensing.md) | project license (MIT), trademark, QEMU GPL, ANGLE, LineageOS, proprietary layers |
 | [packaging.md](packaging.md) | NSIS packaging, in-app translation installer, signing, legal flow |
 | [roadmap.md](roadmap.md) | milestones, near-term work, risks |

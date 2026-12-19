@@ -1,5 +1,12 @@
 # Android 12 on crosvm/WHPX + gfxstream — 状态快照（2026-12-19）
 
+> **同日晚更新**：本轮继续调试的修复、验证结果与剩余阻塞见
+> [android12-crosvm-rendering-2026-12-19.md](android12-crosvm-rendering-2026-12-19.md)。
+> 摘要：修正了错误的 shader 名称空间改动、GL caps 兜底表、宿主 GL 上下文跨线程绑定，
+> 并把 guest 连接恢复为每线程一个；`EASYDROID_SKIP_POST=1` 可稳定启动到
+> `BOOT_COMPLETED`、RenderEngine 拿到正确的 16384 caps，但**正常窗口 post 仍会让
+> 宿主 ANGLE 崩溃**，默认桌面呈现尚未完成。
+
 > 目的：把这 18 小时的成果固定下来，方便随时接着干或交接。
 > 相关：crosvm 提交 `0a1825f`、gfxstream 提交 `b96c6c5`、diff 在 `D:\crosvm-exp\easydroid-{crosvm,gfxstream}.diff`、
 > 工作日志 `D:\crosvm-exp\NOTES-2026-12-18.md`。

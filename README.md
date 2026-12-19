@@ -20,7 +20,10 @@
 > 桌面端、插件、错误报告、按键映射与安装器均已可用；AOSP 12 系统镜像
 > （libndk 与 libhoudini 两套转译层）已发布。crosvm + WHPX 的 GPU 栈
 > （gfxstream + ASG 共享内存、fence、capset、60Hz VSYNC）已验证可用，
-> **画面输出仍在攻坚**（SurfaceFlinger 尚未调用 HWC present）。
+> Skia RenderEngine 也已能成功创建 `GrDirectContext` 并提交 `presentDisplay`；
+> **窗口呈现仍在攻坚**：正常窗口 post 目前会让宿主 ANGLE 崩溃，设置
+> `EASYDROID_SKIP_POST=1` 可稳定启动到 `BOOT_COMPLETED`。详见
+> [渲染调试续篇](docs/android12-crosvm-rendering-2026-12-19.md)。
 > 见 [镜像获取](#获取镜像) 与 [路线图](docs/roadmap.md)。
 
 ## 快速开始
@@ -67,7 +70,7 @@ AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyDroid 设备树，发�
 | --- | --- |
 | 虚拟化 | crosvm + WHPX（`BOOT_COMPLETED` 已验证） |
 | 渲染 | gfxstream + ANGLE（OpenGL ES → Direct3D 11），Vulkan 走宿主 GPU |
-| 显示 | 模拟器窗口，可移动、可缩放 |
+| 显示 | crosvm GPU 窗口（可移动、可缩放）；窗口呈现路径仍在修复 |
 | 按键映射 | 全局钩子捕获；adb 开启时经 `adb shell input` 注入，关闭时经 QMP 监视器注入；置顶浮层只做显示 |
 | 插件 | 本地目录 + 声明式权限，每次调用校验令牌 |
 | 错误报告 | 日志/墓碑解析、脱敏、分类 |

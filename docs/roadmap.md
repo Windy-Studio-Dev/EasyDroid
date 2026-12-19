@@ -72,7 +72,7 @@ Remaining:
 - `armeabi-v7a` support (`EASYDROID_ENABLE_32BIT_ARM`), which builds but is not
   yet validated on a device.
 
-## Backend: QEMU → crosvm (🧪)
+## Backend: QEMU → crosvm (🧪，已作为桌面端后端)
 
 crosvm is BSD-3-Clause and is the planned long-term replacement for QEMU as the
 virtualization backend. Being permissive, it is what allows EasyDroid's own code
@@ -81,15 +81,17 @@ to stay MIT. Status:
 - [x] crosvm local build for Windows debug (WHPX capabilites queried under
   admin); basic `run` flags (`-b`/`-i`/`-m`/`-p`/`-s`, serial, input, window
   display) confirmed via `--help`;
-- [ ] WHPX boot experiment with the AOSP 12 images once the image set is
-  extracted locally;
-- [ ] `emulator.rs` backend abstraction so QEMU and crosvm share one launch
-  contract;
-- [ ] GPU/display path (ANGLE/DMABUF → virtio-gpu, or a Windows display
-  backend).
+- [x] WHPX boot with the AOSP 12 images reaches `BOOT_COMPLETED`
+  (2026-12-19; see [rendering notes](android12-crosvm-rendering-2026-12-19.md));
+- [x] crosvm launcher and device wiring are in place in the desktop backend;
+- [ ] window presentation path: gfxstream + ASG + Skia `RenderEngine` now
+  initialize and submit `presentDisplay`, but normal `DisplayGl::post`
+  presentation still crashes host ANGLE. `EASYDROID_SKIP_POST=1` boots
+  stably for diagnostics; guest UI content and desktop-level interaction
+  remain to be verified.
 
-Until crosvm boots the guest, QEMU remains the shipping backend and its GPL
-source-offer obligations stay in force (see
+The remaining QEMU material is historical; if a build still distributes any
+QEMU-derived binaries, the GPL source-offer obligations continue to apply (see
 [`docs/licensing.md`](licensing.md)).
 
 ## M5 plugins
