@@ -202,6 +202,7 @@ function displaySection(config: AppConfig): string {
         "resolution",
         [
           { value: "1280x720", label: "1280×720" },
+          { value: "1024x576", label: "1024×576" },
           { value: "1600x900", label: "1600×900" },
           { value: "1920x1080", label: "1920×1080" },
         ],

@@ -495,7 +495,7 @@ function configPanel(): string {
     <section>
       <h3 class="section-title"><span class="section-dot bg-info"></span>${esc(t("settings.secDisplay"))}</h3>
       <div class="space-y-4">
-        ${dashboardRow(t("settings.resolution"), segmented("resolution", [{ value: "1280x720", label: "1280×720" }, { value: "1600x900", label: "1600×900" }, { value: "1920x1080", label: "1920×1080" }], res))}
+        ${dashboardRow(t("settings.resolution"), segmented("resolution", [{ value: "1280x720", label: "1280×720" }, { value: "1024x576", label: "1024×576" }, { value: "1600x900", label: "1600×900" }, { value: "1920x1080", label: "1920×1080" }], res))}
         ${dashboardRow(t("settings.density"), dashboardStepper("density", cfg.resolution.dpi ?? 320, 120, 640, 20, "dpi"))}
         ${dashboardRow(t("config.renderer"), segmented("renderer", [{ value: "angle", label: "ANGLE (GLES)" }, { value: "vulkan", label: "Vulkan" }, { value: "software", label: t("renderer.software") }], cfg.renderer))}
       </div>
