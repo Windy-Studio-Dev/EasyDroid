@@ -642,6 +642,62 @@ fn crosvm_ramfs(images_dir: &Path) -> CoreResult<PathBuf> {
         .ok_or_else(|| CoreError::MissingImage(PathBuf::from("mini-init-ramfs.img")))
 }
 
+/// Find a real hardware Vulkan ICD manifest (never SwiftShader).
+///
+/// NVIDIA/AMD/Intel ship their manifests under DriverStore on Windows; the
+/// Khronos registry key is not always present. An explicitly configured
+/// VK_DRIVER_FILES / VK_ICD_FILENAMES wins, unless it points at SwiftShader.
+fn crosvm_vulkan_icd() -> Option<PathBuf> {
+    for key in ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"] {
+        if let Ok(value) = std::env::var(key) {
+            for part in value.split(';') {
+                let path = PathBuf::from(part.trim());
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default();
+                if path.is_file() && !name.contains("swiftshader") && !name.contains("lavapipe") {
+                    return Some(path);
+                }
+            }
+        }
+    }
+
+    let mut candidates = Vec::new();
+    for name in ["nv-vk64.json", "amd-vulkan64.json", "igvk64.json"] {
+        let direct = PathBuf::from(r"C:\Windows\System32").join(name);
+        if direct.is_file() {
+            candidates.push(direct);
+        }
+    }
+    // NVIDIA manifests live in a versioned nv_dispi.inf_amd64_* DriverStore
+    // folder. Scan directory names only; this is quick and version-agnostic.
+    if let Ok(entries) = std::fs::read_dir(r"C:\Windows\System32\DriverStore\FileRepository") {
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
+                let lower = name.to_ascii_lowercase();
+                if lower.starts_with("nv_dispi.inf_amd64")
+                    || lower.starts_with("amd")
+                    || lower.starts_with("igdlh")
+                {
+                    for manifest in ["nv-vk64.json", "amd-vulkan64.json", "igvk64.json"] {
+                        let path = dir.join(manifest);
+                        if path.is_file() {
+                            candidates.push(path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    candidates.sort();
+    candidates.into_iter().next()
+}
+
 /// Build a crosvm launch spec with a unique instance id.
 ///
 /// `instance` must be unique per VM: it feeds the named pipes, serial files,
@@ -682,8 +738,19 @@ pub fn build_crosvm_launch_spec(
     let height = config.resolution.height.max(240);
     let ram_mb = config.ram_mb.clamp(2048, 4096);
     let cpu_cores = config.cpu_cores.clamp(2, 4);
+    // Hardware Vulkan is opt-in after boot is validated: a real ICD manifest is
+    // required, and the gfxstream Vulkan server must accept the capset. The
+    // known-good diagnostic boots with vulkan=false.
+    let vulkan_icd = crosvm_vulkan_icd();
+    let enable_vulkan = vulkan_icd.is_some()
+        && std::env::var("EASYDROID_CROSVM_ENABLE_VULKAN")
+            .map(|value| value == "1")
+            .unwrap_or(false);
+    let vulkan = if enable_vulkan { "true" } else { "false" };
 
     let mut args: Vec<String> = vec![
+        "--log-level".into(),
+        "warn".into(),
         "run-mp".into(),
         "--hypervisor".into(),
         "whpx".into(),
@@ -698,12 +765,15 @@ pub fn build_crosvm_launch_spec(
         service_pipe,
         "--gpu".into(),
         format!(
-            "backend=gfxstream,egl=true,glx=false,gles=true,surfaceless=true,vulkan=false,displays=[[mode=windowed[{width},{height}],hidden=false,refresh-rate=60]]"
+            "backend=gfxstream,egl=true,glx=false,gles=true,surfaceless=true,vulkan={vulkan},displays=[[mode=windowed[{width},{height}],hidden=false,refresh-rate=60]]"
         ),
         "--input".into(),
         "mouse[path=dummy]".into(),
         "--input".into(),
         format!("multi-touch[path=dummy,width={width},height={height}]"),
+        // EasyDroid: Goldfish battery for Android healthd/BatteryService.
+        "--battery".into(),
+        "type=goldfish".into(),
     ];
     for (name, ro) in [
         ("system.img", "true"),
@@ -722,7 +792,7 @@ pub fn build_crosvm_launch_spec(
         "-i".into(),
         ramfs.to_string_lossy().into_owned(),
         "-p".into(),
-        "panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:v androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0".into(),
+            "panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:w androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0".into(),
         "--serial".into(),
         format!("type=namedpipe,path={console_pipe},console,earlycon"),
         "--serial".into(),
@@ -735,21 +805,42 @@ pub fn build_crosvm_launch_spec(
     ]);
 
     let program_dir = program.parent().map(Path::to_path_buf).unwrap_or_default();
-    let mut path_dirs = vec![program_dir.clone()];
+    // Match run_mini_init164.ps1: gfxstream / Android GL runtime dirs first,
+    // then the program directory (which carries crosvm's own runtime DLLs).
+    let mut path_dirs: Vec<PathBuf> = Vec::new();
     for extra in [
         PathBuf::from(r"D:\gfxstream-upstream\out"),
         PathBuf::from(r"D:\Android\Sdk\emulator\lib64"),
         PathBuf::from(r"D:\Android\Sdk\emulator\lib64\gles_angle"),
         PathBuf::from(r"D:\Android\Sdk\emulator\lib64\gles_swiftshader"),
         PathBuf::from(r"D:\Android\Sdk\emulator\lib64\vulkan"),
-        PathBuf::from(r"D:\crosvm-exp\gfxstream-lib"),
     ] {
         if extra.is_dir() && !path_dirs.iter().any(|dir| dir == &extra) {
             path_dirs.push(extra);
         }
     }
+    if !path_dirs.iter().any(|dir| dir == &program_dir) {
+        path_dirs.push(program_dir);
+    }
 
-    let angle = std::env::var("ANGLE_DEFAULT_PLATFORM").unwrap_or_else(|_| "swiftshader".into());
+    // Match run_mini_init164.ps1: ANGLE defaults to its D3D11 backend on
+    // Windows (hardware-accelerated OpenGL ES). Forcing "swiftshader" made
+    // ANGLE use its Vulkan backend, which failed with
+    // VK_ERROR_INCOMPATIBLE_DRIVER because VK_ICD_FILENAMES is empty.
+    // Pin the hardware backend explicitly; the real hardware ICD is passed
+    // below instead of clearing VK_ICD_FILENAMES.
+    let mut env = vec![
+        ("ANGLE_DEFAULT_PLATFORM".to_string(), "d3d11".to_string()),
+    ];
+    // Point the Vulkan loader at the real hardware ICD. Unlike the old
+    // VK_ICD_FILENAMES="" override this also keeps hardware Vulkan usable
+    // (e.g. EASYDROID_CROSVM_ENABLE_VULKAN=1) instead of making the loader
+    // report VK_ERROR_INCOMPATIBLE_DRIVER.
+    if let Some(icd) = &vulkan_icd {
+        let icd = icd.to_string_lossy().into_owned();
+        env.push(("VK_ICD_FILENAMES".to_string(), icd.clone()));
+        env.push(("VK_DRIVER_FILES".to_string(), icd));
+    }
     Ok(LaunchSpec {
         program: program.to_path_buf(),
         args,
@@ -759,10 +850,7 @@ pub fn build_crosvm_launch_spec(
         display_device: "gfxstream".into(),
         gpu_accelerated: true,
         path_dirs,
-        env: vec![
-            ("ANGLE_DEFAULT_PLATFORM".into(), angle),
-            ("VK_ICD_FILENAMES".into(), String::new()),
-        ],
+        env,
         adb_serial: String::new(),
         qmp_port: None,
     })

@@ -1922,7 +1922,7 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     // argument shows up as an immediate exit rather than a spawn error. Without
     // this check the UI reported "started" for a process that had already died
     // — which is what looked like a freeze.
-    if let Err(message) = confirm_still_running(state, pid, &log_path) {
+    if let Err(message) = confirm_still_running(state, pid, &log_path, is_crosvm) {
         let _ = emulator.stop();
         return Err(message);
     }
@@ -2008,16 +2008,27 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
 /// Wait briefly, then check the process is still alive. On failure, return the
 /// tail of the QEMU log so the user sees the actual QEMU error message instead
 /// of a generic "did not start".
-fn confirm_still_running(state: &AppState, pid: u32, log_path: &Path) -> Result<(), String> {
-    // QEMU needs a moment to parse arguments and initialise devices. 1.2 s is
-    // long enough to catch an argument error and short enough not to delay a
-    // healthy start.
-    std::thread::sleep(Duration::from_millis(1200));
-
-    let still_running = state
-        .emulator_status()
-        .map(|status| status.running && status.pid == Some(pid))
-        .unwrap_or(false);
+fn confirm_still_running(
+    state: &AppState,
+    pid: u32,
+    log_path: &Path,
+    is_crosvm: bool,
+) -> Result<(), String> {
+    // QEMU rejects bad arguments in ~1 s. crosvm instead initialises the GPU
+    // and only then exits (e.g. Vulkan/ANGLE failure ~5 s after spawn), so give
+    // it a longer observation window. Polling returns early as soon as it dies.
+    let wait_ms = if is_crosvm { 7000u64 } else { 1200u64 };
+    let mut still_running = true;
+    for _ in 0..((wait_ms / 250).max(1)) {
+        std::thread::sleep(Duration::from_millis(250));
+        still_running = state
+            .emulator_status()
+            .map(|status| status.running && status.pid == Some(pid))
+            .unwrap_or(false);
+        if !still_running {
+            break;
+        }
+    }
     if still_running {
         return Ok(());
     }
@@ -2034,10 +2045,11 @@ fn confirm_still_running(state: &AppState, pid: u32, log_path: &Path) -> Result<
         .collect::<Vec<_>>()
         .join("\n");
 
+    let label = if is_crosvm { "crosvm" } else { "QEMU" };
     if tail.is_empty() {
-        Err("QEMU exited immediately and produced no log output".into())
+        Err(format!("{label} exited immediately and produced no log output"))
     } else {
-        Err(format!("QEMU exited immediately:\n{tail}"))
+        Err(format!("{label} exited immediately:\n{tail}"))
     }
 }
 

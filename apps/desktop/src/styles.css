@@ -1598,6 +1598,326 @@ body {
   }
 }
 
+/* ------------------------ MuMu-style dashboard --------------------------- */
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(330px, 390px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.dashboard-grid .device-card {
+  min-width: 0;
+}
+
+.instance-select {
+  height: 32px;
+  max-width: 180px;
+  padding: 0 10px;
+  border: 1px solid rgb(var(--surface-border));
+  border-radius: 8px;
+  background: rgb(var(--surface-base) / 0.72);
+  color: rgb(var(--content));
+  font-size: 12px;
+}
+
+/* Inline emulator configuration: two-column tonal panel, no modal chrome. */
+.sim-config {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  background: rgb(var(--surface-card));
+}
+
+.sim-config-head {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid rgb(var(--surface-border) / 0.8);
+  background:
+    radial-gradient(70% 120% at 12% 0%, rgb(var(--accent) / 0.08), transparent 65%),
+    linear-gradient(180deg, rgb(var(--surface-hover) / 0.55), transparent);
+}
+
+.sim-config-head .settings-title {
+  font-size: 18px;
+  margin: 0;
+}
+
+.sim-config-head .settings-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.sim-config-head .env-chips {
+  margin-top: 0;
+  justify-content: flex-end;
+}
+
+.sim-config > section {
+  min-width: 0;
+  padding: 16px 20px;
+}
+
+.sim-config > section:nth-of-type(even) {
+  border-left: 1px solid rgb(var(--surface-border) / 0.65);
+}
+
+.sim-config > section:nth-of-type(n + 3) {
+  border-top: 1px solid rgb(var(--surface-border) / 0.65);
+}
+
+.sim-config .section-title {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: none;
+}
+
+.sim-config .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 13px;
+}
+
+.sim-config-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  padding: 13px 20px;
+  border-top: 1px solid rgb(var(--surface-border) / 0.8);
+  background: rgb(var(--surface-base) / 0.55);
+}
+
+/* Appearance popover replaces the old standalone Settings page. */
+.appearance-menu {
+  position: relative;
+}
+
+.appearance-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.appearance-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.appearance-menu[open] > summary {
+  color: rgb(var(--accent));
+  background: rgb(var(--accent) / 0.12);
+}
+
+.appearance-menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 70;
+  width: 350px;
+  max-width: calc(100vw - 40px);
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgb(var(--surface-border));
+  border-radius: 14px;
+  background: rgb(var(--surface-card) / 0.96);
+  backdrop-filter: blur(28px) saturate(1.4);
+  box-shadow: var(--shadow-lift);
+}
+
+.appearance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.appearance-row > span {
+  flex: 0 0 auto;
+  color: rgb(var(--content-muted));
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.appearance-row .segmented {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+}
+
+.appearance-row .segmented-item {
+  padding: 4px 9px;
+  font-size: 11.5px;
+}
+
+/* Instances. */
+.instance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.instance-card {
+  padding: 18px;
+  border-radius: 16px;
+  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.instance-card:hover {
+  border-color: rgb(var(--accent) / 0.45);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lift);
+}
+
+.instance-card.is-active {
+  border-color: rgb(var(--accent) / 0.55);
+  box-shadow: 0 0 0 3px rgb(var(--accent) / 0.10), var(--shadow-soft);
+}
+
+.instance-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.instance-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.instance-meta {
+  margin-top: 4px;
+  color: rgb(var(--content-muted));
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.instance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.instance-actions .btn-sm {
+  border-radius: 8px;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: rgb(var(--content-faint));
+  min-height: 220px;
+}
+
+.rail-version {
+  color: rgb(var(--content-faint));
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+  user-select: none;
+}
+
+/* Style-specific touches for the new dashboard. */
+:root[data-style="material"] .sim-config {
+  border-radius: 22px;
+}
+
+:root[data-style="material"] .sim-config-head {
+  background:
+    radial-gradient(70% 120% at 12% 0%, rgb(var(--accent) / 0.14), transparent 65%),
+    linear-gradient(180deg, rgb(var(--surface-hover) / 0.7), transparent);
+}
+
+:root[data-style="fluent"] .dashboard-grid {
+  gap: 14px;
+}
+
+:root[data-style="fluent"] .sim-config {
+  border-radius: 10px;
+}
+
+:root[data-style="fluent"] .sim-config-head {
+  background: rgb(var(--surface-hover) / 0.55);
+}
+
+:root[data-style="fluent"] .instance-card {
+  border-radius: 8px;
+}
+
+:root[data-style="liquid"] .sim-config {
+  border-radius: 28px;
+  background: rgb(var(--surface-card) / 0.48);
+  backdrop-filter: blur(32px) saturate(1.6);
+}
+
+:root[data-style="liquid"] .sim-config-head {
+  background:
+    radial-gradient(80% 130% at 10% 0%, rgb(var(--accent) / 0.16), transparent 65%),
+    rgb(var(--surface-card) / 0.28);
+}
+
+:root[data-style="liquid"] .sim-config-foot {
+  background: rgb(var(--surface-card) / 0.28);
+}
+
+:root[data-style="liquid"] .appearance-menu-panel {
+  border-radius: 22px;
+  border-color: rgb(255 255 255 / 0.32);
+  background: rgb(var(--surface-card) / 0.62);
+  backdrop-filter: blur(40px) saturate(1.7);
+}
+
+:root[data-style="liquid"] .instance-card {
+  border-radius: 24px;
+}
+
+@media (max-width: 1280px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1100px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sim-config {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sim-config > section:nth-of-type(even) {
+    border-left: none;
+  }
+
+  .sim-config > section:nth-of-type(n + 2) {
+    border-top: 1px solid rgb(var(--surface-border) / 0.65);
+  }
+
+  .instance-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .appearance-menu-panel {
+    right: auto;
+    left: 0;
+    width: min(350px, calc(100vw - 40px));
+  }
+}
+
 /* --------------------------- Embedded emulator --------------------------- */
 
 /*

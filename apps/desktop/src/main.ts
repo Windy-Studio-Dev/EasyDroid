@@ -2,14 +2,12 @@
 // Copyright (c) 2026 EasyDroid contributors
 
 import "./styles.css";
-import windystudioLogo from "./assets/windystudio-logo.png";
-import windystudioPoster from "./assets/windystudio-poster.png";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
 import { icon, type IconName } from "./icons";
 import { t, setLocale, type MessageKey } from "./i18n";
-import { renderSettingsPage } from "./settings-page";
+import { segmented } from "./settings-page";
 import { logPanel, startLogPolling, stopLogPolling, setLogKind, copyLog } from "./log-panel";
 import type { VirtualizationStatus, UpdateInfo } from "./types";
 import {
@@ -25,7 +23,7 @@ import {
 import { escapeHtml as esc, toast } from "./toast";
 import type { AppConfig, AppInfo } from "./types";
 
-type Tab = "devices" | "plugins" | "settings" | "about";
+type Tab = "home" | "instances" | "plugins";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("missing #app root element");
@@ -39,7 +37,7 @@ watchSystemTheme(() => renderShell());
 
 const state = {
   virtualization: null as VirtualizationStatus | null,
-  tab: "devices" as Tab,
+  tab: "home" as Tab,
   info: null as AppInfo | null,
   bootError: "",
   busy: false,
@@ -92,12 +90,12 @@ function shell(page: string): string {
     <aside class="app-rail w-[84px] shrink-0 flex flex-col items-center py-5 gap-1">
       <div class="rail-brand" title="EasyDroid" aria-label="EasyDroid"><span class="rail-mark">E</span></div>
       <nav class="flex flex-col items-center gap-2">
-        ${navButton("devices", "devices", "nav.devices")}
+        ${navButton("home", "devices", "nav.home")}
+        ${navButton("instances", "grid", "nav.instances")}
         ${navButton("plugins", "plugins", "nav.plugins")}
       </nav>
       <div class="mt-auto flex flex-col items-center gap-2">
-        ${navButton("settings", "settings", "nav.settings")}
-        ${navButton("about", "about", "nav.about")}
+        <span class="rail-version" title="EasyDroid">v${esc(state.info?.appVersion ?? "")}</span>
       </div>
       <span class="mt-2 w-1.5 h-1.5 rounded-full ${running ? "bg-success" : "bg-content-faint"}"></span>
     </aside>
@@ -291,13 +289,22 @@ function describeVirtualizationProblem(problem: string): string {
 function devicesPage(): string {
   const env = state.info!.environment;
   const envOk = env.qemuPresent && env.systemImagePresent;
+  const instanceList = state.instances.length
+    ? state.instances
+    : [{ id: "default", label: "Primary", running: state.info!.emulator.running, active: true }];
+  const instanceOptions = instanceList
+    .map(
+      (instance) =>
+        `<option value="${esc(instance.id)}"${instance.id === state.currentInstance ? " selected" : ""}>${esc(instance.label)}${instance.running ? "" : " · off"}</option>`,
+    )
+    .join("");
 
   return `
-  ${virtualizationBanner()}
+  ${updateBanner()}
   ${state.logOpen ? logPanel() : ""}
   <header class="page-header">
     <div class="page-heading">
-      <h1 class="page-title title-gradient">${esc(t("devices.title"))}</h1>
+      <h1 class="page-title title-gradient">${esc(t("dashboard.title"))}</h1>
       <p class="page-subtitle">${esc(envOk ? t("devices.envReady") : t("devices.noImage"))}</p>
       <div class="env-chips">
         <span class="env-chip ${env.qemuPresent ? "" : "is-off"}"><span class="env-dot"></span>QEMU</span>
@@ -306,13 +313,50 @@ function devicesPage(): string {
       </div>
     </div>
     <div class="page-actions">
+      <button class="btn-ghost btn-sm" id="home-new-instance">${icon("plus", 14)}${esc(t("instances.new"))}</button>
+      <select id="home-instance-select" class="instance-select" title="${esc(t("dashboard.currentInstance"))}">
+        ${instanceOptions}
+      </select>
+      <details class="appearance-menu">
+        <summary class="btn-ghost btn-sm">${icon("palette", 14)}${esc(t("dashboard.appearance"))}</summary>
+        <div class="appearance-menu-panel">
+          <div class="appearance-row"><span>${esc(t("settings.language"))}</span>${segmented(
+            "locale",
+            [
+              { value: "zh", label: "简体中文" },
+              { value: "en", label: "English" },
+            ],
+            prefs.locale,
+          )}</div>
+          <div class="appearance-row"><span>${esc(t("settings.theme"))}</span>${segmented(
+            "theme",
+            [
+              { value: "system", label: t("settings.themeSystem") },
+              { value: "dark", label: t("settings.themeDark") },
+              { value: "light", label: t("settings.themeLight") },
+            ],
+            prefs.theme,
+          )}</div>
+          <div class="appearance-row"><span>${esc(t("settings.style"))}</span>${segmented(
+            "style",
+            [
+              { value: "auto", label: t("settings.styleAuto") },
+              { value: "material", label: t("settings.styleMaterial") },
+              { value: "fluent", label: t("settings.styleFluent") },
+              { value: "liquid", label: t("settings.styleLiquid") },
+            ],
+            prefs.style,
+          )}</div>
+        </div>
+      </details>
       <button class="btn-ghost btn-sm" id="btn-embed">${icon("monitor", 14)}${esc(t("devices.embed"))}</button>
       <button class="btn-ghost btn-sm" id="btn-import">${icon("import", 14)}${esc(t("devices.import"))}</button>
       <button class="btn-primary btn-sm" id="btn-add">${icon("plus", 14)}${esc(t("devices.add"))}</button>
     </div>
   </header>
-  <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+  <div class="dashboard-grid">
     ${deviceCard()}
+    ${configPanel()}
   </div>`;
 }
 
@@ -323,7 +367,8 @@ function devicesPage(): string {
  */
 function emulatorShell(): string {
   const running = state.info?.emulator.running ?? false;
-  const resolution = state.info?.config.resolution ?? "1280×720";
+  const res = state.info?.config.resolution;
+  const resolution = res ? `${res.width}×${res.height}` : "1280×720";
   const instanceList = state.instances.length
     ? state.instances
     : [{ id: "default", label: "Primary", running, active: true }];
@@ -364,6 +409,106 @@ function emulatorShell(): string {
       </div>
     </div>
   </div>`;
+}
+
+function instancesPage(): string {
+  const list = state.instances.length
+    ? state.instances
+    : [{ id: "default", label: "Primary", running: !!state.info?.emulator.running, active: true }];
+  const cards = list
+    .map(
+      (inst) => `
+    <article class="card instance-card ${inst.id === state.currentInstance ? "is-active" : ""}">
+      <div class="instance-card-head">
+        <div>
+          <h3 class="instance-name">${esc(inst.label)}</h3>
+          <p class="instance-meta">${esc(inst.id)} · ${inst.running ? esc(t("instances.running")) : esc(t("instances.stopped"))}</p>
+        </div>
+        <span class="badge"><span class="dot ${inst.running ? "dot-running" : "dot-stopped"}"></span>${inst.running ? esc(t("instances.running")) : esc(t("instances.stopped"))}</span>
+      </div>
+      <div class="instance-actions">
+        <button class="btn-primary btn-sm" data-instance-switch="${esc(inst.id)}">${esc(t("instances.switch"))}</button>
+        <button class="btn-ghost btn-sm" data-instance-stop="${esc(inst.id)}">${esc(t("instances.stop"))}</button>
+      </div>
+    </article>`,
+    )
+    .join("");
+  return `
+  <header class="page-header">
+    <div class="page-heading">
+      <h1 class="page-title title-gradient">${esc(t("instances.title"))}</h1>
+      <p class="page-subtitle">${esc(t("instances.hint"))}</p>
+    </div>
+    <div class="page-actions">
+      <button class="btn-primary btn-sm" id="instances-new">${icon("plus", 14)}${esc(t("instances.new"))}</button>
+    </div>
+  </header>
+  <div class="instance-grid">${cards}</div>`;
+}
+
+function dashboardStepper(name: string, value: number, min: number, max: number, step: number, unit: string): string {
+  return `
+    <div class="stepper">
+      <button class="stepper-btn" data-stepper="${esc(name)}" data-delta="${-step}">−</button>
+      <input class="stepper-input" data-stepper-input="${esc(name)}" type="number" min="${min}" max="${max}" step="${step}" value="${value}" />
+      <span class="stepper-unit">${esc(unit)}</span>
+      <button class="stepper-btn" data-stepper="${esc(name)}" data-delta="${step}">+</button>
+    </div>`;
+}
+
+function dashboardRow(label: string, control: string, hint?: string): string {
+  return `
+  <div class="settings-row">
+    <div class="settings-row-label">
+      <div class="settings-row-title">${esc(label)}</div>
+      ${hint ? `<div class="settings-row-hint">${esc(hint)}</div>` : ""}
+    </div>
+    <div class="settings-row-control">${control}</div>
+  </div>`;
+}
+
+/** Inline emulator configuration lives on Home instead of a separate Settings page. */
+function configPanel(): string {
+  const cfg = state.info!.config;
+  const res = `${cfg.resolution.width}x${cfg.resolution.height}`;
+  return `
+  <section class="card sim-config" id="sim-config">
+    <div class="sim-config-head">
+      <div>
+        <h2 class="settings-title">${esc(t("dashboard.configTitle"))}</h2>
+        <p class="settings-subtitle">${esc(t("dashboard.configHint"))}</p>
+      </div>
+      <div class="env-chips">
+        <span class="env-chip ${state.virtualization?.ready ? "" : "is-off"}"><span class="env-dot"></span>WHPX</span>
+        <span class="env-chip"><span class="env-dot"></span>crosvm</span>
+        <span class="env-chip"><span class="env-dot"></span>gfxstream</span>
+      </div>
+    </div>
+    <section>
+      <h3 class="section-title"><span class="section-dot bg-accent"></span>${esc(t("settings.secPerformance"))}</h3>
+      <div class="space-y-4">
+        ${dashboardRow(t("config.cpuCores"), dashboardStepper("cpu_cores", cfg.cpuCores ?? 4, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores")))}
+        ${dashboardRow(t("config.memory"), dashboardStepper("memory_mb", cfg.ramMb ?? 4096, 1024, 16384, 512, "MB"))}
+        ${dashboardRow(t("config.accel"), segmented("accel", [{ value: "whpx", label: t("config.accelWhpx") }, { value: "tcg", label: t("config.accelTcg") }], cfg.accel))}
+      </div>
+    </section>
+    <section>
+      <h3 class="section-title"><span class="section-dot bg-info"></span>${esc(t("settings.secDisplay"))}</h3>
+      <div class="space-y-4">
+        ${dashboardRow(t("settings.resolution"), segmented("resolution", [{ value: "1280x720", label: "1280×720" }, { value: "1600x900", label: "1600×900" }, { value: "1920x1080", label: "1920×1080" }], res))}
+        ${dashboardRow(t("settings.density"), dashboardStepper("density", cfg.resolution.dpi ?? 320, 120, 640, 20, "dpi"))}
+        ${dashboardRow(t("config.renderer"), segmented("renderer", [{ value: "angle", label: "ANGLE (GLES)" }, { value: "vulkan", label: "Vulkan" }, { value: "software", label: t("renderer.software") }], cfg.renderer))}
+      </div>
+    </section>
+    <section>
+      <h3 class="section-title"><span class="section-dot bg-success"></span>${esc(t("settings.secNetwork"))}</h3>
+      <div class="space-y-4">
+        ${dashboardRow(t("config.adbEnabled"), segmented("adb_enabled", [{ value: "on", label: t("settings.enable") }, { value: "off", label: t("settings.disable") }], cfg.adbEnabled ? "on" : "off"))}
+        ${state.virtualization && !state.virtualization.ready ? virtualizationBanner() : ""}
+      </div>
+    </section>
+    <div class="sim-config-foot"><span class="text-[11.5px] text-content-faint">${esc(t("config.saved"))} · ${esc(t("config.title"))}</span></div>
+  </section>`;
 }
 
 /* ------------------------------ Configure ------------------------------ */
@@ -552,19 +697,6 @@ function pluginsPage(): string {
   }`;
 }
 
-/* ------------------------------- Settings ------------------------------ */
-
-function settingsPage(): string {
-  const info = state.info!;
-  return renderSettingsPage(
-    state.settingsSection,
-    info.config,
-    info,
-    state.dataLocation,
-    prefs,
-  );
-}
-
 /** Progress panel shown on the device card while components download. */
 function bootstrapPanel(): string {
   const job = state.bootstrap;
@@ -583,82 +715,25 @@ function bootstrapPanel(): string {
   </div>`;
 }
 
-/* -------------------------------- About -------------------------------- */
-
-/** Banner shown on the About page when a newer release exists. */
 function updateBanner(): string {
   const u = state.update;
-  if (!u || !u.available) return "";
+  if (!u?.available) return "";
   return `
-  <div class="mb-4 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex items-center gap-3">
-    <span class="text-blue-600">${icon("download", 16)}</span>
-    <div class="text-[13px] text-blue-900 flex-1">
-      <span class="font-medium">${esc(t("update.available", { version: u.latestVersion }))}</span>
-    </div>
-    <button class="btn-primary btn-sm shrink-0" id="btn-open-release">${esc(t("update.download"))}</button>
-  </div>`;
-}
-
-function aboutPage(): string {
-  const info = state.info!;
-  return `
-  ${updateBanner()}
-  <header class="page-header">
-    <div class="page-heading">
-      <h1 class="page-title">${esc(t("about.title"))}</h1>
-      <p class="page-subtitle">${esc(t("about.tagline"))}</p>
-    </div>
-  </header>
-
-  <section class="card p-6 mb-4 about-hero">
-    <div class="flex items-center gap-4">
-      <img src="${windystudioLogo}" alt="${esc(t("about.studio"))}" class="w-12 h-12 rounded-xl object-contain bg-white p-1 shrink-0" />
-      <div class="text-[20px] font-semibold tracking-tight leading-none">
-        <span class="text-content">Easy</span><span class="bg-gradient-to-r from-accent to-info bg-clip-text text-transparent">Droid</span>
-      </div>
-      <span class="chip">v${esc(info.appVersion)}</span>
-    </div>
-    <div class="flex flex-wrap gap-2 mt-4">
-      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/EasyDroid" target="_blank" rel="noreferrer">${esc(t("about.repo"))}</a>
-      <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/EasyDroid/issues/new" target="_blank" rel="noreferrer">${esc(t("about.feedback"))}</a>
-    </div>
-  </section>
-
-  <section class="card overflow-hidden mb-4">
-    <img src="${windystudioPoster}" alt="${esc(t("about.studio"))}" class="about-poster w-full h-auto block" />
-    <div class="px-5 py-3 flex items-center justify-between gap-3 border-t border-[rgb(var(--surface-border))]">
-      <span class="text-[13px] font-semibold text-content">${esc(t("about.studio"))}</span>
-      <span class="text-[12px] text-content-muted text-right">${esc(t("about.studioSlogan"))}</span>
-    </div>
-  </section>
-
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <section class="card p-5">
-      <h2 class="text-[14px] font-semibold mb-3">${esc(t("about.stack"))}</h2>
-      <ul class="space-y-1.5 text-[12.5px] text-content-muted">
-        <li>EasyDroid — GPL-3.0-or-later (qemu/ 补丁 GPL-2.0-or-later；LOGO/图标 CC BY-SA 4.0)</li>
-        <li>QEMU — GPL-2.0-or-later</li>
-        <li>ANGLE — BSD 类</li>
-        <li>LineageOS — Apache-2.0 为主</li>
-        <li>Tauri 2 + Rust — MIT OR Apache-2.0</li>
-        <li>Tailwind CSS — MIT</li>
-        <li>Lucide — ISC</li>
-      </ul>
-    </section>
-
-    <section class="card p-5">
-      <h2 class="text-[14px] font-semibold mb-3">${esc(t("about.license"))}</h2>
-      <p class="text-[12.5px] text-content-muted leading-relaxed">${esc(t("about.licenseText"))}</p>
-      <p class="text-[12.5px] text-content-muted mt-3">
-        ${esc(t("about.author", { name: "Windy-Xiaofei" }))}
-      </p>
-    </section>
+  <div class="update-banner">
+    <span class="update-banner-icon">${icon("download", 16)}</span>
+    <span class="update-banner-text">${esc(t("update.available", { version: u.latestVersion }))}</span>
+    <button class="btn-primary btn-sm" id="btn-open-release">${esc(t("update.download"))}</button>
   </div>`;
 }
 
 /* ------------------------------- Handlers ------------------------------ */
 
 function attachDevices(): void {
+  const homeSelect = byId<HTMLSelectElement>("home-instance-select");
+  if (homeSelect) homeSelect.addEventListener("change", () => void switchInstance(homeSelect.value));
+  on("home-new-instance", "click", () => void startAnotherInstance());
+  void refreshInstanceList();
+
   on("btn-start", "click", async () => {
     if (state.busy) return;
     state.busy = true;
@@ -723,13 +798,18 @@ function attachDevices(): void {
   });
 
   on("btn-configure", "click", () => {
-    state.configOpen = true;
-    renderShell();
+    document.getElementById("sim-config")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   on("btn-add", "click", () => {
-    state.configOpen = true;
-    renderShell();
+    document.getElementById("sim-config")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  on("home-instance-select", "change", (event) => {
+    const id = (event.target as HTMLSelectElement).value;
+    if (id && id !== state.currentInstance) {
+      void switchInstance(id).then(() => renderShell());
+    }
   });
 
   on("btn-import", "click", async () => {
@@ -767,9 +847,7 @@ async function openKeyPanel(): Promise<void> {
 
 function attachModal(): void {
   const backdrop = byId<HTMLDivElement>("modal-backdrop");
-  if (!backdrop) return;
-
-  backdrop.addEventListener("click", (event) => {
+  backdrop?.addEventListener("click", (event) => {
     if (event.target === backdrop) {
       state.configOpen = false;
       renderShell();
@@ -1029,6 +1107,13 @@ async function checkForCrash(): Promise<void> {
 
     state.crashSeen = true;
     state.startedAt = null;
+    // The native child window is gone; do not leave the empty emulator
+    // overlay covering the crash toast / device page.
+    if (state.embedded) {
+      state.embedded = false;
+      await api.detachEmulatorWindow().catch(() => undefined);
+      await api.closeDisplay().catch(() => undefined);
+    }
     await loadInfo();
 
     let logText = "";
@@ -1091,10 +1176,9 @@ function renderShell(): void {
   const previousScroll = root.querySelector<HTMLElement>(".page-scroll")?.scrollTop ?? 0;
 
   const pages: Record<Tab, () => string> = {
-    devices: devicesPage,
+    home: devicesPage,
+    instances: instancesPage,
     plugins: pluginsPage,
-    settings: settingsPage,
-    about: aboutPage,
   };
 
   root.innerHTML = shell(pages[state.tab]());
@@ -1115,19 +1199,25 @@ function renderShell(): void {
   });
 
   switch (state.tab) {
-    case "devices":
+    case "home":
       attachDevices();
       attachEmbed();
-      break;
-    case "plugins":
-      attachPlugins();
       attachVirtualization();
       attachSettingsPage();
       attachLogPanel();
       attachUpdate();
       attachSettings();
       break;
-    case "settings":
+    case "instances":
+      attachInstances();
+      attachVirtualization();
+      attachLogPanel();
+      attachUpdate();
+      break;
+    case "plugins":
+      attachPlugins();
+      attachLogPanel();
+      attachUpdate();
       attachSettings();
       break;
   }
@@ -1184,7 +1274,12 @@ function attachSettingsPage(): void {
         return;
       }
       if (group === "accel") config.accel = value;
-      else if (group === "resolution") config.resolution = value;
+      else if (group === "renderer") config.renderer = value;
+      else if (group === "resolution") {
+        const cur = config.resolution as { width: number; height: number; dpi?: number };
+        const [width, height] = value.split("x").map(Number);
+        config.resolution = { width, height, dpi: cur?.dpi ?? 320 };
+      }
       else if (group === "orientation") config.orientation = value;
       else if (group === "vsync") config.vsync = value === "on";
       else if (group === "adb_enabled") config.adbEnabled = value === "on";
@@ -1228,7 +1323,10 @@ async function commitStepper(name: string, value: number): Promise<void> {
   else if (name === "memory_mb") config.ramMb = value;
   else if (name === "adb_port") config.adbPort = value;
   else if (name === "fps") config.frameRate = value;
-  else if (name === "density") config.density = value;
+  else if (name === "density") {
+    const cur = config.resolution as { width: number; height: number; dpi?: number };
+    config.resolution = { width: cur.width, height: cur.height, dpi: value };
+  }
   else return;
   try {
     state.info!.config = await api.saveConfig(config as unknown as AppConfig);
@@ -1253,6 +1351,29 @@ async function commitStepper(name: string, value: number): Promise<void> {
  * Detaching on stop matters: a child window whose parent's message loop is
  * going away behaves badly.
  */
+function attachInstances(): void {
+  on("instances-new", "click", () => void startAnotherInstance());
+  root.querySelectorAll<HTMLElement>("[data-instance-switch]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      await switchInstance(el.dataset.instanceSwitch!);
+      renderShell();
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-instance-stop]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      try {
+        await api.stopEmulatorInstance(el.dataset.instanceStop!);
+        await refreshInstanceList();
+        await loadInfo();
+        renderShell();
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+    });
+  });
+  void refreshInstanceList();
+}
+
 function attachEmbed(): void {
   on("btn-embed", "click", () => void embedEmulator(true));
 }
@@ -1360,14 +1481,15 @@ async function refreshInstanceList(): Promise<void> {
     // The toolbar still shows the default entry when the list is unavailable.
     return;
   }
-  const select = byId<HTMLSelectElement>("emulator-instance-select");
-  if (!select) return;
-  select.innerHTML = state.instances
+  const options = state.instances
     .map(
       (instance) =>
         `<option value="${esc(instance.id)}"${instance.id === state.currentInstance ? " selected" : ""}>${esc(instance.label)}${instance.running ? "" : " · off"}</option>`,
     )
     .join("");
+  root.querySelectorAll<HTMLSelectElement>("#emulator-instance-select, #home-instance-select").forEach((select) => {
+    select.innerHTML = options;
+  });
 }
 
 async function switchInstance(id: string): Promise<void> {
@@ -1494,7 +1616,7 @@ async function boot(): Promise<void> {
       .dataLocation()
       .then((location) => {
         state.dataLocation = location;
-        if (state.tab === "settings") renderShell();
+        if (state.tab === "home") renderShell();
       })
       .catch(() => undefined);
     renderShell();
@@ -1515,14 +1637,14 @@ async function boot(): Promise<void> {
       .checkForUpdate()
       .then((u) => {
         state.update = u;
-        if (u?.available && state.tab === "about") renderShell();
+        if (u?.available && state.tab === "home") renderShell();
       })
       .catch(() => undefined);
     void api
       .checkVirtualization()
       .then((v) => {
         state.virtualization = v;
-        if (state.tab === "devices") renderShell();
+        if (state.tab === "home") renderShell();
       })
       .catch(() => undefined);
   } catch (error) {
@@ -1557,7 +1679,9 @@ async function watchInstallProgress(): Promise<void> {
 function startPolling(): void {
   if (state.polling) window.clearInterval(state.polling);
   state.polling = window.setInterval(() => {
-    if (state.tab === "devices") void checkForCrash();
+    if (state.tab === "home" || state.tab === "instances" || state.embedded) {
+      void checkForCrash();
+    }
     // The uptime chip is patched directly: re-rendering on a timer would fight
     // the user's scrolling.
     const timer = byId<HTMLElement>("uptime-timer");

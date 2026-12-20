@@ -122,7 +122,7 @@ function row(label: string, control: string, hint?: string): string {
 }
 
 /** A segmented control (MuMu uses these for small enumerations). */
-function segmented(name: string, options: { value: string; label: string }[], current: string): string {
+export function segmented(name: string, options: { value: string; label: string }[], current: string): string {
   const buttons = options
     .map(
       (o) => `
