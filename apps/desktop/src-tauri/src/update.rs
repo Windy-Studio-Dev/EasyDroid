@@ -104,6 +104,8 @@ pub fn parse_release(json: &str, current_version: &str) -> Option<UpdateInfo> {
 /// Query GitHub for the newest release. `None` on any network/parse failure.
 #[cfg(windows)]
 pub fn check_for_update(current_version: &str) -> Option<UpdateInfo> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let output = std::process::Command::new("curl.exe")
         .args([
             "-s",
@@ -116,6 +118,7 @@ pub fn check_for_update(current_version: &str) -> Option<UpdateInfo> {
             "User-Agent: EasyDroid",
             RELEASES_URL,
         ])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
     if !output.status.success() {

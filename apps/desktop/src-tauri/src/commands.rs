@@ -443,8 +443,11 @@ pub fn open_url(url: String) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         std::process::Command::new("cmd.exe")
             .args(["/C", "start", "", &url])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("failed to open the browser: {e}"))
@@ -475,8 +478,11 @@ pub async fn check_for_update(app: tauri::AppHandle) -> Result<Option<crate::upd
 pub fn restart_computer() -> Result<(), String> {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         std::process::Command::new("shutdown.exe")
             .args(["/r", "/t", "5", "/c", "EasyDroid: restarting to enable hardware acceleration"])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("failed to request a restart: {e}"))
@@ -2196,4 +2202,3 @@ fn epoch_millis() -> u128 {
         .map(|duration| duration.as_millis())
         .unwrap_or_default()
 }
-
