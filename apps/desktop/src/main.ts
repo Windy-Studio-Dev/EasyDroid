@@ -71,7 +71,8 @@ function on(id: string, type: string, handler: (event: Event) => void): void {
 function navButton(id: Tab, name: IconName, labelKey: MessageKey): string {
   const active = state.tab === id;
   return `<button data-tab="${id}" title="${esc(t(labelKey))}" aria-label="${esc(t(labelKey))}"
-    class="nav-button group relative flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-200
+    class="nav-button group relative flex items-center justify-center w-12 h-12 rounded-xl transition-all duration-200
+      ${active ? "is-active" : ""}
       ${active ? "bg-accent-soft text-accent" : "text-content-muted hover:text-content hover:bg-surface-hover/60 active:scale-95"}">
     ${active ? '<span class="absolute -left-2 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-full bg-accent"></span>' : ""}
     ${icon(name, 20)}
@@ -88,12 +89,13 @@ function shell(page: string): string {
   const running = state.info?.emulator.running ?? false;
   return `
   <div class="flex h-full">
-    <aside class="app-rail w-[76px] shrink-0 flex flex-col items-center py-4 gap-1">
-      <nav class="flex flex-col items-center gap-1">
+    <aside class="app-rail w-[84px] shrink-0 flex flex-col items-center py-5 gap-1">
+      <div class="rail-brand" title="EasyDroid" aria-label="EasyDroid"><span class="rail-mark">E</span></div>
+      <nav class="flex flex-col items-center gap-2">
         ${navButton("devices", "devices", "nav.devices")}
         ${navButton("plugins", "plugins", "nav.plugins")}
       </nav>
-      <div class="mt-auto flex flex-col items-center gap-1">
+      <div class="mt-auto flex flex-col items-center gap-2">
         ${navButton("settings", "settings", "nav.settings")}
         ${navButton("about", "about", "nav.about")}
       </div>
@@ -150,7 +152,7 @@ function deviceCard(): string {
   const status = deviceStatus();
 
   return `
-  <article class="card p-5 transition-all duration-200 hover:border-surface-border-strong">
+  <article class="device-card card p-5 transition-all duration-200 hover:border-surface-border-strong">
     <div class="flex items-start gap-4">
       <div class="device-badge ${running ? "device-badge-on" : ""}">
         ${icon("smartphone", 22)}
@@ -203,7 +205,7 @@ function displayPanel(): string {
     : t("devices.adbOff");
 
   return `
-  <div class="mt-4 rounded-xl border border-surface-border bg-surface-base p-3">
+  <div class="display-panel mt-4 rounded-xl border border-surface-border bg-surface-base p-3">
     <div class="flex items-center gap-2 flex-wrap">
       <span class="flex items-center gap-1.5 text-[12.5px] font-medium text-content">
         ${icon("monitor", 14)}${esc(t("devices.display"))}
@@ -293,14 +295,17 @@ function devicesPage(): string {
   return `
   ${virtualizationBanner()}
   ${state.logOpen ? logPanel() : ""}
-  <header class="flex items-start justify-between gap-4 mb-6">
-    <div>
-      <h1 class="text-[22px] font-semibold tracking-tight title-gradient">${esc(t("devices.title"))}</h1>
-      <p class="text-[13px] text-content-muted mt-1">
-        ${esc(envOk ? t("devices.envReady") : t("devices.noImage"))} · QEMU ${env.qemuPresent ? "✓" : "✕"} · WHPX ${env.whpxLibraryPresent ? "✓" : "✕"} · adb ${env.adb.present ? "✓" : "✕"}
-      </p>
+  <header class="page-header">
+    <div class="page-heading">
+      <h1 class="page-title title-gradient">${esc(t("devices.title"))}</h1>
+      <p class="page-subtitle">${esc(envOk ? t("devices.envReady") : t("devices.noImage"))}</p>
+      <div class="env-chips">
+        <span class="env-chip ${env.qemuPresent ? "" : "is-off"}"><span class="env-dot"></span>QEMU</span>
+        <span class="env-chip ${env.whpxLibraryPresent ? "" : "is-off"}"><span class="env-dot"></span>WHPX</span>
+        <span class="env-chip ${env.adb.present ? "" : "is-off"}"><span class="env-dot"></span>adb</span>
+      </div>
     </div>
-    <div class="flex items-center gap-1">
+    <div class="page-actions">
       <button class="btn-ghost btn-sm" id="btn-embed">${icon("monitor", 14)}${esc(t("devices.embed"))}</button>
       <button class="btn-ghost btn-sm" id="btn-import">${icon("import", 14)}${esc(t("devices.import"))}</button>
       <button class="btn-primary btn-sm" id="btn-add">${icon("plus", 14)}${esc(t("devices.add"))}</button>
@@ -520,14 +525,16 @@ function pluginsPage(): string {
   const empty = !installed && !broken;
 
   return `
-  <header class="flex items-start justify-between gap-4 mb-6">
-    <div>
-      <h1 class="text-[22px] font-semibold tracking-tight">${esc(t("plugins.title"))}</h1>
-      <p class="text-[13px] text-content-muted mt-1">${esc(
+  <header class="page-header">
+    <div class="page-heading">
+      <h1 class="page-title">${esc(t("plugins.title"))}</h1>
+      <p class="page-subtitle">${esc(
         t("plugins.hint", { dir: "Plugins/" }),
       )}</p>
     </div>
-    <button class="btn-ghost btn-sm" id="btn-install-local">${icon("import", 14)}${esc(t("plugins.installFromFolder"))}</button>
+    <div class="page-actions">
+      <button class="btn-ghost btn-sm" id="btn-install-local">${icon("import", 14)}${esc(t("plugins.installFromFolder"))}</button>
+    </div>
   </header>
 
   ${
@@ -596,8 +603,11 @@ function aboutPage(): string {
   const info = state.info!;
   return `
   ${updateBanner()}
-  <header class="mb-6">
-    <h1 class="text-[22px] font-semibold tracking-tight">${esc(t("about.title"))}</h1>
+  <header class="page-header">
+    <div class="page-heading">
+      <h1 class="page-title">${esc(t("about.title"))}</h1>
+      <p class="page-subtitle">${esc(t("about.tagline"))}</p>
+    </div>
   </header>
 
   <section class="card p-6 mb-4 about-hero">
@@ -608,7 +618,6 @@ function aboutPage(): string {
       </div>
       <span class="chip">v${esc(info.appVersion)}</span>
     </div>
-    <p class="text-[13px] text-content-muted mt-3 leading-relaxed">${esc(t("about.tagline"))}</p>
     <div class="flex flex-wrap gap-2 mt-4">
       <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/EasyDroid" target="_blank" rel="noreferrer">${esc(t("about.repo"))}</a>
       <a class="btn-ghost btn-sm" href="https://github.com/Windy-Xiaofei/EasyDroid/issues/new" target="_blank" rel="noreferrer">${esc(t("about.feedback"))}</a>
@@ -616,7 +625,7 @@ function aboutPage(): string {
   </section>
 
   <section class="card overflow-hidden mb-4">
-    <img src="${windystudioPoster}" alt="${esc(t("about.studio"))}" class="w-full h-auto block" />
+    <img src="${windystudioPoster}" alt="${esc(t("about.studio"))}" class="about-poster w-full h-auto block" />
     <div class="px-5 py-3 flex items-center justify-between gap-3 border-t border-[rgb(var(--surface-border))]">
       <span class="text-[13px] font-semibold text-content">${esc(t("about.studio"))}</span>
       <span class="text-[12px] text-content-muted text-right">${esc(t("about.studioSlogan"))}</span>
