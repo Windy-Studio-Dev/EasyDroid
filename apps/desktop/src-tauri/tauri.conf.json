@@ -61,7 +61,7 @@
         "installerHooks": "windows/installer-hooks.nsh"
       },
       "webviewInstallMode": {
-        "type": "downloadBootstrapper"
+        "type": "offlineInstaller"
       }
     },
     "publisher": "Windy Studio",

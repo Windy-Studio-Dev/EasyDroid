@@ -1555,9 +1555,13 @@ fn collect_app_info(state: &AppState) -> Result<AppInfo, String> {
 
 fn probe_environment(state: &AppState, config: &AppConfig) -> Result<EnvironmentInfo, String> {
     let qemu = config.resolved_qemu_path(&state.paths);
-    let qemu_present = qemu.is_file();
-    let qemu_version = if qemu_present {
-        probe_version(&qemu, &["--version"])
+    let crosvm = easydroid_core::crosvm_binary();
+    let launcher = crosvm.clone().unwrap_or_else(|| qemu.clone());
+    let qemu_present = launcher.is_file();
+    let qemu_version = if crosvm.is_some() {
+        Some("crosvm (gfxstream)".to_string())
+    } else if qemu_present {
+        probe_version(&launcher, &["--version"])
     } else {
         None
     };
@@ -1582,14 +1586,20 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
         .unwrap_or(false);
 
     Ok(EnvironmentInfo {
-        qemu_path: display(&qemu),
+        qemu_path: display(&launcher),
         qemu_present,
         qemu_version,
         whpx_library_present: whpx_library_present(),
-        system_image_present: config
-            .resolved_images_dir(&state.paths)
-            .join("system.img")
-            .is_file(),
+        system_image_present: if crosvm.is_some() {
+            easydroid_core::crosvm_images_dir(config, &state.paths)
+                .map(|dir| dir.join("system.img").is_file())
+                .unwrap_or(false)
+        } else {
+            config
+                .resolved_images_dir(&state.paths)
+                .join("system.img")
+                .is_file()
+        },
         translation_layer_dir: layer_dir.as_deref().map(display),
         translation_layer_files,
         translation_layer_name: layer_name,
@@ -1607,16 +1617,37 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
 
 fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     let config = state.config()?;
-    // Fail early with an actionable message instead of letting the launcher die
-    // with "Not enough space to create userdata partition".
-    state
-        .paths
-        .check_disk_space(&config)
-        .map_err(|error| error.to_string())?;
-    let qemu = config.resolved_qemu_path(&state.paths);
-    let stamp = format!("run-{}", epoch_millis());
-    let spec = build_launch_spec(&config, &state.paths, &qemu, &stamp)
-        .map_err(|error| error.to_string())?;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static INSTANCE_SEQ: AtomicU64 = AtomicU64::new(0);
+    let instance = format!(
+        "run-{}-{}-{}",
+        std::process::id(),
+        epoch_millis(),
+        INSTANCE_SEQ.fetch_add(1, Ordering::Relaxed)
+    );
+
+    // crosvm is the primary backend. QEMU is only a compatibility fallback when
+    // the crosvm executable cannot be found.
+    let (spec, is_crosvm) = if let Some(crosvm) = easydroid_core::crosvm_binary() {
+        (
+            easydroid_core::build_crosvm_launch_spec(&config, &state.paths, &crosvm, &instance)
+                .map_err(|error| error.to_string())?,
+            true,
+        )
+    } else {
+        // Fail early with an actionable message instead of letting the launcher
+        // die with "Not enough space to create userdata partition".
+        state
+            .paths
+            .check_disk_space(&config)
+            .map_err(|error| error.to_string())?;
+        let qemu = config.resolved_qemu_path(&state.paths);
+        (
+            build_launch_spec(&config, &state.paths, &qemu, &instance)
+                .map_err(|error| error.to_string())?,
+            false,
+        )
+    };
     let command = spec.display_command();
     let log_path = spec.log_path.clone();
     let serial_log_path = spec.serial_log_path.clone();
@@ -1628,7 +1659,9 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     // Google's zero-filled `userdata.img`: /data mounts read-only and `init`
     // aborts with `init_user0_failed`. Build a real ext4 first, using the
     // launcher's own `cache.img` as the seed.
-    repair_userdata(state, &config, &spec)?;
+    if !is_crosvm {
+        repair_userdata(state, &config, &spec)?;
+    }
 
     let mut emulator = state.emulator()?;
     let qmp_port = spec.qmp_port;
@@ -1659,7 +1692,7 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
             surface,
         ));
 
-    if config.adb_enabled {
+    if config.adb_enabled && !is_crosvm {
         // adb backend: long-lived `adb shell` session keyed to this device.
         if let Some(adb) = resolve_adb() {
             let serial = serial.clone();
@@ -1673,7 +1706,8 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
             // No adb binary: don't fake readiness; the overlay reports offline.
             state.hotkeys.set_adb_ready(false);
         }
-    } else if let Some(port) = qmp_port {
+    } else if !is_crosvm {
+        if let Some(port) = qmp_port {
         // QMP backend: the key overlay injects through QEMU's monitor. Input
         // works as soon as QEMU listens; poll briefly so a fast boot doesn't
         // miss the first taps.
@@ -1702,6 +1736,11 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
             // QEMU never opened the monitor; the overlay reports offline.
             state.hotkeys.set_adb_ready(false);
         }
+        }
+    } else {
+        // crosvm has no adb/QMP channel in this setup; the guest window and the
+        // embedded surface still work, and the overlay reports offline input.
+        state.hotkeys.set_adb_ready(false);
     }
 
     Ok(StartResult {

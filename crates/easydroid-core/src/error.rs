@@ -30,6 +30,11 @@ pub enum CoreError {
     )]
     QemuNotFound(PathBuf),
 
+    #[error(
+        "crosvm binary not found at {0}; set EASYDROID_CROSVM_PATH or place crosvm.exe there"
+    )]
+    CrosvmNotFound(PathBuf),
+
     #[error("system image is missing: {0}; see docs/building.md")]
     MissingImage(PathBuf),
 

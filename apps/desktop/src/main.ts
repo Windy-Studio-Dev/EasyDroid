@@ -661,10 +661,11 @@ function attachDevices(): void {
         );
       }
       toast(t("devices.started"), "success");
-      await openDisplay();
-      // Best effort: if crosvm exposes its display window, put the guest
-      // straight into the app instead of leaving a separate window around.
-      void embedEmulator(false);
+      // crosvm first: put the guest straight into the app. Only the QEMU
+      // fallback (no crosvm window to embed) needs the legacy display overlay.
+      void (async () => {
+        if (!(await embedEmulator(false))) await openDisplay();
+      })();
     } catch (error) {
       // The host returns QEMU's own error text when it exits immediately.
       toast(errorText(error), "error");
@@ -1244,8 +1245,8 @@ function emulatorToolbarTop(): number {
  * `showError` is false for the automatic path after Start: a QEMU build (or a
  * slow window) should fall back to the ordinary UI without a scary toast.
  */
-async function embedEmulator(showError: boolean): Promise<void> {
-  if (state.embedBusy) return;
+async function embedEmulator(showError: boolean): Promise<boolean> {
+  if (state.embedBusy) return state.embedded;
   state.embedBusy = true;
   state.embedded = true;
   renderShell();
@@ -1257,10 +1258,12 @@ async function embedEmulator(showError: boolean): Promise<void> {
     if (showError) {
       toast(t("devices.embedOk", { w: result.width, h: result.height }), "success");
     }
+    return true;
   } catch (error) {
     state.embedded = false;
     renderShell();
     if (showError) toast(errorText(error), "error");
+    return false;
   } finally {
     state.embedBusy = false;
   }

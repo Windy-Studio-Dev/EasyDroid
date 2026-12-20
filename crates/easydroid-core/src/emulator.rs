@@ -570,6 +570,204 @@ pub struct EmulatorStatus {
     pub serial_log_path: Option<PathBuf>,
 }
 
+/// Locate the crosvm binary. The packaged crosvm (GUI subsystem) is preferred;
+/// a development build and an explicit override are accepted as fallbacks.
+pub fn crosvm_binary() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(value) = std::env::var("EASYDROID_CROSVM_PATH") {
+        let value = value.trim();
+        if !value.is_empty() {
+            candidates.push(PathBuf::from(value));
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("crosvm.exe"));
+            candidates.push(dir.join("crosvm").join("crosvm.exe"));
+        }
+    }
+    // Development fallbacks used by this checkout. The artifact build is a GUI
+    // subsystem executable; the debug build is another valid source.
+    candidates.push(PathBuf::from(
+        r"D:\easydroid\artifacts\android12-crosvm-2026-12-19\crosvm.exe",
+    ));
+    candidates.push(PathBuf::from(r"D:\crosvm-src\target\debug\crosvm.exe"));
+    candidates.into_iter().find(|path| path.is_file())
+}
+
+fn crosvm_requirement(path: &Path) -> CoreResult<()> {
+    if path.is_file() {
+        Ok(())
+    } else {
+        Err(CoreError::MissingImage(path.to_path_buf()))
+    }
+}
+
+pub fn crosvm_images_dir(config: &AppConfig, paths: &AppPaths) -> CoreResult<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(value) = std::env::var("EASYDROID_CROSVM_IMAGES") {
+        let value = value.trim();
+        if !value.is_empty() {
+            candidates.push(PathBuf::from(value));
+        }
+    }
+    candidates.push(PathBuf::from(r"D:\crosvm-exp\images-mini160"));
+    candidates.push(config.resolved_images_dir(paths));
+    candidates
+        .into_iter()
+        .find(|dir| {
+            dir.join("system.img").is_file()
+                && dir.join("vendor.img").is_file()
+                && dir.join("userdata.img").is_file()
+                && dir.join("kernel-ranchu").is_file()
+        })
+        .ok_or_else(|| CoreError::MissingImage(config.resolved_images_dir(paths).join("system.img")))
+}
+
+fn crosvm_ramfs(images_dir: &Path) -> CoreResult<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(value) = std::env::var("EASYDROID_CROSVM_RAMFS") {
+        let value = value.trim();
+        if !value.is_empty() {
+            candidates.push(PathBuf::from(value));
+        }
+    }
+    if let Some(parent) = images_dir.parent() {
+        candidates.push(parent.join("mini-init-ramfs.img"));
+    }
+    candidates.push(PathBuf::from(r"D:\crosvm-exp\mini-init-ramfs.img"));
+    candidates
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| CoreError::MissingImage(PathBuf::from("mini-init-ramfs.img")))
+}
+
+/// Build a crosvm launch spec with a unique instance id.
+///
+/// `instance` must be unique per VM: it feeds the named pipes, serial files,
+/// crosvm logs and the instance working directory. No global pipe name is used,
+/// so several instances can run at the same time.
+pub fn build_crosvm_launch_spec(
+    config: &AppConfig,
+    paths: &AppPaths,
+    program: &Path,
+    instance: &str,
+) -> CoreResult<LaunchSpec> {
+    if !program.is_file() {
+        return Err(CoreError::CrosvmNotFound(program.to_path_buf()));
+    }
+    let images_dir = crosvm_images_dir(config, paths)?;
+    for name in [
+        "system.img",
+        "vendor.img",
+        "userdata.img",
+        "product.img",
+        "system_ext.img",
+        "kernel-ranchu",
+    ] {
+        crosvm_requirement(&images_dir.join(name))?;
+    }
+    let ramfs = crosvm_ramfs(&images_dir)?;
+
+    let run_dir = paths.root().join("instances").join(instance);
+    let crosvm_logs_dir = run_dir.join("crosvm-logs");
+    std::fs::create_dir_all(&crosvm_logs_dir).map_err(|e| CoreError::io(&crosvm_logs_dir, e))?;
+    let log_path = run_dir.join("crosvm.log");
+    let hvc0_log = run_dir.join("serial-console.log");
+    let hvc1_log = run_dir.join("serial-logcat.log");
+    let service_pipe = format!(r"\\.\pipe\easydroid-{instance}");
+    let console_pipe = format!(r"\\.\pipe\easydroid-console-{instance}");
+
+    let width = config.resolution.width.max(320);
+    let height = config.resolution.height.max(240);
+    let ram_mb = config.ram_mb.clamp(2048, 4096);
+    let cpu_cores = config.cpu_cores.clamp(2, 4);
+
+    let mut args: Vec<String> = vec![
+        "run-mp".into(),
+        "--hypervisor".into(),
+        "whpx".into(),
+        "--disable-sandbox".into(),
+        "--logs-directory".into(),
+        crosvm_logs_dir.to_string_lossy().into_owned(),
+        "-m".into(),
+        ram_mb.to_string(),
+        "-c".into(),
+        cpu_cores.to_string(),
+        "-s".into(),
+        service_pipe,
+        "--gpu".into(),
+        format!(
+            "backend=gfxstream,egl=true,glx=false,gles=true,surfaceless=true,vulkan=false,displays=[[mode=windowed[{width},{height}],hidden=false,refresh-rate=60]]"
+        ),
+        "--input".into(),
+        "mouse[path=dummy]".into(),
+        "--input".into(),
+        format!("multi-touch[path=dummy,width={width},height={height}]"),
+    ];
+    for (name, ro) in [
+        ("system.img", "true"),
+        ("vendor.img", "true"),
+        ("userdata.img", "false"),
+        ("product.img", "true"),
+        ("system_ext.img", "true"),
+    ] {
+        args.push("-b".into());
+        args.push(format!(
+            "ro={ro},sparse=false,path={}",
+            images_dir.join(name).to_string_lossy()
+        ));
+    }
+    args.extend([
+        "-i".into(),
+        ramfs.to_string_lossy().into_owned(),
+        "-p".into(),
+        "panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:v androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0".into(),
+        "--serial".into(),
+        format!("type=namedpipe,path={console_pipe},console,earlycon"),
+        "--serial".into(),
+        format!("type=file,path={},hardware=virtio-console,name=console", hvc0_log.to_string_lossy()),
+        "--serial".into(),
+        format!("type=file,path={},hardware=virtio-console,name=logcat,num=2", hvc1_log.to_string_lossy()),
+        "--log-file".into(),
+        log_path.to_string_lossy().into_owned(),
+        images_dir.join("kernel-ranchu").to_string_lossy().into_owned(),
+    ]);
+
+    let program_dir = program.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut path_dirs = vec![program_dir.clone()];
+    for extra in [
+        PathBuf::from(r"D:\gfxstream-upstream\out"),
+        PathBuf::from(r"D:\Android\Sdk\emulator\lib64"),
+        PathBuf::from(r"D:\Android\Sdk\emulator\lib64\gles_angle"),
+        PathBuf::from(r"D:\Android\Sdk\emulator\lib64\gles_swiftshader"),
+        PathBuf::from(r"D:\Android\Sdk\emulator\lib64\vulkan"),
+        PathBuf::from(r"D:\crosvm-exp\gfxstream-lib"),
+    ] {
+        if extra.is_dir() && !path_dirs.iter().any(|dir| dir == &extra) {
+            path_dirs.push(extra);
+        }
+    }
+
+    let angle = std::env::var("ANGLE_DEFAULT_PLATFORM").unwrap_or_else(|_| "swiftshader".into());
+    Ok(LaunchSpec {
+        program: program.to_path_buf(),
+        args,
+        working_dir: run_dir,
+        log_path,
+        serial_log_path: hvc1_log,
+        display_device: "gfxstream".into(),
+        gpu_accelerated: true,
+        path_dirs,
+        env: vec![
+            ("ANGLE_DEFAULT_PLATFORM".into(), angle),
+            ("VK_ICD_FILENAMES".into(), String::new()),
+        ],
+        adb_serial: String::new(),
+        qmp_port: None,
+    })
+}
+
 /// Owns the QEMU child process. Dropping it terminates the process tree so a
 /// closed UI never leaves an orphaned emulator behind.
 #[derive(Debug, Default)]
