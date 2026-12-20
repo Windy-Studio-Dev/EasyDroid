@@ -55,7 +55,7 @@ $stdout = Join-Path $runDir 'supervisor.stdout.log'
 $stderr = Join-Path $runDir 'supervisor.stderr.log'
 $startedAt = Get-Date
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-$launcher = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $tempScript `
+$launcher = Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $tempScript `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
 Remove-Item Env:EASYDROID_SKIP_POST,Env:EASYDROID_POST_MODE,Env:ANGLE_DEFAULT_PLATFORM -ErrorAction SilentlyContinue
 
