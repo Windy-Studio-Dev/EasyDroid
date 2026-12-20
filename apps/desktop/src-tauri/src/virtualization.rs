@@ -83,8 +83,11 @@ mod imp {
     /// localised text: PowerShell returns a boolean we can trust regardless of
     /// the display language.
     fn feature_enabled(name: &str) -> bool {
+        // Win32_OptionalFeature is readable without elevation. The
+        // Get-WindowsOptionalFeature cmdlet needs an elevated shell, so using
+        // it from the normal app made enabled features report as disabled.
         let script = format!(
-            "(Get-WindowsOptionalFeature -Online -FeatureName {}).State",
+            "(Get-CimInstance Win32_OptionalFeature -Filter \"Name='{}'\").InstallState",
             name
         );
         let Some(out) = run(
@@ -100,7 +103,8 @@ mod imp {
         ) else {
             return false;
         };
-        out.trim().eq_ignore_ascii_case("Enabled")
+        // InstallState 1 = Enabled, 2 = Disabled, 3 = Absent.
+        out.trim() == "1"
     }
 
     /// Read `hypervisorlaunchtype` from bcdedit.
@@ -128,7 +132,8 @@ mod imp {
     fn cpu_virtualization() -> bool {
         let script = concat!(
             "$c = Get-CimInstance Win32_Processor | Select-Object -First 1;",
-            "if ($c.VirtualizationFirmwareEnabled -or $c.VMMonitorModeExtensions)",
+            "$cs = Get-CimInstance Win32_ComputerSystem;",
+            "if ($c.VirtualizationFirmwareEnabled -or $c.VMMonitorModeExtensions -or $cs.HypervisorPresent)",
             "{ 'yes' } else { 'no' }"
         );
         let Some(out) = run(
