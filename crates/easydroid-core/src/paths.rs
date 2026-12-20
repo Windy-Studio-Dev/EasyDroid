@@ -677,6 +677,8 @@ fn available_space_mb(path: &Path) -> Option<u64> {
         },
         _ => None,
     })?;
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let output = std::process::Command::new("wmic")
         .args([
             "logicaldisk",
@@ -688,6 +690,7 @@ fn available_space_mb(path: &Path) -> Option<u64> {
         ])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
