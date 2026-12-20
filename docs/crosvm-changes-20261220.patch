@@ -1,0 +1,562 @@
+diff --git a/arch/src/lib.rs b/arch/src/lib.rs
+index 0f4c79f..9f5c95e 100644
+--- a/arch/src/lib.rs
++++ b/arch/src/lib.rs
+@@ -850,7 +850,7 @@ pub enum DeviceRegistrationError {
+     /// Failed to initialize proxy device for jailed device.
+     #[error("failed to create proxy device: {0}")]
+     ProxyDeviceCreation(devices::ProxyError),
+-    #[cfg(any(target_os = "android", target_os = "linux"))]
++    #[cfg(any(target_os = "android", target_os = "linux", windows))]
+     /// Failed to register battery device.
+     #[error("failed to register battery device to VM: {0}")]
+     RegisterBattery(devices::BatteryError),
+diff --git a/devices/device_virtio_net/src/vhost_user/sys/windows.rs b/devices/device_virtio_net/src/vhost_user/sys/windows.rs
+index cabf446..e4275b8 100644
+--- a/devices/device_virtio_net/src/vhost_user/sys/windows.rs
++++ b/devices/device_virtio_net/src/vhost_user/sys/windows.rs
+@@ -164,7 +164,17 @@ pub(crate) fn start_queue<T: 'static + IntoAsync + TapT>(
+ ) -> anyhow::Result<()> {
+     if backend.workers.get(idx).is_some() {
+         warn!("Starting new queue handler without stopping old handler");
+-        backend.stop_queue(idx)?;
++        // EasyDroid: a guest virtio-net reset can race with the vhost-user
++        // queue handler. If the old worker was already taken (WorkerNotFound),
++        // don't fail the new queue start; just log and continue with a fresh
++        // handler. Previously this error aborted the whole net device and the
++        // VM exited on the first virtio_net probe.
++        if let Err(e) = backend.stop_queue(idx) {
++            warn!(
++                "Failed to stop old net queue handler {} before restart: {:?}; continuing",
++                idx, e
++            );
++        }
+     }
+ 
+     let overlapped_wrapper =
+diff --git a/devices/src/virtio/input/mod.rs b/devices/src/virtio/input/mod.rs
+index d521266..9c46569 100644
+--- a/devices/src/virtio/input/mod.rs
++++ b/devices/src/virtio/input/mod.rs
+@@ -453,6 +453,15 @@ impl<T: EventSource> Worker<T> {
+     // Allow error! and early return anywhere in function
+     #[allow(clippy::needless_return)]
+     fn run(&mut self, kill_evt: Event) {
++        // EasyDroid: the guest can activate virtio-input before the host GPU
++        // worker has imported the matching gpu_display EventDevice. A read in
++        // that short window returns ERROR_BROKEN_PIPE; the event-source reader
++        // below treats a read error as permanent, so input would stay dead.
++        // Wait for the EventDevice import (typically < 1s after crosvm start)
++        // before beginning to poll the source.
++        #[cfg(windows)]
++        std::thread::sleep(std::time::Duration::from_secs(5));
++
+         if let Err(e) = self.event_source.init() {
+             error!("failed initializing event source: {}", e);
+             return;
+@@ -510,17 +519,31 @@ impl<T: EventSource> Worker<T> {
+                     }
+                     Token::InputEventsAvailable => match self.event_source.receive_events() {
+                         Err(e) => {
+-                            // EasyDroid: a broken pipe is permanent - the writer on
+-                            // the other end is gone. Upstream just logs and keeps
+-                            // waiting, so the thread spins forever: on Windows this
+-                            // produced ~5k log lines per second, grew the log to
+-                            // gigabytes and burned a core. Stop the thread instead.
+-                            // Any read error from the event source is fatal for
+-                            // this thread: the source is a pipe owned by the host
+-                            // window, and once it errors there is nothing to read
+-                            // ever again. Stop instead of spinning.
+-                            warn!("input event source for '{}' disconnected: {}", self.name, e);
+-                            break 'wait;
++                            // EasyDroid(win): the WaitContext watches the raw
++                            // nonblocking named-pipe handle, which stays signaled
++                            // even when the pipe is empty. A read then fails with
++                            // WouldBlock (ERROR_NO_DATA / os error 232). That is
++                            // the NORMAL idle case, not a disconnect: upstream
++                            // logged it and kept polling (busy spin), while the
++                            // earlier EasyDroid "any error is fatal" change made
++                            // the reader thread exit ~5s after start, so the
++                            // guest never saw another input event. Treat
++                            // WouldBlock as idle (1ms backoff to avoid burning
++                            // a core); only real errors stop the reader.
++                            let would_block = matches!(
++                                &e,
++                                InputError::EventsReadError(err)
++                                    if err.kind() == std::io::ErrorKind::WouldBlock
++                            );
++                            if would_block {
++                                std::thread::sleep(std::time::Duration::from_millis(1));
++                            } else {
++                                warn!(
++                                    "input event source for '{}' disconnected: {}",
++                                    self.name, e
++                                );
++                                break 'wait;
++                            }
+                         }
+                         Ok(_cnt) => eventq_needs_interrupt |= self.send_events(),
+                     },
+diff --git a/gpu_display/src/event_device.rs b/gpu_display/src/event_device.rs
+index 64e0736..bd37067 100644
+--- a/gpu_display/src/event_device.rs
++++ b/gpu_display/src/event_device.rs
+@@ -172,3 +172,13 @@ impl fmt::Debug for EventDevice {
+         write!(f, "Event device ({:?})", self.kind)
+     }
+ }
++
++impl Drop for EventDevice {
++    fn drop(&mut self) {
++        eprintln!(
++            "EASYDROID EventDevice drop kind={:?} fd={:?}",
++            self.kind,
++            self.event_socket.as_raw_descriptor()
++        );
++    }
++}
+diff --git a/gpu_display/src/gpu_display_win/mouse_input_manager.rs b/gpu_display/src/gpu_display_win/mouse_input_manager.rs
+index 44a08df..6782734 100644
+--- a/gpu_display/src/gpu_display_win/mouse_input_manager.rs
++++ b/gpu_display/src/gpu_display_win/mouse_input_manager.rs
+@@ -10,6 +10,7 @@ use std::ptr::null_mut;
+ 
+ use anyhow::Context;
+ use anyhow::Result;
++use base::debug;
+ use base::error;
+ use base::info;
+ use base::warn;
+@@ -93,6 +94,9 @@ pub(crate) struct MouseInputManager {
+     /// would want to accumulate it until `WHEEL_DELTA` is reached.
+     accumulated_wheel_delta: i16,
+     mouse_mode: MouseMode,
++    /// When false, relative mice are still delivered to the guest but the host
++    /// cursor is not confined to the window. Toggled by Ctrl+Alt.
++    capture_enabled: bool,
+     /// Used to transform coordinates from the host window space to the virtual device space
+     transform: Transform2D<f64, HostWindowSpace, VirtualDisplaySpace>,
+     /// A 2D box in virtual device coordinate space. If a touch event happens outside the box, the
+@@ -116,7 +120,12 @@ impl MouseInputManager {
+             display_event_dispatcher,
+             mouse_pos: None,
+             accumulated_wheel_delta: 0,
++            // EasyDroid: map the Windows cursor absolutely into the guest
++            // (touchscreen events), so the cursor stays free and never has to
++            // be captured/released. The vendor init script re-adds the virtio
++            // touch device after the Android display viewport is active.
+             mouse_mode: MouseMode::Touchscreen,
++            capture_enabled: true,
+             transform,
+             virtual_display_box,
+         }
+@@ -370,12 +379,26 @@ impl MouseInputManager {
+         down: bool,
+         window: &GuiWindow,
+     ) {
++        // EasyDroid: per-click tracing only (debug level keeps the input hot
++        // path free of syslog/file writes).
++        debug!(
++            "EASYDROID mouse left button pos={:?} down={} mode={:?} scanout={}",
++            pos,
++            down,
++            self.mouse_mode,
++            window.scanout_id(),
++        );
+         self.adjust_capture_on_mouse_button(down, window);
+         match self.mouse_mode {
+             MouseMode::Touchscreen => {
+                 self.handle_multi_touch_finger(window, pos, down, PRIMARY_FINGER_ID);
+             }
+             MouseMode::Relative => {
++                // After Ctrl+Alt released the mouse, a click in the client
++                // area recaptures it, similar to a traditional emulator.
++                if !self.capture_enabled {
++                    self.set_capture_enabled(window, true);
++                }
+                 self.display_event_dispatcher.dispatch(
+                     window,
+                     &[virtio_input_event::left_click(down)],
+@@ -586,6 +609,27 @@ impl MouseInputManager {
+         self.set_mouse_mode(window, mouse_mode);
+     }
+ 
++    /// Toggle whether the relative mouse confines the host cursor to the
++    /// window. Bound to Ctrl+Alt so the user can always drag the cursor out.
++    pub fn toggle_capture(&mut self, window: &GuiWindow) {
++        self.set_capture_enabled(window, !self.capture_enabled);
++    }
++
++    fn set_capture_enabled(&mut self, window: &GuiWindow, enabled: bool) {
++        if self.capture_enabled == enabled {
++            return;
++        }
++        self.capture_enabled = enabled;
++        self.mouse_pos = None;
++        info!(
++            "EASYDROID mouse capture {}",
++            if enabled { "enabled" } else { "released (Ctrl+Alt)" }
++        );
++        if let Err(e) = self.adjust_cursor_capture(window) {
++            error!("Failed to adjust cursor capture: {:?}", e);
++        }
++    }
++
+     /// Confines/releases the cursor to/from `window`, depending on the current mouse mode and
+     /// window states.
+     fn adjust_cursor_capture(&mut self, window: &GuiWindow) -> Result<()> {
+@@ -649,6 +693,7 @@ impl MouseInputManager {
+     /// want to show the cursor until the dragging ends.
+     fn should_capture_cursor(&self, window: &GuiWindow) -> bool {
+         self.is_capture_mode()
++            && self.capture_enabled
+             && window.is_global_foreground_window()
+             && !window.is_sizing_or_moving()
+     }
+diff --git a/gpu_display/src/gpu_display_win/surface.rs b/gpu_display/src/gpu_display_win/surface.rs
+index 84d2c8a..dc04560 100644
+--- a/gpu_display/src/gpu_display_win/surface.rs
++++ b/gpu_display/src/gpu_display_win/surface.rs
+@@ -35,6 +35,7 @@ use winapi::shared::minwindef::TRUE;
+ use winapi::shared::minwindef::WPARAM;
+ use winapi::um::winuser::VK_F4;
+ use winapi::um::winuser::VK_MENU;
++use winapi::um::winuser::VK_CONTROL;
+ use winapi::um::winuser::WM_CLOSE;
+ 
+ use super::keyboard_input_manager::KeyboardInputManager;
+@@ -151,6 +152,12 @@ impl Surface {
+             window.scanout_id()
+         );
+ 
++        // EasyDroid: show the window before reading its client rect so the
++        // initial projection box and pointer transform use the real client
++        // size (1280x720) instead of a hidden window's 0x0.
++        if !display_params.hidden && window.scanout_id() == 0 {
++            window.show();
++        }
+         let initial_host_viewport_size = window.get_client_rect().context(CONTEXT_MESSAGE)?.size;
+         let virtual_display_size = {
+             let (width, height) = display_params.get_virtual_display_size();
+@@ -191,16 +198,6 @@ impl Surface {
+ 
+         info!("EASYDROID surface: window manager done");
+ 
+-        // EasyDroid: show the window only now that a surface is actually bound
+-        // to it. Windows are created hidden (one per possible scanout, 16 of
+-        // them), and without this call nothing ever makes the used one visible,
+-        // so the guest renders into an invisible window and the user sees no
+-        // picture at all. Showing here rather than at creation also keeps the
+-        // 15 unused scanouts from popping up as permanently black windows.
+-        if !display_params.hidden {
+-            window.show();
+-        }
+-
+         Ok(Surface {
+             surface_id,
+             mouse_input,
+@@ -233,6 +230,14 @@ impl Surface {
+                 error!("Failed to post WM_CLOSE: {:?}", e);
+             }
+         }
++        // EasyDroid: Ctrl+Alt releases/recaptures the relative mouse so the
++        // host cursor is never permanently trapped inside the VM window.
++        if (w_param == VK_MENU as usize || w_param == VK_CONTROL as usize)
++            && keys_down(&[VK_CONTROL, VK_MENU])
++        {
++            info!("EASYDROID Ctrl+Alt: toggling mouse capture");
++            self.mouse_input.toggle_capture(window);
++        }
+     }
+ 
+     fn set_mouse_mode(&mut self, window: &GuiWindow, mouse_mode: MouseMode) {
+diff --git a/gpu_display/src/gpu_display_win/virtual_display_manager.rs b/gpu_display/src/gpu_display_win/virtual_display_manager.rs
+index a5c33b0..c72b653 100644
+--- a/gpu_display/src/gpu_display_win/virtual_display_manager.rs
++++ b/gpu_display/src/gpu_display_win/virtual_display_manager.rs
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ use euclid::Box2D;
++use euclid::Point2D;
+ use euclid::Size2D;
+ use euclid::Transform2D;
+ 
+@@ -13,27 +14,79 @@ type HostWindowSize = Size2D<i32, HostWindowSpace>;
+ type VirtualDisplaySize = Size2D<i32, VirtualDisplaySpace>;
+ type HostToGuestTransform = Transform2D<f64, HostWindowSpace, VirtualDisplaySpace>;
+ 
+-/// This struct is managing the host window to guest display coordinates transform.
++/// Window-space projection and input transform for the gfxstream display path.
++///
++/// The guest virtual display keeps its configured resolution (e.g. 1280x720)
++/// while the host window may be resized arbitrarily. gfxstream presents the
++/// guest frame into the whole host window, so the projection box is the full
++/// window client area and host pointer coordinates are scaled into the guest
++/// virtual-display coordinate space.
++///
++/// The type name is kept for compatibility with the previous no-op
++/// implementation used by `Surface`.
+ pub struct NoopVirtualDisplayManager {
++    host_viewport_size: HostWindowSize,
++    virtual_display_size: VirtualDisplaySize,
+     host_to_guest_transform: HostToGuestTransform,
+ }
+ 
+ impl NoopVirtualDisplayManager {
+     pub fn new(
+-        _host_viewport_size: &HostWindowSize,
+-        _virtual_display_size: &VirtualDisplaySize,
++        host_viewport_size: &HostWindowSize,
++        virtual_display_size: &VirtualDisplaySize,
+     ) -> Self {
+-        Self {
+-            host_to_guest_transform: Default::default(),
+-        }
++        let mut manager = Self {
++            host_viewport_size: *host_viewport_size,
++            virtual_display_size: *virtual_display_size,
++            host_to_guest_transform: HostToGuestTransform::identity(),
++        };
++        manager.update_host_guest_transforms(host_viewport_size);
++        manager
+     }
+ 
+-    /// Returns the rectangle to show the virtual display in the host window coordinate.
++    /// Returns the rectangle to show the virtual display in the host window
++    /// coordinate: the largest centered rectangle with the guest aspect ratio.
++    /// The uncovered host client area is the black letterbox/pillarbox.
+     pub fn get_virtual_display_projection_box(&self) -> Box2D<i32, HostWindowSpace> {
+-        Default::default()
++        let host_w = self.host_viewport_size.width;
++        let host_h = self.host_viewport_size.height;
++        let virt_w = self.virtual_display_size.width;
++        let virt_h = self.virtual_display_size.height;
++        if host_w <= 0 || host_h <= 0 || virt_w <= 0 || virt_h <= 0 {
++            return Box2D::new(Point2D::zero(), Point2D::new(host_w, host_h));
++        }
++        let scale = (host_w as f64 / virt_w as f64).min(host_h as f64 / virt_h as f64);
++        let width = ((virt_w as f64 * scale).round() as i32).clamp(1, host_w);
++        let height = ((virt_h as f64 * scale).round() as i32).clamp(1, host_h);
++        let x = (host_w - width) / 2;
++        let y = (host_h - height) / 2;
++        Box2D::new(Point2D::new(x, y), Point2D::new(x + width, y + height))
+     }
+ 
+-    pub fn update_host_guest_transforms(&mut self, _host_viewport_size: &HostWindowSize) {}
++
++    pub fn update_host_guest_transforms(&mut self, host_viewport_size: &HostWindowSize) {
++        self.host_viewport_size = *host_viewport_size;
++        let projection = self.get_virtual_display_projection_box();
++        if projection.width() > 0 && projection.height() > 0 {
++            // Map the fitted projection rectangle (including its letterbox
++            // offset) into the guest's virtual-display coordinates, so clicks
++            // line up with the scaled picture.
++            let scale_x = self.virtual_display_size.width as f64 / projection.width() as f64;
++            let scale_y = self.virtual_display_size.height as f64 / projection.height() as f64;
++            self.host_to_guest_transform = Transform2D::new(
++                scale_x,
++                0.0,
++                0.0,
++                scale_y,
++                -(projection.min.x as f64) * scale_x,
++                -(projection.min.y as f64) * scale_y,
++            );
++        } else {
++            // The window has not received its final size yet. Keep an identity
++            // transform; update_host_guest_transforms() runs again on WM_SIZE.
++            self.host_to_guest_transform = HostToGuestTransform::identity();
++        }
++    }
+ 
+     pub fn get_host_to_guest_transform(&self) -> &HostToGuestTransform {
+         &self.host_to_guest_transform
+diff --git a/gpu_display/src/gpu_display_win/window_manager.rs b/gpu_display/src/gpu_display_win/window_manager.rs
+index f9f1c86..75955d0 100644
+--- a/gpu_display/src/gpu_display_win/window_manager.rs
++++ b/gpu_display/src/gpu_display_win/window_manager.rs
+@@ -15,6 +15,7 @@ use std::rc::Rc;
+ use anyhow::{Context, Result};
+ use base::Tube;
+ use euclid::{point2, size2, Rect};
++use winapi::um::winuser::{WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW};
+ 
+ use super::math_util::Size;
+ use super::surface::DisplayProperties;
+@@ -62,11 +63,22 @@ impl WindowManager {
+             return Ok(());
+         }
+ 
+-        // Fit while preserving the aspect ratio; never upscale past the
+-        // display's own resolution (that only wastes pixels).
+-        let scale = (avail_w as f64 / disp_w as f64).min(avail_h as f64 / disp_h as f64);
+-        let width = ((disp_w as f64 * scale) as i32).clamp(1, disp_w);
+-        let height = ((disp_h as f64 * scale) as i32).clamp(1, disp_h);
++        // The initial window size is the *client* size. Add the caption/border
++        // padding so a 1280x720 display really gets a 1280x720 client area
++        // (otherwise the default outer 1280x720 leaves a 1264x681 client and
++        // the picture is stretched).
++        let padding = window
++            .get_window_padding_size((WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN) as u32)
++            .unwrap_or(size2(0, 0));
++        let avail_client_w = (avail_w - padding.width).max(1);
++        let avail_client_h = (avail_h - padding.height).max(1);
++        let scale = (avail_client_w as f64 / disp_w as f64)
++            .min(avail_client_h as f64 / disp_h as f64)
++            .min(1.0);
++        let client_w = ((disp_w as f64 * scale) as i32).clamp(1, disp_w);
++        let client_h = ((disp_h as f64 * scale) as i32).clamp(1, disp_h);
++        let width = client_w + padding.width;
++        let height = client_h + padding.height;
+ 
+         let origin_x = work.origin.x + (work.size.width - width) / 2;
+         let origin_y = work.origin.y + (work.size.height - height) / 2;
+diff --git a/gpu_display/src/gpu_display_win/window_message_dispatcher.rs b/gpu_display/src/gpu_display_win/window_message_dispatcher.rs
+index 5359a92..4581b31 100644
+--- a/gpu_display/src/gpu_display_win/window_message_dispatcher.rs
++++ b/gpu_display/src/gpu_display_win/window_message_dispatcher.rs
+@@ -13,6 +13,7 @@ use std::rc::Rc;
+ use anyhow::bail;
+ use anyhow::Context;
+ use anyhow::Result;
++use base::debug;
+ use base::error;
+ use base::info;
+ use base::Event;
+@@ -77,11 +78,28 @@ impl DisplayEventDispatcher {
+         events: &[virtio_input_event],
+         device_kind: EventDeviceKind,
+     ) {
+-        if let Some(event_device_id) = self.find_event_device_id(device_kind, window.scanout_id()) {
+-            if let Some(event_device) = self.event_devices.borrow_mut().get_mut(&event_device_id) {
++        let found = self.find_event_device_id(device_kind, window.scanout_id());
++        // EasyDroid: per-event tracing; must stay at debug level. Logging an
++        // INFO line per mouse move (125/s here) serializes every event through
++        // the syslog/file writer and adds avoidable input latency.
++        debug!(
++            "EASYDROID input dispatch kind={:?} scanout={} event_count={} device_id={:?}",
++            device_kind,
++            window.scanout_id(),
++            events.len(),
++            found,
++        );
++        if let Some(event_device_id) = found {
++            let mut event_devices = self.event_devices.borrow_mut();
++            if let Some(event_device) = event_devices.get_mut(&event_device_id) {
+                 if let Err(e) = event_device.send_report(events.iter().cloned()) {
+                     error!("Failed to send events to event device: {}", e);
+                 }
++            } else {
++                eprintln!(
++                    "EASYDROID dispatch {:?}: EventDevice id {:?} missing from map",
++                    device_kind, event_device_id
++                );
+             }
+         }
+     }
+diff --git a/src/crosvm/sys/windows/broker.rs b/src/crosvm/sys/windows/broker.rs
+index be1885e..5ddb6ce 100644
+--- a/src/crosvm/sys/windows/broker.rs
++++ b/src/crosvm/sys/windows/broker.rs
+@@ -1418,6 +1418,15 @@ where
+         proc.stderr(file);
+     }
+ 
++    // EasyDroid: crosvm is launched by the GUI app with CREATE_NO_WINDOW, so it
++    // has no console. Without this flag every console-subsystem child (block,
++    // net, gpu, metrics, ...) creates its own console window on Windows.
++    {
++        use std::os::windows::process::CommandExt;
++        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
++        proc.creation_flags(CREATE_NO_WINDOW);
++    }
++
+     info!("spawning process: {:?}", proc);
+     let proc = proc
+         .spawn()
+diff --git a/src/main.rs b/src/main.rs
+index 1b2d57b..6e9211c 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -6,6 +6,11 @@
+ //!
+ //! ## Feature flags
+ #![cfg_attr(feature = "document-features", doc = document_features::document_features!())]
++// EasyDroid: make crosvm a GUI-subsystem binary on Windows so launching it
++// (including from Explorer or a shortcut without CREATE_NO_WINDOW) never
++// allocates a console window. Child processes are also created with
++// CREATE_NO_WINDOW by the broker.
++#![cfg_attr(windows, windows_subsystem = "windows")]
+ 
+ #[cfg(any(feature = "composite-disk", feature = "qcow"))]
+ use std::fs::OpenOptions;
+diff --git a/x86_64/src/lib.rs b/x86_64/src/lib.rs
+index 99172b8..2609ce5 100644
+--- a/x86_64/src/lib.rs
++++ b/x86_64/src/lib.rs
+@@ -2232,6 +2232,65 @@ impl X8664arch {
+                         control_tube,
+                     })
+                 }
++                // EasyDroid: implement the goldfish battery on Windows too
++                // (same GoldfishBattery MMIO device and AML node as Linux).
++                #[cfg(windows)]
++                BatteryType::Goldfish => {
++                    let irq_num = resources.allocate_irq().ok_or(Error::CreateBatDevices(
++                        arch::DeviceRegistrationError::AllocateIrq,
++                    ))?;
++                    let alloc = resources.get_anon_alloc();
++                    let mmio_base = resources
++                        .allocate_mmio(
++                            devices::bat::GOLDFISHBAT_MMIO_LEN,
++                            alloc,
++                            "GoldfishBattery".to_string(),
++                            resources::AllocOptions::new()
++                                .align(devices::bat::GOLDFISHBAT_MMIO_LEN),
++                        )
++                        .map_err(arch::DeviceRegistrationError::AllocateIoResource)
++                        .map_err(Error::CreateBatDevices)?;
++                    let (control_tube, response_tube) = Tube::pair()
++                        .map_err(arch::DeviceRegistrationError::CreateTube)
++                        .map_err(Error::CreateBatDevices)?;
++                    let irq_evt = devices::IrqLevelEvent::new()
++                        .map_err(arch::DeviceRegistrationError::EventCreate)
++                        .map_err(Error::CreateBatDevices)?;
++                    let goldfish_bat = devices::GoldfishBattery::new(
++                        mmio_base,
++                        irq_num,
++                        irq_evt
++                            .try_clone()
++                            .map_err(arch::DeviceRegistrationError::EventClone)
++                            .map_err(Error::CreateBatDevices)?,
++                        response_tube,
++                        None,
++                        None,
++                    )
++                    .map_err(arch::DeviceRegistrationError::RegisterBattery)
++                    .map_err(Error::CreateBatDevices)?;
++                    goldfish_bat.to_aml_bytes(&mut amls);
++                    irq_chip
++                        .register_level_irq_event(
++                            irq_num,
++                            &irq_evt,
++                            IrqEventSource::from_device(&goldfish_bat),
++                        )
++                        .map_err(arch::DeviceRegistrationError::RegisterIrqfd)
++                        .map_err(Error::CreateBatDevices)?;
++                    mmio_bus
++                        .insert(
++                            Arc::new(Mutex::new(goldfish_bat)),
++                            mmio_base,
++                            devices::bat::GOLDFISHBAT_MMIO_LEN,
++                        )
++                        .map_err(arch::DeviceRegistrationError::MmioInsert)
++                        .map_err(Error::CreateBatDevices)?;
++                    Some(BatControl {
++                        type_: BatteryType::Goldfish,
++                        control_tube,
++                    })
++                }
+                 #[cfg(windows)]
+                 _ => None,
+             }
