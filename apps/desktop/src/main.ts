@@ -12,7 +12,16 @@ import { t, setLocale, type MessageKey } from "./i18n";
 import { renderSettingsPage } from "./settings-page";
 import { logPanel, startLogPolling, stopLogPolling, setLogKind, copyLog } from "./log-panel";
 import type { VirtualizationStatus, UpdateInfo } from "./types";
-import { applyTheme, loadPrefs, savePrefs, watchSystemTheme, type Locale, type Theme } from "./prefs";
+import {
+  applyStyle,
+  applyTheme,
+  loadPrefs,
+  savePrefs,
+  watchSystemTheme,
+  type Locale,
+  type StylePref,
+  type Theme,
+} from "./prefs";
 import { escapeHtml as esc, toast } from "./toast";
 import type { AppConfig, AppInfo } from "./types";
 
@@ -25,6 +34,7 @@ const root = app;
 const prefs = loadPrefs();
 setLocale(prefs.locale);
 applyTheme(prefs.theme);
+applyStyle(prefs.style);
 watchSystemTheme(() => renderShell());
 
 const state = {
@@ -42,6 +52,8 @@ const state = {
   settingsSection: "performance",
   logOpen: false,
   update: null as UpdateInfo | null,
+  embedded: false,
+  embedBusy: false,
 };
 
 /* ------------------------------- Helpers ------------------------------- */
@@ -57,7 +69,7 @@ function on(id: string, type: string, handler: (event: Event) => void): void {
 function navButton(id: Tab, name: IconName, labelKey: MessageKey): string {
   const active = state.tab === id;
   return `<button data-tab="${id}" title="${esc(t(labelKey))}" aria-label="${esc(t(labelKey))}"
-    class="group relative flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-200
+    class="nav-button group relative flex items-center justify-center w-11 h-11 rounded-xl transition-all duration-200
       ${active ? "bg-accent-soft text-accent" : "text-content-muted hover:text-content hover:bg-surface-hover/60 active:scale-95"}">
     ${active ? '<span class="absolute -left-2 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-full bg-accent"></span>' : ""}
     ${icon(name, 20)}
@@ -74,7 +86,7 @@ function shell(page: string): string {
   const running = state.info?.emulator.running ?? false;
   return `
   <div class="flex h-full">
-    <aside class="w-[76px] shrink-0 flex flex-col items-center py-4 gap-1">
+    <aside class="app-rail w-[76px] shrink-0 flex flex-col items-center py-4 gap-1">
       <nav class="flex flex-col items-center gap-1">
         ${navButton("devices", "devices", "nav.devices")}
         ${navButton("plugins", "plugins", "nav.plugins")}
@@ -85,7 +97,7 @@ function shell(page: string): string {
       </div>
       <span class="mt-2 w-1.5 h-1.5 rounded-full ${running ? "bg-success" : "bg-content-faint"}"></span>
     </aside>
-    <main class="page-scroll">
+    <main class="app-main page-scroll">
       ${state.bootError ? `<div class="mb-4 card border-warn/30 px-4 py-3 text-[13px] text-warn">${esc(state.bootError)}</div>` : ""}
       ${page}
     </main>
@@ -294,6 +306,42 @@ function devicesPage(): string {
   </header>
   <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
     ${deviceCard()}
+  </div>`;
+}
+
+/**
+ * Full-window emulator view. The native crosvm window is re-parented below the
+ * toolbar and paints over the placeholder; the toolbar remains part of the
+ * webview so the user can fit or pop the guest back out.
+ */
+function emulatorShell(): string {
+  const running = state.info?.emulator.running ?? false;
+  const resolution = state.info?.config.resolution ?? "1280×720";
+  return `
+  <div id="emulator-shell" class="emulator-shell">
+    <header id="emulator-toolbar" class="emulator-toolbar">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="w-8 h-8 rounded-lg bg-accent-soft text-accent grid place-items-center shrink-0">
+          ${icon("smartphone", 18)}
+        </span>
+        <div class="min-w-0">
+          <div class="text-[13px] font-semibold truncate">${esc(t("emulator.title"))}</div>
+          <div class="text-[11px] text-content-muted truncate">
+            ${esc(running ? t("devices.running") : t("devices.stopped"))} · ${esc(String(resolution))}
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button class="btn-ghost btn-sm" id="btn-emulator-fit">${icon("monitor", 14)}${esc(t("emulator.fit"))}</button>
+        <button class="btn-ghost btn-sm" id="btn-emulator-detach">${icon("close", 14)}${esc(t("emulator.detach"))}</button>
+      </div>
+    </header>
+    <div id="emulator-surface" class="emulator-surface">
+      <div class="emulator-placeholder">
+        ${icon("monitor", 34)}
+        <span>${esc(t("emulator.title"))}</span>
+      </div>
+    </div>
   </div>`;
 }
 
@@ -614,6 +662,9 @@ function attachDevices(): void {
       }
       toast(t("devices.started"), "success");
       await openDisplay();
+      // Best effort: if crosvm exposes its display window, put the guest
+      // straight into the app instead of leaving a separate window around.
+      void embedEmulator(false);
     } catch (error) {
       // The host returns QEMU's own error text when it exits immediately.
       toast(errorText(error), "error");
@@ -628,6 +679,8 @@ function attachDevices(): void {
     state.busy = true;
     renderShell();
     try {
+      await api.detachEmulatorWindow().catch(() => undefined);
+      state.embedded = false;
       await api.closeDisplay().catch(() => undefined);
       await api.stopEmulator();
       state.startedAt = null;
@@ -1017,6 +1070,7 @@ function renderShell(): void {
   };
 
   root.innerHTML = shell(pages[state.tab]());
+  if (state.embedded) root.insertAdjacentHTML("beforeend", emulatorShell());
   if (state.configOpen) root.insertAdjacentHTML("beforeend", configModal());
 
   const scroller = root.querySelector<HTMLElement>(".page-scroll");
@@ -1035,6 +1089,7 @@ function renderShell(): void {
   switch (state.tab) {
     case "devices":
       attachDevices();
+      attachEmbed();
       break;
     case "plugins":
       attachPlugins();
@@ -1042,13 +1097,14 @@ function renderShell(): void {
       attachSettingsPage();
       attachLogPanel();
       attachUpdate();
-      attachEmbed();
       attachSettings();
       break;
     case "settings":
       attachSettings();
       break;
   }
+
+  if (state.embedded) attachEmulatorShell();
 }
 
 async function loadInfo(): Promise<void> {
@@ -1090,6 +1146,12 @@ function attachSettingsPage(): void {
       if (group === "theme") {
         applyTheme(value as Theme);
         savePrefs({ ...prefs, theme: value as Theme });
+        renderShell();
+        return;
+      }
+      if (group === "style") {
+        applyStyle(value as StylePref);
+        savePrefs({ ...prefs, style: value as StylePref });
         renderShell();
         return;
       }
@@ -1164,12 +1226,76 @@ async function commitStepper(name: string, value: number): Promise<void> {
  * going away behaves badly.
  */
 function attachEmbed(): void {
-  on("btn-embed", "click", async () => {
+  on("btn-embed", "click", () => void embedEmulator(true));
+}
+
+let embedResizeBound = false;
+
+/** Physical pixels occupied by the emulator toolbar (CSS px × DPR). */
+function emulatorToolbarTop(): number {
+  const toolbar = byId<HTMLElement>("emulator-toolbar");
+  const cssHeight = toolbar?.getBoundingClientRect().height ?? 56;
+  return Math.max(0, Math.round(cssHeight * window.devicePixelRatio));
+}
+
+/**
+ * Show the emulator screen and re-parent the crosvm window into it.
+ *
+ * `showError` is false for the automatic path after Start: a QEMU build (or a
+ * slow window) should fall back to the ordinary UI without a scary toast.
+ */
+async function embedEmulator(showError: boolean): Promise<void> {
+  if (state.embedBusy) return;
+  state.embedBusy = true;
+  state.embedded = true;
+  renderShell();
+  // Let the overlay/toolbar exist before measuring its height.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const top = emulatorToolbarTop();
+  try {
+    const result = await api.embedEmulatorWindow(top);
+    if (showError) {
+      toast(t("devices.embedOk", { w: result.width, h: result.height }), "success");
+    }
+  } catch (error) {
+    state.embedded = false;
+    renderShell();
+    if (showError) toast(errorText(error), "error");
+  } finally {
+    state.embedBusy = false;
+  }
+}
+
+function ensureEmbedResizeListener(): void {
+  if (embedResizeBound) return;
+  embedResizeBound = true;
+  window.addEventListener("resize", () => {
+    if (!state.embedded) return;
+    void api.resizeEmulatorWindow(emulatorToolbarTop()).catch(() => undefined);
+  });
+}
+
+/** Wire the toolbar of the embedded emulator view. */
+function attachEmulatorShell(): void {
+  ensureEmbedResizeListener();
+
+  on("btn-emulator-fit", "click", async () => {
     try {
-      const result = await api.attachEmulatorWindow();
+      const result = await api.resizeEmulatorWindow(emulatorToolbarTop());
       toast(t("devices.embedOk", { w: result.width, h: result.height }), "success");
     } catch (error) {
       toast(errorText(error), "error");
+    }
+  });
+
+  on("btn-emulator-detach", "click", async () => {
+    try {
+      await api.detachEmulatorWindow();
+    } catch (error) {
+      toast(errorText(error), "error");
+    } finally {
+      state.embedded = false;
+      renderShell();
     }
   });
 }
@@ -1247,6 +1373,12 @@ async function boot(): Promise<void> {
       })
       .catch(() => undefined);
     renderShell();
+    if (state.info?.emulator.running) {
+      // Reattach a session that outlived the previous UI process.
+      window.setTimeout(() => {
+        if (!state.embedded) void embedEmulator(false);
+      }, 800);
+    }
     startPolling();
     void watchInstallProgress();
     // Hardware acceleration is the difference between "usable" and "unusable",

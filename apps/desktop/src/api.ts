@@ -31,6 +31,11 @@ export const api = {
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   attachEmulatorWindow: () => invoke<EmbedResult>("attach_emulator_window"),
+  embedEmulatorWindow: (top = 56) =>
+    invoke<EmbedResult>("embed_emulator_window", { top }),
+  resizeEmulatorWindow: (top = 56) =>
+    invoke<EmbedResult>("resize_emulator_window", { top }),
+  emulatorEmbeddedState: () => invoke<boolean>("emulator_embedded_state"),
   detachEmulatorWindow: () => invoke<void>("detach_emulator_window"),
   saveConfig: (config: AppConfig) => invoke<AppConfig>("save_config", { config }),
   startEmulator: () => invoke<StartResult>("start_emulator"),
@@ -133,4 +138,3 @@ export function errorText(error: unknown): string {
     return String(error);
   }
 }
-

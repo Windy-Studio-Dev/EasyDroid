@@ -20,6 +20,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { api, errorText } from "./api";
+import { applyStyle, loadPrefs } from "./prefs";
 import { mountEditor, kindMeta } from "./keymap-editor";
 import type { AppInfo, KeyBinding, KeyMapConfig } from "./types";
 
@@ -51,6 +52,7 @@ function applyTheme(): void {
           ? "dark"
           : "light";
     document.documentElement.dataset.theme = resolved;
+    applyStyle(loadPrefs().style);
   } catch {
     document.documentElement.dataset.theme = "dark";
   }

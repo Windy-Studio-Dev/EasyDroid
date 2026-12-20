@@ -100,6 +100,9 @@ pub fn run() {
             commands::check_for_update,
             commands::open_url,
             commands::attach_emulator_window,
+            commands::embed_emulator_window,
+            commands::resize_emulator_window,
+            commands::emulator_embedded_state,
             commands::detach_emulator_window,
             commands::list_keymap_presets,
             commands::list_launchable_apps,
@@ -127,7 +130,13 @@ pub fn run() {
             commands::relocate_data_dir,
             commands::reset_data_dir,
         ])
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    let _ = crate::emulator_window::detach();
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("failed to run the EasyDroid desktop app");
 }
-

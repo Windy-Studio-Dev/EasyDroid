@@ -401,29 +401,79 @@ pub fn list_keymap_presets() -> Vec<crate::keymap_presets::KeymapPreset> {
     crate::keymap_presets::presets()
 }
 
-/// Re-parent the emulator's native window into the EasyDroid window.
-///
-/// `window` is the Tauri window the command was invoked from; its native handle
-/// becomes the parent. Returns the embedded client size so the frontend can
-/// reserve the right amount of space.
-#[tauri::command]
-pub fn attach_emulator_window(
-    window: tauri::Window,
-) -> Result<crate::emulator_window::EmbedResult, String> {
+/// Native HWND of the Tauri window the command was invoked from.
+fn emulator_parent_hwnd(window: &tauri::Window) -> Result<isize, String> {
     #[cfg(windows)]
     {
-        use tauri::Manager;
-        let hwnd = window
+        window
             .hwnd()
-            .map_err(|e| format!("no native window handle: {e}"))?
-            .0 as isize;
-        crate::emulator_window::attach(hwnd)
+            .map(|h| h.0 as isize)
+            .map_err(|e| format!("no native window handle: {e}"))
     }
     #[cfg(not(windows))]
     {
         let _ = window;
         Err("window embedding is Windows-only".to_string())
     }
+}
+
+/// Re-parent the emulator's native window into the EasyDroid window.
+///
+/// `top` is the number of physical pixels reserved for the app toolbar. The
+/// older `attach_emulator_window` command is kept as a one-shot compatibility
+/// wrapper; new code should use `embed_emulator_window` so a window that is
+/// still starting up gets retried.
+#[tauri::command]
+pub fn attach_emulator_window(
+    window: tauri::Window,
+    top: Option<i32>,
+) -> Result<crate::emulator_window::EmbedResult, String> {
+    let hwnd = emulator_parent_hwnd(&window)?;
+    crate::emulator_window::attach(hwnd, top.unwrap_or(56).max(0))
+}
+
+/// Embed the emulator window, retrying briefly while crosvm creates it.
+#[tauri::command]
+pub async fn embed_emulator_window(
+    window: tauri::Window,
+    top: Option<i32>,
+) -> Result<crate::emulator_window::EmbedResult, String> {
+    let hwnd = emulator_parent_hwnd(&window)?;
+    let top = top.unwrap_or(56).max(0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut last = "no emulator window found; start the emulator first".to_string();
+        for _ in 0..40 {
+            match crate::emulator_window::attach(hwnd, top) {
+                Ok(result) => return Ok(result),
+                Err(error) => {
+                    if !error.contains("no emulator window") {
+                        return Err(error);
+                    }
+                    last = error;
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+            }
+        }
+        Err(last)
+    })
+    .await
+    .map_err(|e| format!("embed task failed: {e}"))?
+}
+
+/// Re-fit the embedded emulator window below the toolbar.
+#[tauri::command]
+pub fn resize_emulator_window(
+    window: tauri::Window,
+    top: Option<i32>,
+) -> Result<crate::emulator_window::EmbedResult, String> {
+    let hwnd = emulator_parent_hwnd(&window)?;
+    crate::emulator_window::resize(hwnd, top.unwrap_or(56).max(0))
+}
+
+/// Whether an emulator window is currently embedded in this process.
+#[tauri::command]
+pub fn emulator_embedded_state() -> bool {
+    crate::emulator_window::is_embedded()
 }
 
 /// Send the emulator window back to the desktop.

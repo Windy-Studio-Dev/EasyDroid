@@ -10,12 +10,13 @@
 //! window the user has to arrange.
 //!
 //! The implementation talks to user32/kernel32 directly instead of pulling in a
-//! binding crate: the five calls involved are stable ABI and adding a dependency
-//! for them would be more risk than value.
+//! binding crate: the calls involved are stable ABI and adding a dependency for
+//! them would be more risk than value.
 //!
-//! Detaching is important on shutdown - a child window outlives its parent's
-//! message loop in confusing ways, so `detach` re-parents back to the desktop
-//! before the emulator is stopped.
+//! Once reparented the window is no longer returned by `EnumWindows`, so the
+//! embedded child handle is retained in a process-global atomic and reused for
+//! resize/detach. Detaching restores the original window style and re-parents
+//! back to the desktop.
 
 use serde::Serialize;
 
@@ -34,6 +35,7 @@ pub struct EmbedResult {
 mod imp {
     use super::EmbedResult;
     use std::ffi::c_void;
+    use std::sync::atomic::{AtomicIsize, Ordering};
 
     type Hwnd = isize;
     type Bool = i32;
@@ -52,6 +54,7 @@ mod imp {
         fn EnumWindows(cb: extern "system" fn(Hwnd, isize) -> Bool, lparam: isize) -> Bool;
         fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
         fn IsWindowVisible(hwnd: Hwnd) -> Bool;
+        fn GetClassNameW(hwnd: Hwnd, buf: *mut u16, len: i32) -> i32;
         fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> Bool;
         fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> Bool;
         fn SetParent(child: Hwnd, parent: Hwnd) -> Hwnd;
@@ -77,8 +80,18 @@ mod imp {
     const GWL_STYLE: i32 = -16;
     const WS_CHILD: i32 = 0x4000_0000;
     const WS_POPUP: i32 = 0x8000_0000u32 as i32;
+    const WS_CAPTION: i32 = 0x00C0_0000;
+    const WS_THICKFRAME: i32 = 0x0004_0000;
+    const WS_SYSMENU: i32 = 0x0008_0000;
+    const WS_MINIMIZEBOX: i32 = 0x0002_0000;
+    const WS_MAXIMIZEBOX: i32 = 0x0001_0000;
     const SW_SHOW: i32 = 5;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+    /// The crosvm window currently reparented into the app, or 0.
+    static EMBEDDED_CHILD: AtomicIsize = AtomicIsize::new(0);
+    /// The window style before we turned it into a child, restored on detach.
+    static ORIGINAL_STYLE: AtomicIsize = AtomicIsize::new(0);
 
     /// Is this pid's executable named like the emulator?
     fn is_emulator_process(pid: u32) -> bool {
@@ -100,6 +113,16 @@ mod imp {
         }
     }
 
+    fn window_class(hwnd: Hwnd) -> String {
+        let mut buf = [0u16; 64];
+        let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+        if len <= 0 {
+            String::new()
+        } else {
+            String::from_utf16_lossy(&buf[..len as usize])
+        }
+    }
+
     struct FindCtx {
         best: Hwnd,
         best_area: i64,
@@ -112,6 +135,9 @@ mod imp {
         if pid == 0 || !is_emulator_process(pid) {
             return 1; // continue
         }
+        if !window_class(hwnd).starts_with("CROSVM") {
+            return 1;
+        }
         if unsafe { IsWindowVisible(hwnd) } == 0 {
             return 1;
         }
@@ -121,7 +147,7 @@ mod imp {
         }
         let area = (rect.right - rect.left) as i64 * (rect.bottom - rect.top) as i64;
         // The scanout that actually shows the guest is the largest one; the
-        // others are 1x1 placeholders crosvm creates up front.
+        // others are hidden placeholders crosvm creates up front.
         if area > ctx.best_area {
             ctx.best = hwnd;
             ctx.best_area = area;
@@ -129,7 +155,7 @@ mod imp {
         1
     }
 
-    /// Locate the largest visible crosvm window.
+    /// Locate the largest visible crosvm window (`CROSVM_*` class).
     fn find_emulator_window() -> Option<Hwnd> {
         let mut ctx = FindCtx {
             best: 0,
@@ -143,57 +169,102 @@ mod imp {
         }
     }
 
-    /// Re-parent the emulator window into `parent` and size it to fit.
-    pub fn attach(parent: Hwnd) -> Result<EmbedResult, String> {
-        if parent == 0 {
-            return Err("the app window has no native handle yet".to_string());
-        }
-        let child = find_emulator_window()
-            .ok_or_else(|| "no emulator window found; start the emulator first".to_string())?;
-
-        // A WS_POPUP window cannot be a child; clear it and set WS_CHILD, then
-        // let the frame change take effect.
-        unsafe {
-            let style = GetWindowLongW(child, GWL_STYLE);
-            let new_style = (style & !WS_POPUP) | WS_CHILD;
-            SetWindowLongW(child, GWL_STYLE, new_style);
-            SetParent(child, parent);
-        }
-
+    fn fit_child(parent: Hwnd, child: Hwnd, top: i32) -> Result<EmbedResult, String> {
         let mut rect = Rect::default();
         if unsafe { GetClientRect(parent, &mut rect) } == 0 {
             return Err("failed to measure the app window".to_string());
         }
         let width = (rect.right - rect.left).max(1);
         let height = (rect.bottom - rect.top).max(1);
+        let top = top.clamp(0, height.saturating_sub(1));
+        let child_height = (height - top).max(1);
         unsafe {
-            MoveWindow(child, 0, 0, width, height, 1);
+            MoveWindow(child, 0, top, width, child_height, 1);
             ShowWindow(child, SW_SHOW);
         }
         Ok(EmbedResult {
             attached: true,
             width: width as u32,
-            height: height as u32,
+            height: child_height as u32,
         })
+    }
+
+    /// Re-parent the emulator window into `parent`, leaving `top` physical
+    /// pixels for the app's toolbar.
+    pub fn attach(parent: Hwnd, top: i32) -> Result<EmbedResult, String> {
+        if parent == 0 {
+            return Err("the app window has no native handle yet".to_string());
+        }
+
+        let cached = EMBEDDED_CHILD.load(Ordering::SeqCst);
+        let child = if cached != 0 {
+            cached
+        } else {
+            let found = find_emulator_window()
+                .ok_or_else(|| "no emulator window found; start the emulator first".to_string())?;
+            let style = unsafe { GetWindowLongW(found, GWL_STYLE) };
+            ORIGINAL_STYLE.store(style as isize, Ordering::SeqCst);
+            // A WS_POPUP/top-level window cannot be a child cleanly. Remove the
+            // caption/thick frame so the guest pane has no stray title bar, and
+            // mark it as WS_CHILD before reparenting.
+            let child_style = (style
+                & !(WS_POPUP
+                    | WS_CAPTION
+                    | WS_THICKFRAME
+                    | WS_SYSMENU
+                    | WS_MINIMIZEBOX
+                    | WS_MAXIMIZEBOX))
+                | WS_CHILD;
+            unsafe {
+                SetWindowLongW(found, GWL_STYLE, child_style);
+                SetParent(found, parent);
+            }
+            EMBEDDED_CHILD.store(found, Ordering::SeqCst);
+            found
+        };
+
+        // Keep the child associated with the current parent even when the app
+        // window was recreated.
+        unsafe { SetParent(child, parent) };
+        fit_child(parent, child, top)
     }
 
     /// Send the emulator window back to the desktop.
     pub fn detach() -> Result<(), String> {
-        let Some(child) = find_emulator_window() else {
-            return Ok(());
+        let child = EMBEDDED_CHILD.swap(0, Ordering::SeqCst);
+        let child = if child != 0 {
+            child
+        } else {
+            match find_emulator_window() {
+                Some(found) => found,
+                None => return Ok(()),
+            }
         };
+        let original_style = ORIGINAL_STYLE.swap(0, Ordering::SeqCst);
         unsafe {
-            let desktop = GetDesktopWindow();
-            SetParent(child, desktop);
-            let style = GetWindowLongW(child, GWL_STYLE);
-            SetWindowLongW(child, GWL_STYLE, (style & !WS_CHILD) | WS_POPUP);
+            SetParent(child, GetDesktopWindow());
+            let style = if original_style != 0 {
+                original_style as i32
+            } else {
+                (GetWindowLongW(child, GWL_STYLE) & !WS_CHILD) | WS_POPUP
+            };
+            SetWindowLongW(child, GWL_STYLE, style);
+            ShowWindow(child, SW_SHOW);
         }
         Ok(())
     }
 
     /// Resize the embedded window, e.g. after the app window changes size.
-    pub fn resize(parent: Hwnd) -> Result<EmbedResult, String> {
-        attach(parent)
+    pub fn resize(parent: Hwnd, top: i32) -> Result<EmbedResult, String> {
+        let child = EMBEDDED_CHILD.load(Ordering::SeqCst);
+        if child == 0 {
+            return attach(parent, top);
+        }
+        fit_child(parent, child, top)
+    }
+
+    pub fn is_embedded() -> bool {
+        EMBEDDED_CHILD.load(Ordering::SeqCst) != 0
     }
 }
 
@@ -201,20 +272,24 @@ mod imp {
 mod imp {
     use super::EmbedResult;
 
-    pub fn attach(_parent: isize) -> Result<EmbedResult, String> {
+    pub fn attach(_parent: isize, _top: i32) -> Result<EmbedResult, String> {
         Err("window embedding is Windows-only".to_string())
     }
     pub fn detach() -> Result<(), String> {
         Ok(())
     }
-    pub fn resize(_parent: isize) -> Result<EmbedResult, String> {
+    pub fn resize(_parent: isize, _top: i32) -> Result<EmbedResult, String> {
         Err("window embedding is Windows-only".to_string())
+    }
+    pub fn is_embedded() -> bool {
+        false
     }
 }
 
-/// Attach the emulator window into the given app window handle.
-pub fn attach(parent: isize) -> Result<EmbedResult, String> {
-    imp::attach(parent)
+/// Attach the emulator window into the given app window handle, reserving
+/// `top` physical pixels for a toolbar.
+pub fn attach(parent: isize, top: i32) -> Result<EmbedResult, String> {
+    imp::attach(parent, top)
 }
 
 /// Detach the emulator window back to the desktop.
@@ -222,7 +297,12 @@ pub fn detach() -> Result<(), String> {
     imp::detach()
 }
 
-/// Re-fit the embedded window to the app window's client area.
-pub fn resize(parent: isize) -> Result<EmbedResult, String> {
-    imp::resize(parent)
+/// Re-fit the embedded window below the toolbar.
+pub fn resize(parent: isize, top: i32) -> Result<EmbedResult, String> {
+    imp::resize(parent, top)
+}
+
+/// Whether an emulator window is currently embedded.
+pub fn is_embedded() -> bool {
+    imp::is_embedded()
 }

@@ -16,6 +16,7 @@
  */
 
 import { api, errorText } from "./api";
+import { applyStyle, loadPrefs } from "./prefs";
 import { invoke } from "@tauri-apps/api/core";
 import type { AppInfo, KeyMapConfig, KeyMapScheme } from "./types";
 
@@ -312,6 +313,11 @@ async function boot(): Promise<void> {
     }
   } catch {
     document.documentElement.dataset.theme = "dark";
+  }
+  try {
+    applyStyle(loadPrefs().style);
+  } catch {
+    /* keep the default style */
   }
   await refresh();
   // The panel stays open while the emulator runs, so keep the status fresh.

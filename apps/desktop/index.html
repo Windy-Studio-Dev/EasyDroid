@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" data-style="material">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13,7 +13,8 @@
       (function () {
         try {
           var saved = localStorage.getItem("easydroid.prefs");
-          var theme = saved ? JSON.parse(saved).theme : "system";
+          var prefs = saved ? JSON.parse(saved) : {};
+          var theme = prefs.theme || "system";
           if (theme !== "light" && theme !== "dark") {
             theme = window.matchMedia("(prefers-color-scheme: dark)").matches
               ? "dark"
@@ -21,6 +22,35 @@
           }
           document.documentElement.dataset.theme = theme;
           document.documentElement.style.colorScheme = theme;
+
+          // Visual language: Windows -> Fluent, Apple -> Liquid Glass,
+          // everything else (Android/Linux) -> Material. "auto" follows the
+          // webview's host platform; a manual choice wins.
+          var style = prefs.style;
+          if (style !== "material" && style !== "fluent" && style !== "liquid") {
+            style = "auto";
+          }
+          var platform = "";
+          try {
+            platform = (
+              (navigator.userAgentData && navigator.userAgentData.platform) ||
+              navigator.platform ||
+              ""
+            ).toLowerCase();
+          } catch (e) {}
+          var ua = (navigator.userAgent || "").toLowerCase();
+          var resolvedStyle = style;
+          if (style === "auto") {
+            if (/mac|iphone|ipad|ipod/.test(platform) || /macintosh|iphone|ipad/.test(ua)) {
+              resolvedStyle = "liquid";
+            } else if (/win/.test(platform) || /windows/.test(ua)) {
+              resolvedStyle = "fluent";
+            } else {
+              resolvedStyle = "material";
+            }
+          }
+          document.documentElement.dataset.style = resolvedStyle;
+          document.documentElement.dataset.stylePreference = style;
         } catch (error) {
           document.documentElement.dataset.theme = "light";
         }

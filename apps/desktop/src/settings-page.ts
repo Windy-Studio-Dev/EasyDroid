@@ -60,7 +60,7 @@ export function renderSettingsPage(
   config: AppConfig,
   info: AppInfo,
   dataLocation: { root: string; freeMb: number | null; relocated: boolean } | null,
-  prefs: { locale: string; theme: string },
+  prefs: { locale: string; theme: string; style: string },
 ): string {
   const sections = settingsSections();
   const active = sections.find((s) => s.id === section) ?? sections[0];
@@ -91,7 +91,7 @@ function renderSection(
   config: AppConfig,
   info: AppInfo,
   dataLocation: { root: string; freeMb: number | null; relocated: boolean } | null,
-  prefs: { locale: string; theme: string },
+  prefs: { locale: string; theme: string; style: string },
 ): string {
   switch (id) {
     case "performance":
@@ -293,7 +293,7 @@ function networkSection(config: AppConfig): string {
   `;
 }
 
-function appearanceSection(prefs: { locale: string; theme: string }): string {
+function appearanceSection(prefs: { locale: string; theme: string; style: string }): string {
   return `
     <h2 class="settings-title">${esc(t("settings.secAppearance"))}</h2>
     <p class="settings-subtitle">${esc(t("settings.appearanceHint"))}</p>
@@ -320,6 +320,20 @@ function appearanceSection(prefs: { locale: string; theme: string }): string {
         ],
         prefs.theme,
       ),
+    )}
+    ${row(
+      t("settings.style"),
+      segmented(
+        "style",
+        [
+          { value: "auto", label: t("settings.styleAuto") },
+          { value: "material", label: t("settings.styleMaterial") },
+          { value: "fluent", label: t("settings.styleFluent") },
+          { value: "liquid", label: t("settings.styleLiquid") },
+        ],
+        prefs.style,
+      ),
+      t("settings.styleHint"),
     )}
   `;
 }

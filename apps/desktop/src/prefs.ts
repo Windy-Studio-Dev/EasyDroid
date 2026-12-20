@@ -13,11 +13,15 @@
 
 export type Theme = "system" | "light" | "dark";
 export type Locale = "zh" | "en";
+/** Visual language for the UI, independent of light/dark. */
+export type StylePref = "auto" | "material" | "fluent" | "liquid";
+export type ResolvedStyle = "material" | "fluent" | "liquid";
 
 const KEY = "easydroid.prefs";
 
 export interface Prefs {
   theme: Theme;
+  style: StylePref;
   locale: Locale;
 }
 
@@ -34,13 +38,20 @@ export function loadPrefs(): Prefs {
           parsed.theme === "light" || parsed.theme === "dark" || parsed.theme === "system"
             ? parsed.theme
             : "system",
+        style:
+          parsed.style === "material" ||
+          parsed.style === "fluent" ||
+          parsed.style === "liquid" ||
+          parsed.style === "auto"
+            ? parsed.style
+            : "auto",
         locale: parsed.locale === "en" ? "en" : "zh",
       };
     }
   } catch {
     /* ignore malformed preferences */
   }
-  return { theme: "system", locale: "zh" };
+  return { theme: "system", style: "auto", locale: "zh" };
 }
 
 export function savePrefs(prefs: Prefs): void {
@@ -64,6 +75,50 @@ export function applyTheme(theme: Theme): "light" | "dark" {
   root.dataset.themePreference = theme;
   // Native widgets (scrollbars, form controls, select popups) follow this.
   root.style.colorScheme = resolved;
+  return resolved;
+}
+
+/**
+ * Pick a visual language from the host reported by the webview.
+ *
+ * The user can override this in Settings; "auto" exists so the same build
+ * looks native on Windows, macOS and Linux/Android without a rebuild.
+ */
+export function detectHostStyle(): ResolvedStyle {
+  const uaData = (
+    navigator as Navigator & {
+      userAgentData?: { platform?: string };
+    }
+  ).userAgentData;
+  const platform = `${uaData?.platform ?? ""} ${navigator.platform ?? ""}`.toLowerCase();
+  const userAgent = navigator.userAgent.toLowerCase();
+
+  if (/mac|iphone|ipad|ipod/.test(platform) || /macintosh|iphone|ipad/.test(userAgent)) {
+    return "liquid";
+  }
+  if (/win/.test(platform) || /windows/.test(userAgent)) {
+    return "fluent";
+  }
+  if (/android|linux/.test(platform) || /android|linux/.test(userAgent)) {
+    return "material";
+  }
+  return "material";
+}
+
+export function resolveStyle(style: StylePref): ResolvedStyle {
+  return style === "auto" ? detectHostStyle() : style;
+}
+
+/**
+ * Apply the visual language as `data-style` on <html>. `data-theme` keeps
+ * handling light/dark, so the two choices compose without multiplying
+ * attribute combinations in CSS.
+ */
+export function applyStyle(style: StylePref): ResolvedStyle {
+  const resolved = resolveStyle(style);
+  const root = document.documentElement;
+  root.dataset.style = resolved;
+  root.dataset.stylePreference = style;
   return resolved;
 }
 
