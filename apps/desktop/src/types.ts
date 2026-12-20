@@ -169,6 +169,17 @@ export interface StartResult {
   gpuAccelerated: boolean;
 }
 
+export interface InstanceInfo {
+  id: string;
+  label: string;
+  backend: string;
+  running: boolean;
+  pid: number | null;
+  active: boolean;
+  logPath: string | null;
+  serialLogPath: string | null;
+}
+
 export interface DirsInfo {
   root: string;
   config: string;
@@ -351,4 +362,3 @@ export interface ReportDocument {
   redactions: { enabled: boolean; count: number; keys: string[] };
   notes: string[];
 }
-

@@ -35,7 +35,7 @@ pub struct EmbedResult {
 mod imp {
     use super::EmbedResult;
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 
     type Hwnd = isize;
     type Bool = i32;
@@ -90,6 +90,8 @@ mod imp {
 
     /// The crosvm window currently reparented into the app, or 0.
     static EMBEDDED_CHILD: AtomicIsize = AtomicIsize::new(0);
+    /// Process id of the embedded crosvm window; 0 when unknown/none.
+    static EMBEDDED_CHILD_PID: AtomicU32 = AtomicU32::new(0);
     /// The window style before we turned it into a child, restored on detach.
     static ORIGINAL_STYLE: AtomicIsize = AtomicIsize::new(0);
 
@@ -126,12 +128,16 @@ mod imp {
     struct FindCtx {
         best: Hwnd,
         best_area: i64,
+        target_pid: u32,
     }
 
     extern "system" fn enum_cb(hwnd: Hwnd, lparam: isize) -> Bool {
         let ctx = unsafe { &mut *(lparam as *mut FindCtx) };
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if ctx.target_pid != 0 && pid != ctx.target_pid {
+            return 1; // another instance's window
+        }
         if pid == 0 || !is_emulator_process(pid) {
             return 1; // continue
         }
@@ -156,10 +162,11 @@ mod imp {
     }
 
     /// Locate the largest visible crosvm window (`CROSVM_*` class).
-    fn find_emulator_window() -> Option<Hwnd> {
+    fn find_emulator_window(target_pid: Option<u32>) -> Option<Hwnd> {
         let mut ctx = FindCtx {
             best: 0,
             best_area: 0,
+            target_pid: target_pid.unwrap_or(0),
         };
         unsafe { EnumWindows(enum_cb, &mut ctx as *mut FindCtx as isize) };
         if ctx.best == 0 {
@@ -192,15 +199,33 @@ mod imp {
     /// Re-parent the emulator window into `parent`, leaving `top` physical
     /// pixels for the app's toolbar.
     pub fn attach(parent: Hwnd, top: i32) -> Result<EmbedResult, String> {
+        attach_pid(parent, top, None)
+    }
+
+    /// Attach the crosvm window belonging to `target_pid`, so multiple
+    /// instances can be embedded one at a time without picking the wrong
+    /// window. Passing None preserves the old "largest visible window" rule.
+    pub fn attach_pid(
+        parent: Hwnd,
+        top: i32,
+        target_pid: Option<u32>,
+    ) -> Result<EmbedResult, String> {
         if parent == 0 {
             return Err("the app window has no native handle yet".to_string());
         }
 
         let cached = EMBEDDED_CHILD.load(Ordering::SeqCst);
+        let cached_pid = EMBEDDED_CHILD_PID.load(Ordering::SeqCst);
+        let wanted_pid = target_pid.unwrap_or(0);
+        // Switching instances: detach the previously embedded child first.
+        if cached != 0 && wanted_pid != 0 && cached_pid != 0 && cached_pid != wanted_pid {
+            let _ = detach();
+        }
+        let cached = EMBEDDED_CHILD.load(Ordering::SeqCst);
         let child = if cached != 0 {
             cached
         } else {
-            let found = find_emulator_window()
+            let found = find_emulator_window(target_pid)
                 .ok_or_else(|| "no emulator window found; start the emulator first".to_string())?;
             let style = unsafe { GetWindowLongW(found, GWL_STYLE) };
             ORIGINAL_STYLE.store(style as isize, Ordering::SeqCst);
@@ -220,6 +245,9 @@ mod imp {
                 SetParent(found, parent);
             }
             EMBEDDED_CHILD.store(found, Ordering::SeqCst);
+            let mut child_pid = 0u32;
+            unsafe { GetWindowThreadProcessId(found, &mut child_pid) };
+            EMBEDDED_CHILD_PID.store(child_pid, Ordering::SeqCst);
             found
         };
 
@@ -232,10 +260,11 @@ mod imp {
     /// Send the emulator window back to the desktop.
     pub fn detach() -> Result<(), String> {
         let child = EMBEDDED_CHILD.swap(0, Ordering::SeqCst);
+        EMBEDDED_CHILD_PID.store(0, Ordering::SeqCst);
         let child = if child != 0 {
             child
         } else {
-            match find_emulator_window() {
+            match find_emulator_window(None) {
                 Some(found) => found,
                 None => return Ok(()),
             }
@@ -275,6 +304,14 @@ mod imp {
     pub fn attach(_parent: isize, _top: i32) -> Result<EmbedResult, String> {
         Err("window embedding is Windows-only".to_string())
     }
+
+    pub fn attach_pid(
+        _parent: isize,
+        _top: i32,
+        _target_pid: Option<u32>,
+    ) -> Result<EmbedResult, String> {
+        Err("window embedding is Windows-only".to_string())
+    }
     pub fn detach() -> Result<(), String> {
         Ok(())
     }
@@ -290,6 +327,15 @@ mod imp {
 /// `top` physical pixels for a toolbar.
 pub fn attach(parent: isize, top: i32) -> Result<EmbedResult, String> {
     imp::attach(parent, top)
+}
+
+/// PID-aware variant used by multi-instance embedding.
+pub fn attach_pid(
+    parent: isize,
+    top: i32,
+    target_pid: Option<u32>,
+) -> Result<EmbedResult, String> {
+    imp::attach_pid(parent, top, target_pid)
 }
 
 /// Detach the emulator window back to the desktop.

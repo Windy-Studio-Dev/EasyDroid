@@ -26,6 +26,13 @@ pub struct Grant {
     pub permissions: Vec<Permission>,
 }
 
+#[derive(Clone)]
+pub struct InstanceSlot {
+    pub emulator: Arc<Mutex<EmulatorProcess>>,
+    pub label: String,
+    pub backend: String,
+}
+
 pub struct AppState {
     pub paths: AppPaths,
     pub plugins: PluginStore,
@@ -36,6 +43,11 @@ pub struct AppState {
     pub hotkeys: HotkeyHandle,
     config: Mutex<AppConfig>,
     emulator: Mutex<EmulatorProcess>,
+    /// Additional concurrent emulator instances, keyed by instance id. The
+    /// original `emulator` field remains the default instance for backwards
+    /// compatibility with every existing command.
+    pub extras: Mutex<HashMap<String, InstanceSlot>>,
+    pub active_instance: Mutex<String>,
     /// The active gesture backend: adb when `adb_enabled`, the QEMU monitor
     /// otherwise. Shared with the injector thread so one-shot injections and
     /// hotkeys use the same connection; `None` while the emulator is stopped.
@@ -123,6 +135,8 @@ impl AppState {
             startup_warnings: warnings,
             config: Mutex::new(config),
             emulator: Mutex::new(EmulatorProcess::new()),
+            extras: Mutex::new(HashMap::new()),
+            active_instance: Mutex::new("default".to_string()),
             input: Arc::new(Mutex::new(None)),
             grants: Mutex::new(HashMap::new()),
         })
@@ -152,6 +166,30 @@ impl AppState {
 
     pub fn emulator_status(&self) -> Result<EmulatorStatus, String> {
         Ok(self.emulator()?.status())
+    }
+
+    pub fn active_instance_id(&self) -> Result<String, String> {
+        self.active_instance
+            .lock()
+            .map(|id| id.clone())
+            .map_err(|_| lock_error("active instance"))
+    }
+
+    pub fn set_active_instance(&self, id: &str) -> Result<(), String> {
+        let valid = id == "default"
+            || self
+                .extras
+                .lock()
+                .map_err(|_| lock_error("instances"))?
+                .contains_key(id);
+        if !valid {
+            return Err(format!("unknown emulator instance {id:?}"));
+        }
+        *self
+            .active_instance
+            .lock()
+            .map_err(|_| lock_error("active instance"))? = id.to_string();
+        Ok(())
     }
 
     /// The active gesture backend, if any. `None` while the emulator is

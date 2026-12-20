@@ -10,6 +10,7 @@ import type {
   ImageInstallResult,
   LogTail,
   PluginCatalog,
+  InstanceInfo,
   PluginSession,
   VirtualizationStatus,
   UpdateInfo,
@@ -30,9 +31,10 @@ export const api = {
   restartComputer: () => invoke<void>("restart_computer"),
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
-  attachEmulatorWindow: () => invoke<EmbedResult>("attach_emulator_window"),
-  embedEmulatorWindow: (top = 56) =>
-    invoke<EmbedResult>("embed_emulator_window", { top }),
+  attachEmulatorWindow: (pid?: number) =>
+    invoke<EmbedResult>("attach_emulator_window", { pid }),
+  embedEmulatorWindow: (top = 56, pid?: number) =>
+    invoke<EmbedResult>("embed_emulator_window", { top, pid }),
   resizeEmulatorWindow: (top = 56) =>
     invoke<EmbedResult>("resize_emulator_window", { top }),
   emulatorEmbeddedState: () => invoke<boolean>("emulator_embedded_state"),
@@ -41,6 +43,13 @@ export const api = {
   startEmulator: () => invoke<StartResult>("start_emulator"),
   stopEmulator: () => invoke<EmulatorStatus>("stop_emulator"),
   emulatorStatus: () => invoke<EmulatorStatus>("emulator_status"),
+  startEmulatorInstance: (instanceId?: string, label?: string) =>
+    invoke<StartResult>("start_emulator_instance", { instanceId, label }),
+  stopEmulatorInstance: (instanceId?: string) =>
+    invoke<EmulatorStatus>("stop_emulator_instance", { instanceId }),
+  selectEmulatorInstance: (instanceId: string) =>
+    invoke<void>("select_emulator_instance", { instanceId }),
+  listEmulatorInstances: () => invoke<InstanceInfo[]>("list_emulator_instances"),
   tailLog: (kind: "qemu" | "serial", lines = 200) =>
     invoke<LogTail>("tail_log", { kind, lines }),
   listPlugins: () => invoke<PluginCatalog>("list_plugins"),

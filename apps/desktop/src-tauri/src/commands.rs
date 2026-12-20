@@ -100,6 +100,19 @@ pub struct StartResult {
     pub gpu_accelerated: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceInfo {
+    pub id: String,
+    pub label: String,
+    pub backend: String,
+    pub running: bool,
+    pub pid: Option<u32>,
+    pub active: bool,
+    pub log_path: Option<String>,
+    pub serial_log_path: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogTail {
@@ -427,9 +440,10 @@ fn emulator_parent_hwnd(window: &tauri::Window) -> Result<isize, String> {
 pub fn attach_emulator_window(
     window: tauri::Window,
     top: Option<i32>,
+    pid: Option<u32>,
 ) -> Result<crate::emulator_window::EmbedResult, String> {
     let hwnd = emulator_parent_hwnd(&window)?;
-    crate::emulator_window::attach(hwnd, top.unwrap_or(56).max(0))
+    crate::emulator_window::attach_pid(hwnd, top.unwrap_or(56).max(0), pid)
 }
 
 /// Embed the emulator window, retrying briefly while crosvm creates it.
@@ -437,13 +451,14 @@ pub fn attach_emulator_window(
 pub async fn embed_emulator_window(
     window: tauri::Window,
     top: Option<i32>,
+    pid: Option<u32>,
 ) -> Result<crate::emulator_window::EmbedResult, String> {
     let hwnd = emulator_parent_hwnd(&window)?;
     let top = top.unwrap_or(56).max(0);
     tauri::async_runtime::spawn_blocking(move || {
         let mut last = "no emulator window found; start the emulator first".to_string();
         for _ in 0..40 {
-            match crate::emulator_window::attach(hwnd, top) {
+            match crate::emulator_window::attach_pid(hwnd, top, pid) {
                 Ok(result) => return Ok(result),
                 Err(error) => {
                     if !error.contains("no emulator window") {
@@ -577,7 +592,11 @@ pub fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppC
 
 #[tauri::command]
 pub fn start_emulator(state: State<'_, AppState>) -> Result<StartResult, String> {
-    start_emulator_impl(state.inner())
+    let result = start_emulator_impl(state.inner());
+    if result.is_ok() {
+        let _ = state.set_active_instance("default");
+    }
+    result
 }
 
 #[tauri::command]
@@ -588,6 +607,39 @@ pub fn stop_emulator(state: State<'_, AppState>) -> Result<EmulatorStatus, Strin
 #[tauri::command]
 pub fn emulator_status(state: State<'_, AppState>) -> Result<EmulatorStatus, String> {
     state.emulator_status()
+}
+
+/// Start a second (or later) emulator instance. The default instance keeps
+/// using `start_emulator` for full backwards compatibility; this command only
+/// adds an entry to the concurrent-instance map.
+#[tauri::command]
+pub fn start_emulator_instance(
+    state: State<'_, AppState>,
+    instance_id: Option<String>,
+    label: Option<String>,
+) -> Result<StartResult, String> {
+    start_emulator_instance_impl(state.inner(), instance_id, label)
+}
+
+#[tauri::command]
+pub fn stop_emulator_instance(
+    state: State<'_, AppState>,
+    instance_id: Option<String>,
+) -> Result<EmulatorStatus, String> {
+    stop_emulator_instance_impl(state.inner(), instance_id)
+}
+
+#[tauri::command]
+pub fn select_emulator_instance(
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> Result<(), String> {
+    state.set_active_instance(&instance_id)
+}
+
+#[tauri::command]
+pub fn list_emulator_instances(state: State<'_, AppState>) -> Result<Vec<InstanceInfo>, String> {
+    list_emulator_instances_impl(state.inner())
 }
 
 #[tauri::command]
@@ -1613,6 +1665,205 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
         proxy: proxy_from_environment(),
         cpu_vendor: easydroid_core::detect_cpu_vendor().as_str().to_string(),
     })
+}
+
+fn start_emulator_instance_impl(
+    state: &AppState,
+    instance_id: Option<String>,
+    label: Option<String>,
+) -> Result<StartResult, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static EXTRA_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    let id = match instance_id {
+        Some(id) if id == "default" => return start_emulator_impl(state),
+        Some(id) => id,
+        None => loop {
+            let candidate = format!(
+                "instance-{}-{}-{}",
+                std::process::id(),
+                epoch_millis(),
+                EXTRA_SEQ.fetch_add(1, Ordering::Relaxed)
+            );
+            let taken = state
+                .extras
+                .lock()
+                .map_err(|_| "internal instances lock is poisoned; restart EasyDroid")?
+                .contains_key(&candidate);
+            if !taken {
+                break candidate;
+            }
+        },
+    };
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("instance id must contain only ASCII letters, digits, '-' or '_'".into());
+    }
+    if state
+        .extras
+        .lock()
+        .map_err(|_| "internal instances lock is poisoned; restart EasyDroid")?
+        .contains_key(&id)
+    {
+        return Err(format!("emulator instance {id:?} already exists"));
+    }
+
+    let config = state.config()?;
+    let (spec, backend) = if let Some(crosvm) = easydroid_core::crosvm_binary() {
+        (
+            easydroid_core::build_crosvm_launch_spec(&config, &state.paths, &crosvm, &id)
+                .map_err(|error| error.to_string())?,
+            "crosvm",
+        )
+    } else {
+        let qemu = config.resolved_qemu_path(&state.paths);
+        (
+            build_launch_spec(&config, &state.paths, &qemu, &id)
+                .map_err(|error| error.to_string())?,
+            "qemu",
+        )
+    };
+
+    let command = spec.display_command();
+    let log_path = spec.log_path.clone();
+    let serial_log_path = spec.serial_log_path.clone();
+    let display_device = spec.display_device.clone();
+    let gpu_accelerated = spec.gpu_accelerated;
+
+    let mut emulator = easydroid_core::EmulatorProcess::new();
+    let pid = emulator.start(spec).map_err(|error| error.to_string())?;
+    std::thread::sleep(Duration::from_millis(1200));
+    let status = emulator.status();
+    if !status.running || status.pid != Some(pid) {
+        let _ = emulator.stop();
+        return Err(format!(
+            "instance {id} exited immediately; see {}",
+            log_path.display()
+        ));
+    }
+
+    let slot = crate::state::InstanceSlot {
+        emulator: std::sync::Arc::new(std::sync::Mutex::new(emulator)),
+        label: label.unwrap_or_else(|| id.clone()),
+        backend: backend.to_string(),
+    };
+    {
+        let mut extras = state
+            .extras
+            .lock()
+            .map_err(|_| "internal instances lock is poisoned; restart EasyDroid")?;
+        if extras.contains_key(&id) {
+            return Err(format!("emulator instance {id:?} already exists"));
+        }
+        extras.insert(id.clone(), slot);
+    }
+    let _ = state.set_active_instance(&id);
+    Ok(StartResult {
+        pid,
+        command,
+        log_path,
+        serial_log_path,
+        status,
+        display_device,
+        gpu_accelerated,
+    })
+}
+
+fn list_emulator_instances_impl(state: &AppState) -> Result<Vec<InstanceInfo>, String> {
+    let active = state.active_instance_id()?;
+    let mut result = Vec::new();
+    {
+        let mut emulator = state.emulator()?;
+        let status = emulator.status();
+        result.push(InstanceInfo {
+            id: "default".to_string(),
+            label: "Primary".to_string(),
+            backend: "crosvm".to_string(),
+            running: status.running,
+            pid: status.pid,
+            active: active == "default",
+            log_path: status.log_path.map(|p| p.display().to_string()),
+            serial_log_path: status.serial_log_path.map(|p| p.display().to_string()),
+        });
+    }
+    let slots: Vec<(String, crate::state::InstanceSlot)> = state
+        .extras
+        .lock()
+        .map_err(|_| "internal instances lock is poisoned; restart EasyDroid")?
+        .iter()
+        .map(|(id, slot)| (id.clone(), slot.clone()))
+        .collect();
+    for (id, slot) in slots {
+        let mut emulator = slot
+            .emulator
+            .lock()
+            .map_err(|_| "internal instance emulator lock is poisoned; restart EasyDroid")?;
+        let status = emulator.status();
+        result.push(InstanceInfo {
+            id: id.clone(),
+            label: slot.label.clone(),
+            backend: slot.backend.clone(),
+            running: status.running,
+            pid: status.pid,
+            active: active == id,
+            log_path: status.log_path.map(|p| p.display().to_string()),
+            serial_log_path: status.serial_log_path.map(|p| p.display().to_string()),
+        });
+    }
+    Ok(result)
+}
+
+fn stop_emulator_instance_impl(
+    state: &AppState,
+    instance_id: Option<String>,
+) -> Result<EmulatorStatus, String> {
+    let id = match instance_id {
+        Some(id) => id,
+        None => state.active_instance_id()?,
+    };
+    if id == "default" || id.is_empty() {
+        return stop_emulator_impl(state);
+    }
+
+    let slot = state
+        .extras
+        .lock()
+        .map_err(|_| "internal instances lock is poisoned; restart EasyDroid")?
+        .remove(&id);
+    let Some(slot) = slot else {
+        return Err(format!("unknown emulator instance {id:?}"));
+    };
+    let mut emulator = slot
+        .emulator
+        .lock()
+        .map_err(|_| "internal instance emulator lock is poisoned; restart EasyDroid")?;
+    let status = match emulator.stop() {
+        Ok(()) => emulator.status(),
+        Err(easydroid_core::CoreError::NotRunning) => emulator.status(),
+        Err(error) => return Err(error.to_string()),
+    };
+    drop(emulator);
+    if state.active_instance_id()? == id {
+        let next = {
+            if state.emulator_status()?.running {
+                "default".to_string()
+            } else {
+                state
+                    .extras
+                    .lock()
+                    .map_err(|_| "internal instances lock is poisoned; restart EasyDroid")?
+                    .keys()
+                    .next()
+                    .cloned()
+                    .unwrap_or_else(|| "default".to_string())
+            }
+        };
+        let _ = state.set_active_instance(&next);
+    }
+    Ok(status)
 }
 
 fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {

@@ -54,6 +54,8 @@ const state = {
   update: null as UpdateInfo | null,
   embedded: false,
   embedBusy: false,
+  instances: [] as import("./types").InstanceInfo[],
+  currentInstance: "default",
 };
 
 /* ------------------------------- Helpers ------------------------------- */
@@ -317,6 +319,15 @@ function devicesPage(): string {
 function emulatorShell(): string {
   const running = state.info?.emulator.running ?? false;
   const resolution = state.info?.config.resolution ?? "1280×720";
+  const instanceList = state.instances.length
+    ? state.instances
+    : [{ id: "default", label: "Primary", running, active: true }];
+  const instanceOptions = instanceList
+    .map(
+      (instance) =>
+        `<option value="${esc(instance.id)}"${instance.id === state.currentInstance ? " selected" : ""}>${esc(instance.label)}${instance.running ? "" : " · off"}</option>`,
+    )
+    .join("");
   return `
   <div id="emulator-shell" class="emulator-shell">
     <header id="emulator-toolbar" class="emulator-toolbar">
@@ -332,6 +343,11 @@ function emulatorShell(): string {
         </div>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
+        <select id="emulator-instance-select" class="btn-ghost btn-sm" title="${esc(t("emulator.instances"))}">
+          ${instanceOptions}
+        </select>
+        <button class="btn-ghost btn-sm" id="btn-emulator-new" title="${esc(t("emulator.newInstance"))}">+ ${esc(t("emulator.newInstance"))}</button>
+        <button class="btn-ghost btn-sm" id="btn-emulator-stop-instance" title="${esc(t("emulator.stopInstance"))}">${esc(t("emulator.stopInstance"))}</button>
         <button class="btn-ghost btn-sm" id="btn-emulator-fit">${icon("monitor", 14)}${esc(t("emulator.fit"))}</button>
         <button class="btn-ghost btn-sm" id="btn-emulator-detach">${icon("close", 14)}${esc(t("emulator.detach"))}</button>
       </div>
@@ -647,6 +663,8 @@ function attachDevices(): void {
         await bootstrapComponents();
       }
       const started = await api.startEmulator();
+      state.currentInstance = "default";
+      void refreshInstanceList();
       state.startedAt = Date.now();
       state.logOpen = true;
       startLogPolling();
@@ -1245,7 +1263,7 @@ function emulatorToolbarTop(): number {
  * `showError` is false for the automatic path after Start: a QEMU build (or a
  * slow window) should fall back to the ordinary UI without a scary toast.
  */
-async function embedEmulator(showError: boolean): Promise<boolean> {
+async function embedEmulator(showError: boolean, targetPid?: number): Promise<boolean> {
   if (state.embedBusy) return state.embedded;
   state.embedBusy = true;
   state.embedded = true;
@@ -1253,8 +1271,14 @@ async function embedEmulator(showError: boolean): Promise<boolean> {
   // Let the overlay/toolbar exist before measuring its height.
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const top = emulatorToolbarTop();
+  const pid =
+    targetPid ??
+    (state.currentInstance === "default"
+      ? (state.info?.emulator.pid ?? undefined)
+      : state.instances.find((instance) => instance.id === state.currentInstance)?.pid ??
+        undefined);
   try {
-    const result = await api.embedEmulatorWindow(top);
+    const result = await api.embedEmulatorWindow(top, pid);
     if (showError) {
       toast(t("devices.embedOk", { w: result.width, h: result.height }), "success");
     }
@@ -1281,6 +1305,21 @@ function ensureEmbedResizeListener(): void {
 /** Wire the toolbar of the embedded emulator view. */
 function attachEmulatorShell(): void {
   ensureEmbedResizeListener();
+  void refreshInstanceList();
+
+  const select = byId<HTMLSelectElement>("emulator-instance-select");
+  if (select) {
+    select.addEventListener("change", () => {
+      void switchInstance(select.value);
+    });
+  }
+
+  on("btn-emulator-new", "click", () => {
+    void startAnotherInstance();
+  });
+  on("btn-emulator-stop-instance", "click", () => {
+    void stopCurrentInstance();
+  });
 
   on("btn-emulator-fit", "click", async () => {
     try {
@@ -1301,6 +1340,80 @@ function attachEmulatorShell(): void {
       renderShell();
     }
   });
+}
+
+async function refreshInstanceList(): Promise<void> {
+  try {
+    state.instances = await api.listEmulatorInstances();
+    const active = state.instances.find((instance) => instance.active);
+    if (active) state.currentInstance = active.id;
+  } catch {
+    // The toolbar still shows the default entry when the list is unavailable.
+    return;
+  }
+  const select = byId<HTMLSelectElement>("emulator-instance-select");
+  if (!select) return;
+  select.innerHTML = state.instances
+    .map(
+      (instance) =>
+        `<option value="${esc(instance.id)}"${instance.id === state.currentInstance ? " selected" : ""}>${esc(instance.label)}${instance.running ? "" : " · off"}</option>`,
+    )
+    .join("");
+}
+
+async function switchInstance(id: string): Promise<void> {
+  const instance = state.instances.find((item) => item.id === id);
+  if (!instance) return;
+  state.currentInstance = id;
+  try {
+    await api.selectEmulatorInstance(id);
+    if (instance.pid) {
+      state.embedBusy = true;
+      try {
+        await api.embedEmulatorWindow(emulatorToolbarTop(), instance.pid);
+      } finally {
+        state.embedBusy = false;
+      }
+    }
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function startAnotherInstance(): Promise<void> {
+  try {
+    await api.startEmulatorInstance();
+    await refreshInstanceList();
+    const active = state.instances.find((instance) => instance.active);
+    if (active?.pid) await switchInstance(active.id);
+    toast(t("emulator.newInstance"), "success");
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function stopCurrentInstance(): Promise<void> {
+  try {
+    if (state.currentInstance === "default") {
+      await api.stopEmulator();
+    } else {
+      await api.stopEmulatorInstance(state.currentInstance);
+    }
+    state.currentInstance = "default";
+    await api.selectEmulatorInstance("default").catch(() => undefined);
+    await refreshInstanceList();
+    const primary = state.instances.find((instance) => instance.id === "default");
+    if (primary?.pid) {
+      await api.embedEmulatorWindow(emulatorToolbarTop(), primary.pid).catch(() => undefined);
+    } else {
+      await api.detachEmulatorWindow().catch(() => undefined);
+      state.embedded = false;
+      renderShell();
+    }
+    await loadInfo();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
 }
 
 function attachUpdate(): void {
