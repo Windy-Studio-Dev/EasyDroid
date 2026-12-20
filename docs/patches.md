@@ -2,14 +2,14 @@
 
 EasyDroid separates three things that are often mixed together:
 
-1. **Host application** – MIT code in this repository (Tauri, plugin host,
+1. **Host application** – GPL-3.0-or-later code in this repository (Tauri, plugin host,
    analyzer, in-app installer).
 2. **Guest image** – LineageOS build artifacts, never committed, with their own
    Apache-2.0-heavy licensing.
 3. **Translation layer** – proprietary libhoudini/libndk binaries, downloaded
    by the user's in-app installer choice, never committed or redistributed.
 
-`patches/` holds MIT-licensed compatibility material for the guest or for the
+`patches/` holds GPL-3.0-or-later compatibility material for the guest or for the
 translation setup: property changes, wrapper scripts, SELinux snippets, or
 small shims. Proprietary code and extracted binaries do not belong here.
 
@@ -26,7 +26,7 @@ patches/<id>/
 
 Required metadata: `schemaVersion: 1`, `id`, `title`, `summary`,
 `target.applications`, `patch.file`, `patch.format: "unified-diff"`,
-`patch.sha256`, and `license: "MIT"`. Optional: API/ABI/layer/image bounds,
+`patch.sha256`, and `license: "GPL-3.0-or-later"`. Optional: API/ABI/layer/image bounds,
 `fixes`, `author`, upstream provenance, notes. See
 [`patches/README.md`](../patches/README.md) and the example
 [`native-bridge-props-houdini`](../patches/examples/native-bridge-props-houdini).
@@ -59,7 +59,7 @@ automatically by the desktop app.
 4. Compute the hash (`Get-FileHash patch.patch -Algorithm SHA256`, lowercase)
    and update `patch.json`.
 5. Run `cargo test -p easydroid-reports --test contracts` (CI does too).
-6. Confirm you can license the contribution under MIT and did not paste
+6. Confirm you can license the contribution under GPL-3.0-or-later and did not paste
    decompiled proprietary code.
 
 ## Review checklist
@@ -67,7 +67,7 @@ automatically by the desktop app.
 - Does the patch actually fix the reported failure, on the stated layer?
 - Is it scoped to the packages it claims (no global side effects)?
 - Are the target bounds accurate (API level, ABI, layer, image)?
-- Is the hash correct and the license MIT?
+- Is the hash correct and the license GPL-3.0-or-later?
 - Any security impact (SELinux, linker paths, init scripts)?
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

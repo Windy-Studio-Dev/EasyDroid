@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 //! Readers for the on-disk formats used by Android emulator system images:
 //! GPT partition tables and liblp (dynamic partition) metadata.

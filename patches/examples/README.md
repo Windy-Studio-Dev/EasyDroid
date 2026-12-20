@@ -10,4 +10,4 @@ built image.
 Real patches should live at `patches/<id>/` with their own tests and
 reproduction notes.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

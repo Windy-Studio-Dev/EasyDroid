@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Comprehensive pre-build audit for the EasyDroid AOSP 12 image.
 #
 # Purpose: fail *now*, cheaply, with a precise reason, instead of after an hour

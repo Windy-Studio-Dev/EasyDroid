@@ -75,8 +75,8 @@ Remaining:
 ## Backend: QEMU → crosvm (🧪，已作为桌面端后端)
 
 crosvm is BSD-3-Clause and is the planned long-term replacement for QEMU as the
-virtualization backend. Being permissive, it is what allows EasyDroid's own code
-to stay MIT. Status:
+virtualization backend. BSD-3-Clause is compatible with EasyDroid's
+GPL-3.0-or-later host code; crosvm itself keeps its own license. Status:
 
 - [x] crosvm local build for Windows debug (WHPX capabilites queried under
   admin); basic `run` flags (`-b`/`-i`/`-m`/`-p`/`-s`, serial, input, window
@@ -128,6 +128,6 @@ QEMU-derived binaries, the GPL source-offer obligations continue to apply (see
 
 Pick a milestone issue, include a redacted report and exact versions, and keep
 proprietary binaries out of the tree. QEMU/ANGLE work is GPL/BSD-compatible;
-app and analyzer work is MIT.
+app and analyzer work is GPL-3.0-or-later.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

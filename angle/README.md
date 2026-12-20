@@ -68,5 +68,5 @@ QEMU's MinGW build consumes `-I angle-dist/include` and
 - Black screen but ADB works – guest GLES/gralloc path, not the host ANGLE
   context; check the serial/QEMU logs before blaming ANGLE.
 
-SPDX-License-Identifier: MIT (this document); ANGLE itself keeps its own
+SPDX-License-Identifier: GPL-3.0-or-later (this document); ANGLE itself keeps its own
 license.

@@ -134,4 +134,4 @@ system images are installed from the app UI by the Rust host. See
 - Reports fail – check that the reports directory is writable and attach the
   logcat/tombstone input; analysis is in-process Rust.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

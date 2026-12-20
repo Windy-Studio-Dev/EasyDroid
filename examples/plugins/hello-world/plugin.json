@@ -7,6 +7,6 @@
   "description": "Example plugin: reads the emulator status and adds a small card to the dashboard.",
   "author": "EasyDroid contributors",
   "homepage": "https://github.com/Windy-Xiaofei/easydroid",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "permissions": ["emulator_logs"]
 }

@@ -49,7 +49,7 @@ the roadmap.
 
 ## Patches
 
-`patches/` contains MIT compatibility patches for apps that still misbehave
+`patches/` contains GPL-3.0-or-later compatibility patches for apps that still misbehave
 under a translation layer (properties, shims, wrappers). Patches target the
 layer version and are validated by schema and hash. They do not include any
 translator code.
@@ -73,4 +73,4 @@ Review the provider license shown by the app. Do not redistribute the
 downloaded binaries, do not commit them, and do not include them in CI
 artifacts. The final image you build remains your responsibility.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

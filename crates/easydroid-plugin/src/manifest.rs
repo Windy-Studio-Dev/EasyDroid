@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Manifest format and validation. See `schemas/plugin.schema.json` for the
@@ -276,7 +276,7 @@ mod tests {
             description: None,
             author: None,
             homepage: None,
-            license: Some("MIT".into()),
+            license: Some("GPL-3.0-or-later".into()),
             permissions: vec![Permission::EmulatorLogs],
             extra: BTreeMap::new(),
         }

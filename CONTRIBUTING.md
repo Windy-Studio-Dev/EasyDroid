@@ -9,9 +9,11 @@ Windows x86_64，但主机层、渲染后端和界面保持可替换。
 - 保持尊重，默认对方出于善意；不接受骚扰行为。
 - **绝不提交专有二进制**，也不要提交从 libhoudini、libndk、Google 应用或
   LineageOS 镜像中提取的文件。CI 会拦截明显的情况，但你仍对自己推送的内容负责。
-- 你编写的源码以 **MIT** 协议贡献（见 [`LICENSE`](LICENSE)）。基于 GPL 组件
-  （如 QEMU 的补丁）仍以 GPL-2.0-or-later 发布，并在补丁元数据中注明。
-- 分支不得使用 EasyDroid 名称或 Logo，见 [TRADEMARK.md](TRADEMARK.md)。
+- 你编写的源码以 **GPL-3.0-or-later** 协议贡献（见 [`LICENSE`](LICENSE)）。基于 GPL 组件
+  （如 QEMU 的补丁）仍以 GPL-2.0-or-later 发布，并在补丁元数据中注明。第一方
+  LOGO/图标美术资源按 CC BY-SA 4.0 贡献，见 [BRAND-ASSETS.md](BRAND-ASSETS.md)。
+- 分支使用 EasyDroid 名称或 Logo 时须遵守 [TRADEMARK.md](TRADEMARK.md)，不得暗示
+  官方背书或把修改版当作官方构建发布；CC BY-SA 4.0 的署名/相同方式共享义务仍然适用。
 
 ## 开发环境
 

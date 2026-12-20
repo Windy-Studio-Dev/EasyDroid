@@ -20,7 +20,7 @@ could manipulate the DOM. Install only plugins you trust.
   "description": "Optional text",
   "author": "Optional",
   "homepage": "https://example.com",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "permissions": ["emulator_logs"]
 }
 ```
@@ -94,7 +94,7 @@ camelCase objects the UI uses; `reports.analyze` accepts `logText` or
 A plugin is distributable as a folder (or any archive the user unpacks first;
 signed bundles are on the roadmap). The example in
 [`examples/plugins/hello-world`](../examples/plugins/hello-world) is a working
-reference. Plugin code should be MIT or a compatible license; the EasyDroid
+reference. Plugin code should be GPL-3.0-or-later or a compatible license; the EasyDroid
 name/logo policy still applies to plugins that imply endorsement.
 
 ## Security limitations and roadmap
@@ -109,4 +109,4 @@ name/logo policy still applies to plugins that imply endorsement.
 When debugging, use **Plugins → Plugin console**. Manifest problems appear
 under **Unreadable plugins** with the exact validation error.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

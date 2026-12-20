@@ -15,7 +15,7 @@
     "Documentation example; apply only to a disposable test system image."
   ],
   "author": "EasyDroid contributors",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "target": {
     "abis": [
       "x86_64"

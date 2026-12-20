@@ -88,4 +88,4 @@ translator binaries when sharing it. See
 [`docs/translation-layer.md`](../docs/translation-layer.md) and the licensing
 section of [`docs/aosp12-build.md`](../docs/aosp12-build.md).
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

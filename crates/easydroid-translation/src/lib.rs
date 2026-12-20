@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Install an official libhoudini/libndk archive into the EasyDroid data

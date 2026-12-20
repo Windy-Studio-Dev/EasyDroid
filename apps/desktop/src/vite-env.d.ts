@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 // Vite asset imports (logos, posters) resolve to a URL string.

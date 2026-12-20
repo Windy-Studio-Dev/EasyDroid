@@ -5,13 +5,23 @@ third-party systems. This page is a practical map, not legal advice.
 
 ## This repository
 
-- **Original source** (Tauri app, TypeScript UI, Rust crates,
-  native installer, schemas, docs): **MIT**, see [`LICENSE`](../LICENSE).
+- **Original source** (Tauri app, TypeScript UI, Rust crates, native installer,
+  schemas, docs): **GPL-3.0-or-later**, see [`LICENSE`](../LICENSE) and
+  [`LICENSES/GPL-3.0-or-later.txt`](../LICENSES/GPL-3.0-or-later.txt).
 - **QEMU patch series** under `qemu/patches/`: **GPL-2.0-or-later** (enforced
   by QEMU's license). Patches derived from QEMU code belong here, not in the
-  MIT-licensed tree.
-- **Name and logo**: not licensed as trademarks; forks must rebrand. See
-  [`TRADEMARK.md`](../TRADEMARK.md). MIT covers code, not branding.
+  GPL-3.0-or-later tree.
+- **First-party logo and icon artwork** listed in
+  [`BRAND-ASSETS.md`](../BRAND-ASSETS.md): **CC BY-SA 4.0**, see
+  [`LICENSES/CC-BY-SA-4.0.txt`](../LICENSES/CC-BY-SA-4.0.txt). CC BY-SA 4.0 is
+  compatible with GPLv3 for combined distributions; the artwork keeps its
+  attribution and ShareAlike terms. Third-party logos and marks are excluded.
+- **Name and logo as trademarks**: copyright licenses (GPL-3.0-or-later,
+  CC BY-SA 4.0) do not grant trademark rights. See
+  [`TRADEMARK.md`](../TRADEMARK.md).
+- **Earlier releases**: versions previously published under MIT remain
+  available under their original MIT terms; releases from this change onward
+  are GPL-3.0-or-later.
 
 ## Third-party components
 
@@ -37,16 +47,18 @@ distribute a built `qemu-system-x86_64.exe`, you must:
 - keep the GPL notices and offer equivalent source access for binaries you
   redistribute.
 
-EasyDroid's own code is MIT-licensed, a separate work that invokes QEMU as an
-independent process. MIT and GPL are compatible: you may combine them in a
-distribution, and each component keeps its own license.
+EasyDroid's own code is GPL-3.0-or-later. GPLv3 is compatible with
+GPL-2.0-or-later code: each component keeps its own license and EasyDroid's
+own work is distributed under GPLv3. When QEMU is invoked as an independent
+process the components remain separate works, but a combined distribution must
+still satisfy both licenses and QEMU's corresponding-source obligation above.
 
 ## crosvm
 
 crosvm is BSD-3-Clause licensed. It is the planned long-term replacement for
-QEMU (Windows backend via WHPX). Its permissive license is what allows
-EasyDroid's own code to stay MIT: a WHPX crosvm build has no GPL
-copyleft obligation for the host application.
+QEMU (Windows backend via WHPX). BSD-3-Clause is compatible with GPLv3, so
+EasyDroid's GPL-3.0-or-later host code can use crosvm; crosvm itself stays
+under its own BSD-3-Clause license.
 
 ## ANGLE
 
@@ -76,18 +88,21 @@ terms independently.
 
 ## Contributions
 
-By contributing you agree to license original code under MIT (and
-GPL-2.0-or-later for QEMU patches). Do not submit code you cannot license,
-decompiled proprietary code, or binaries. CI rejects obvious binary additions;
-reviewers check provenance.
+By contributing you agree to license original code under GPL-3.0-or-later
+(and GPL-2.0-or-later for QEMU patches), and original logo/icon artwork under
+CC BY-SA 4.0. Do not submit code you cannot license, decompiled proprietary
+code, or binaries. CI rejects obvious binary additions; reviewers check
+provenance.
 
 ## Trademark summary
 
-The EasyDroid name/logo are reserved for the official project. You may describe
-compatibility and use the name in unmodified official builds, but a modified
-distribution must be renamed. See [`TRADEMARK.md`](../TRADEMARK.md).
+The EasyDroid name and logo are project marks. You may describe compatibility
+and reuse the artwork under CC BY-SA 4.0 with attribution and ShareAlike;
+modified distributions must clearly indicate that they are unofficial and may
+not present themselves as the official EasyDroid build. See
+[`TRADEMARK.md`](../TRADEMARK.md) and [`BRAND-ASSETS.md`](../BRAND-ASSETS.md).
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later
 ## Download manifest (component integrity)
 
 Optional components (the AOSP image set, libhoudini, libndk) are described

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 //! CLI that patches an AOSP x86_64 system image with an ARM native bridge.
 //!

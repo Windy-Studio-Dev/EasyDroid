@@ -16,7 +16,7 @@
 - [ ] `pnpm --dir apps/desktop build`
 - [ ] No proprietary binaries, extracted images, or credentials are included.
 - [ ] New contracts (plugin manifest, patch metadata, report JSON, QEMU args) are documented and schema-checked.
-- [ ] I can license the contribution under MIT (GPL-2.0-or-later for `qemu/` patches).
+- [ ] I can license the contribution under GPL-3.0-or-later (GPL-2.0-or-later for `qemu/` patches; CC BY-SA 4.0 for logo/icon artwork).
 
 ## Notes for reviewers
 

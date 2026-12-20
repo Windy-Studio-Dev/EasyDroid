@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 EasyDroid contributors
 
 //! Repository contract checks for schemas, examples, and patch hashes.
@@ -35,7 +35,7 @@ fn example_patch_hash_matches_metadata() {
         metadata["patch"]["sha256"].as_str().expect("sha256"),
         sha256_hex(&diff)
     );
-    assert_eq!(metadata["license"], "MIT");
+    assert_eq!(metadata["license"], "GPL-3.0-or-later");
 }
 
 #[test]

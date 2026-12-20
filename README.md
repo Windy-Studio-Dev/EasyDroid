@@ -5,7 +5,7 @@
 # EasyDroid
 
 [![CI](https://github.com/Windy-Xiaofei/EasyDroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/EasyDroid/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
 开源的 Android 模拟器，虚拟化后端是 **crosvm**（Windows 上走 WHPX），ANGLE
@@ -111,13 +111,16 @@ crosvm 后端已在实验分支跑通到 `BOOT_COMPLETED`（见 [路线图](docs
 
 ## 许可证
 
-- EasyDroid 源码（应用、界面、Rust crate、脚本与文档）：**MIT**，见
-  [`LICENSE`](LICENSE)。原 GPL-2.0 因虚拟化后端初步转向 crosvm 而恢复为 MIT——
-  crosvm 为 BSD-3-Clause，不再对宿主程序产生 GPL 传染。
+- EasyDroid 第一方源码（应用、界面、Rust crate、脚本与文档）：**GPL-3.0-or-later**，见
+  [`LICENSE`](LICENSE) 与 [`LICENSES/GPL-3.0-or-later.txt`](LICENSES/GPL-3.0-or-later.txt)。
+  此前以 MIT 发布的版本仍可按其原有条款使用。
 - **`qemu/` 及其补丁保留 GPL-2.0-or-later**：QEMU 补丁是 QEMU 的派生作品，
   必须随 QEMU 保持 GPL；本项目分发含 QEMU 的构建时继续履行源码提供义务
   （[`LICENSES/SOURCE-OFFER.txt`](LICENSES/SOURCE-OFFER.txt)）。
-- **名称与 Logo 不作为商标授权**，分支需重命名，见 [`TRADEMARK.md`](TRADEMARK.md)。
+- **第一方 LOGO 与图标美术资源**（`easydroid.svg/.png` 及由其导出的应用图标等）：
+  **CC BY-SA 4.0**，见 [`BRAND-ASSETS.md`](BRAND-ASSETS.md) 与
+  [`LICENSES/CC-BY-SA-4.0.txt`](LICENSES/CC-BY-SA-4.0.txt)。CC 许可不授予商标权；
+  “EasyDroid” 名称/LOGO 作为商标的使用仍见 [`TRADEMARK.md`](TRADEMARK.md)。
 - 第三方组件（QEMU、crosvm、ANGLE、AOSP、Tauri 等）保留各自许可证，见
   [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md) 与
   [`docs/licensing.md`](docs/licensing.md)。
@@ -148,4 +151,4 @@ EasyDroid 站在许多开源项目的肩上，感谢它们的作者与维护者�
 
 本项目的开发过程借助了 **DeepSeek V4.1 Flash** 辅助编码与调试。
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

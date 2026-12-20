@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 EasyDroid contributors
 """Prepare the EasyDroid AOSP 12 device tree for a build.
 

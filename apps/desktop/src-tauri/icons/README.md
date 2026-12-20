@@ -9,7 +9,11 @@
 The PNG/ICO files are generated from the master artwork. Re-export them when the
 brand asset changes; Tauri reads the paths listed in `tauri.conf.json`.
 
-The EasyDroid name and logo are covered by [`TRADEMARK.md`](../../../TRADEMARK.md),
-not by the MIT code license.
+The first-party EasyDroid logo and icon artwork in this directory is licensed
+under CC BY-SA 4.0, not by the GPL code license. See
+[`BRAND-ASSETS.md`](../../../BRAND-ASSETS.md) and
+[`LICENSES/CC-BY-SA-4.0.txt`](../../../LICENSES/CC-BY-SA-4.0.txt). The
+EasyDroid name and logo are also covered by
+[`TRADEMARK.md`](../../../TRADEMARK.md) for trademark-like uses.
 
-SPDX-License-Identifier: MIT for this document; the logo is a trademark asset.
+SPDX-License-Identifier: GPL-3.0-or-later for this document; the artwork is CC BY-SA 4.0.

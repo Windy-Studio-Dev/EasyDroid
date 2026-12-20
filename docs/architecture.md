@@ -31,7 +31,7 @@ flowchart LR
   end
 
   REPORT["Rust report analyzer"]
-  PLUGINS["Plugins (MIT)"]
+  PLUGINS["Plugins (GPL-3.0-or-later)"]
   LAYER["libhoudini / libndk<br/>proprietary, opt-in"]
 
   UI -->|IPC| HOST
@@ -249,4 +249,4 @@ is best effort and is disclosed in the report.
 - Translation installer: official ZIP/HTTPS + SHA-256, allow-listed files.
 - QEMU patch series: `qemu/patches/` (GPL-compatible), applied at build time.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

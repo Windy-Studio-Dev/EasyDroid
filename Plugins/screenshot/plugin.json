@@ -6,6 +6,6 @@
   "entry": "index.js",
   "description": "把模拟器当前画面保存到图片目录，方便分享与排查问题。",
   "author": "EasyDroid",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "permissions": ["emulator_control", "storage_read"]
 }

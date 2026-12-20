@@ -5,7 +5,7 @@
 # EasyDroid
 
 [![CI](https://github.com/Windy-Xiaofei/EasyDroid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Windy-Xiaofei/EasyDroid/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
 An open-source Android emulator: QEMU for virtualization (crosvm as the planned
@@ -110,16 +110,19 @@ it as well.
 
 ## License
 
-- EasyDroid source (app, UI, Rust crates, scripts, docs): **MIT**, see
-  [`LICENSE`](LICENSE). The former GPL-2.0 reverted to MIT as the virtualization
-  backend starts moving to crosvm — crosvm is BSD-3-Clause, which imposes no
-  copyleft on the host application.
+- EasyDroid first-party source (app, UI, Rust crates, scripts, docs):
+  **GPL-3.0-or-later**, see [`LICENSE`](LICENSE) and
+  [`LICENSES/GPL-3.0-or-later.txt`](LICENSES/GPL-3.0-or-later.txt). Releases
+  previously published under MIT remain available under their original terms.
 - **`qemu/` and its patches stay GPL-2.0-or-later**: QEMU patches are derivative
   works of QEMU and must remain GPL; any build that ships QEMU keeps the
   corresponding-source obligation
   ([`LICENSES/SOURCE-OFFER.txt`](LICENSES/SOURCE-OFFER.txt)).
-- The **name and logo are not licensed as trademarks**; forks must be rebranded.
-  See [`TRADEMARK.md`](TRADEMARK.md).
+- **First-party logo and icon artwork** (`easydroid.svg/.png` and the app icons
+  derived from them): **CC BY-SA 4.0**, see [`BRAND-ASSETS.md`](BRAND-ASSETS.md)
+  and [`LICENSES/CC-BY-SA-4.0.txt`](LICENSES/CC-BY-SA-4.0.txt). CC licenses do
+  not grant trademark rights; use of the EasyDroid name/logo as marks is
+  covered by [`TRADEMARK.md`](TRADEMARK.md).
 - Third-party components (QEMU, crosvm, ANGLE, AOSP, Tauri, …) keep their
   own licenses. See [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md)
   and [`docs/licensing.md`](docs/licensing.md).
@@ -156,4 +159,4 @@ use.
 
 Development of this project was assisted by **DeepSeek V4.1 Flash**.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

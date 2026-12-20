@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://easydroid.dev/schema/patch.schema.json",
   "title": "EasyDroid compatibility patch metadata",
-  "description": "patch.json next to a unified diff in patches/<id>/. Only MIT-licensed compatibility material belongs here; proprietary binaries never do.",
+  "description": "patch.json next to a unified diff in patches/<id>/. Only GPL-3.0-or-later compatibility material belongs here; proprietary binaries never do.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "id", "title", "summary", "target", "patch", "license"],
@@ -99,7 +99,7 @@
       "type": "string"
     },
     "license": {
-      "const": "MIT"
+      "const": "GPL-3.0-or-later"
     },
     "upstream": {
       "type": "object",

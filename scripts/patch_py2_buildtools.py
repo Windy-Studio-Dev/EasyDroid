@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Port AOSP 12's fs_config_generator.py from Python 2 to Python 3.
 
 Why this exists

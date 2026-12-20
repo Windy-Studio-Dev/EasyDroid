@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Add the mandatory `caps` key to every path section of a config.fs.
 
 fs_config_generator.py recognises a path section only when all four options are

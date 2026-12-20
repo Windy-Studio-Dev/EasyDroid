@@ -1,13 +1,13 @@
 # Compatibility patches
 
-`patches/` holds MIT-licensed, source-level compatibility patches for
+`patches/` holds GPL-3.0-or-later, source-level compatibility patches for
 applications that misbehave under EasyDroid's translation layer or graphics
 stack. Examples: a `build.prop` property, a wrapper script, a shim library
 source file, or an SELinux policy snippet.
 
 **No proprietary binaries live here.** libhoudini, libndk, Google apps, and
 LineageOS images are never committed. A patch may *target* them, but it must be
-plain text and licensed MIT.
+plain text and licensed GPL-3.0-or-later.
 
 ## Layout
 
@@ -30,7 +30,7 @@ patches/
 - `patch.file`, `patch.format` (`unified-diff`), `patch.basePath`,
   `patch.sha256` – the diff and its pinned hash;
 - `fixes` – observed failure signatures this addresses;
-- `license` – must be `MIT`; patches that cannot be MIT belong outside this
+- `license` – must be `GPL-3.0-or-later`; patches that cannot be GPL-3.0-or-later belong outside this
   directory (for example QEMU GPL patches under [`qemu/patches`](../qemu/patches));
 - `upstream`, `author`, `createdAt`, `notes` – provenance.
 
@@ -53,7 +53,7 @@ When contributing:
    `Get-FileHash patch.patch -Algorithm SHA256` (PowerShell) and put the
    lowercase value in `patch.json`.
 4. Validate metadata against the schema (CI does this automatically).
-5. Confirm you have the right to license the patch under MIT; do not paste
+5. Confirm you have the right to license the patch under GPL-3.0-or-later; do not paste
    decompiled proprietary code.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later

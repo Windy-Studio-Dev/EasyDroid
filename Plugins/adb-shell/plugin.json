@@ -6,6 +6,6 @@
   "entry": "index.js",
   "description": "在设备运行时执行 adb 命令，快速查看设备状态。",
   "author": "EasyDroid",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "permissions": ["emulator_control", "emulator_logs"]
 }

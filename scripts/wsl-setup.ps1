@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 EasyDroid contributors
 #
 # Prepare Windows for the AOSP 12 build: put the WSL2 distro where there is

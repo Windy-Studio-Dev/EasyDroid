@@ -84,6 +84,8 @@ GPL. If you redistribute it, you take on the same obligation to provide the
 corresponding source to your recipients.
 
 Note that the GPL applies to QEMU itself. EasyDroid's own application code is
-MIT-licensed and is a separate work that invokes QEMU as an independent process.
+GPL-3.0-or-later and is a separate work that invokes QEMU as an independent
+process. EasyDroid's first-party logo/icon artwork is CC BY-SA 4.0 (see
+BRAND-ASSETS.md).
 
-SPDX-License-Identifier: MIT for this notice text.
+SPDX-License-Identifier: GPL-3.0-or-later for this notice text.
