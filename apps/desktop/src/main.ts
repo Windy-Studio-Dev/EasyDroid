@@ -9,7 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
 import { icon, type IconName } from "./icons";
 import { t, setLocale, type MessageKey } from "./i18n";
-import { uiSegments, uiSelect, uiSwitch } from "./ui-kit";
+import { uiButton, uiSegments, uiSelect, uiSelectOptions, uiTextInput } from "./ui-kit";
 import { logPanel, startLogPolling, stopLogPolling, setLogKind, copyLog } from "./log-panel";
 import type { VirtualizationStatus, UpdateInfo } from "./types";
 import {
@@ -83,13 +83,14 @@ function on(id: string, type: string, handler: (event: Event) => void): void {
 
 function navButton(id: Tab, name: IconName, labelKey: MessageKey): string {
   const active = state.tab === id;
-  return `<button data-tab="${id}" title="${esc(t(labelKey))}" aria-label="${esc(t(labelKey))}"
-    class="nav-button group relative flex items-center justify-center w-12 h-12 rounded-xl transition-all duration-200
-      ${active ? "is-active" : ""}
-      ${active ? "bg-accent-soft text-accent" : "text-content-muted hover:text-content hover:bg-surface-hover/60 active:scale-95"}">
-    ${active ? '<span class="absolute -left-2 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-full bg-accent"></span>' : ""}
-    ${icon(name, 20)}
-  </button>`;
+  return uiButton({
+    icon: name,
+    iconSize: 20,
+    variant: active ? "primary" : "subtle",
+    className: `nav-button ${active ? "is-active" : ""}`,
+    title: t(labelKey),
+    attrs: `data-tab="${id}"`,
+  });
 }
 
 /**
@@ -109,9 +110,9 @@ function shell(page: string): string {
         ${navButton("instances", "grid", "nav.instances")}
       </nav>
       <div class="mt-auto flex flex-col items-center gap-2">
-        <button class="nav-button" id="btn-sidebar-setup" title="${esc(t("about.setup"))}" aria-label="${esc(t("about.setup"))}">${icon("download", 20)}</button>
-        <button class="nav-button" id="btn-sidebar-settings" title="${esc(t("mgr.settings"))}" aria-label="${esc(t("mgr.settings"))}">${icon("settings", 20)}</button>
-        <button class="nav-button" id="btn-sidebar-about" title="${esc(t("about.title"))}" aria-label="${esc(t("about.title"))}">${icon("about", 20)}</button>
+        ${uiButton({ id: "btn-sidebar-setup", icon: "download", iconSize: 20, variant: "subtle", className: "nav-button", title: t("about.setup") })}
+        ${uiButton({ id: "btn-sidebar-settings", icon: "settings", iconSize: 20, variant: "subtle", className: "nav-button", title: t("mgr.settings") })}
+        ${uiButton({ id: "btn-sidebar-about", icon: "about", iconSize: 20, variant: "subtle", className: "nav-button", title: t("about.title") })}
         <span class="rail-version" title="EasyDroid">v${esc(state.info?.appVersion ?? "")}</span>
       </div>
       <span class="mt-2 w-1.5 h-1.5 rounded-full ${running ? "bg-success" : "bg-content-faint"}"></span>
@@ -167,7 +168,7 @@ function virtualizationBanner(): string {
       <div class="font-medium">${esc(t("virt.rebootTitle"))}</div>
       <div class="text-amber-800/80 mt-0.5">${esc(t("virt.rebootHint"))}</div>
     </div>
-    <button class="btn-primary btn-sm shrink-0" id="btn-reboot">${esc(t("virt.reboot"))}</button>
+    ${uiButton({ id: "btn-reboot", label: t("virt.reboot"), variant: "primary", className: "virt-action-btn" })}
   </div>`;
   }
   const items = v.problems
@@ -182,7 +183,7 @@ function virtualizationBanner(): string {
       <ul class="mt-1 space-y-0.5 list-disc list-inside">${items}</ul>
       ${canFix ? "" : `<div class="text-amber-800/80 mt-1">${esc(t("virt.biosHint"))}</div>`}
     </div>
-    ${canFix ? `<button class="btn-primary btn-sm shrink-0" id="btn-fix-virt">${esc(t("virt.fix"))}</button>` : ""}
+    ${canFix ? uiButton({ id: "btn-fix-virt", label: t("virt.fix"), variant: "primary", className: "virt-action-btn" }) : ""}
   </div>`;
 }
 
@@ -219,57 +220,50 @@ function deviceName(id: string, fallback: string): string {
   return fallback;
 }
 
-function kebabMenu(id: string, name: string): string {
-  return `
-  <details class="device-kebab">
-    <summary aria-label="menu">⋯</summary>
-    <div class="device-menu">
-      <button data-device-action="settings" data-device-id="${esc(id)}">${icon("sliders", 14)}${esc(t("mgr.settings"))}</button>
-      <button data-device-action="clean" data-device-id="${esc(id)}">${icon("folder", 14)}${esc(t("mgr.clean"))}</button>
-      <button data-device-action="rename" data-device-id="${esc(id)}" data-device-name="${esc(name)}">${icon("keyboard", 14)}${esc(t("mgr.rename"))}</button>
-      <button data-device-action="duplicate" data-device-id="${esc(id)}">${icon("copy", 14)}${esc(t("mgr.duplicate"))}</button>
-      <button data-device-action="backup" data-device-id="${esc(id)}">${icon("download", 14)}${esc(t("mgr.backup"))}</button>
-      <button data-device-action="shortcut" data-device-id="${esc(id)}">${icon("monitor", 14)}${esc(t("mgr.shortcut"))}</button>
-      <button class="is-danger" data-device-action="delete" data-device-id="${esc(id)}" data-device-name="${esc(name)}">${icon("trash", 14)}${esc(t("mgr.delete"))}</button>
-    </div>
-  </details>`;
-}
-
 function deviceCard(inst: { id: string; label: string; running: boolean; active?: boolean }): string {
   const cfg = state.info!.config;
   const isDefault = inst.id === "default";
   const running = inst.running;
   const name = deviceName(inst.id, inst.label);
-  const power = isDefault
-    ? running
-      ? `<button class="device-power-btn is-running" id="btn-stop" title="${esc(t("mgr.powerOff"))}">${icon("stop", 18)}</button>`
-      : `<button class="device-power-btn" id="btn-start" title="${esc(t("mgr.powerOn"))}" ${state.busy ? "disabled" : ""}>${icon("play", 18)}</button>`
-    : running
-      ? `<button class="device-power-btn is-running" data-card-stop="${esc(inst.id)}" title="${esc(t("mgr.powerOff"))}">${icon("stop", 18)}</button>`
-      : `<button class="device-power-btn" data-card-start="${esc(inst.id)}" data-card-label="${esc(inst.label)}" title="${esc(t("mgr.powerOn"))}">${icon("play", 18)}</button>`;
+  const gpu = cfg.renderer === "software" ? t("renderer.software") : t("settings.gpuHardware");
+  const power = running
+    ? uiButton({
+        id: isDefault ? "btn-stop" : undefined,
+        attrs: isDefault ? undefined : `data-card-stop="${esc(inst.id)}"`,
+        icon: "stop",
+        iconSize: 16,
+        label: t("devices.stop"),
+        variant: "outline",
+        className: "device-start-btn is-running",
+      })
+    : uiButton({
+        id: isDefault ? "btn-start" : undefined,
+        attrs: isDefault ? undefined : `data-card-start="${esc(inst.id)}" data-card-label="${esc(inst.label)}"`,
+        icon: "play",
+        iconSize: 16,
+        label: state.busy && isDefault ? t("devices.starting") : t("devices.start"),
+        variant: "primary",
+        className: "device-start-btn",
+        disabled: state.busy && isDefault,
+      });
   return `
-  <article class="mumu-device-card ${running ? "is-running" : ""} ${inst.active ? "is-active" : ""}" data-device-name="${esc(name.toLowerCase())}" data-device-id="${esc(inst.id)}">
-    <div class="device-preview">
+  <article class="home-device-card ${running ? "is-running" : ""}" data-device-name="${esc(name.toLowerCase())}" data-device-id="${esc(inst.id)}">
+    <div class="home-device-preview">
       <img src="${windystudioPoster}" alt="" draggable="false" />
-      <span class="device-status-chip ${running ? "is-running" : ""}"><span class="dot ${running ? "dot-running" : "dot-stopped"}"></span>${running ? esc(t("mgr.running")) : esc(t("mgr.stopped"))}</span>
     </div>
-    <div class="device-card-main">
-      <div class="device-card-top">
-        <div class="device-card-title">
-          <label class="device-check"><input type="checkbox" data-device-select-check="${esc(inst.id)}" /></label>
-          <h3>${esc(name)}</h3>
-        </div>
-        <div class="device-card-tools">
-          <span class="device-android-chip">${esc(t("mgr.android"))}</span>
-          ${kebabMenu(inst.id, name)}
-        </div>
+    <div class="home-device-main">
+      <div class="home-device-head">
+        <h2 class="home-device-name">${esc(name)}</h2>
+        <span class="home-device-status ${running ? "is-running" : ""}"><span class="dot ${running ? "dot-running" : "dot-stopped"}"></span>${running ? esc(t("mgr.running")) : esc(t("mgr.stopped"))}</span>
       </div>
-      <div class="device-spec-line">
-        <span>${esc(t("mgr.cpu", { n: cfg.cpuCores }))}</span><i>·</i><span>${esc(t("mgr.ram", { gb: cfg.ramMb / 1024 }))}</span><i>·</i>
-        <span>${esc(t("mgr.res", { res: `${cfg.resolution.width}×${cfg.resolution.height}`, dpi: cfg.resolution.dpi }))}</span>
+      <div class="home-device-specs">
+        <span class="home-spec">${esc(t("mgr.cpu", { n: cfg.cpuCores }))}</span>
+        <span class="home-spec">${esc(t("mgr.ram", { gb: cfg.ramMb / 1024 }))}</span>
+        <span class="home-spec">${esc(t("mgr.res", { res: `${cfg.resolution.width}×${cfg.resolution.height}`, dpi: cfg.resolution.dpi }))}</span>
+        <span class="home-spec">${esc(gpu)}</span>
       </div>
-      <div class="device-power-wrap">
-        <span class="device-power-label">${running ? esc(t("mgr.running")) : esc(t("mgr.stopped"))}${running && state.startedAt && isDefault ? ` · ${uptime()}` : ""}</span>
+      <div class="home-device-actions">
+        <span class="home-device-uptime">${running && state.startedAt && isDefault ? uptime() : ""}</span>
         ${power}
       </div>
     </div>
@@ -278,24 +272,31 @@ function deviceCard(inst: { id: string; label: string; running: boolean; active?
 
 function devicesPage(): string {
   const list = managerInstances();
-  const cards = list.map(deviceCard).join("");
+  const current = list.find((item) => item.id === state.currentInstance) ?? list[0];
+  const options = list.map(
+    (item): [string, string] => [item.id, `${item.label}${item.running ? "" : ` · ${t("mgr.stopped")}`}`],
+  );
+  const env = state.info!.environment;
+  const envOk = env.qemuPresent && env.systemImagePresent;
   return `
   ${state.logOpen ? logPanel() : ""}
-  <header class="mumu-manager-header">
-    <div class="manager-actions">
-      <button class="btn-primary manager-create" id="btn-add">${icon("plus", 15)}${esc(t("mgr.create"))}</button>
-      <button class="btn-ghost btn-sm" id="btn-batch">${icon("grid", 14)}${esc(t("mgr.batch"))}</button>
-      <button class="btn-ghost btn-sm" id="btn-arrange">${icon("move", 14)}${esc(t("mgr.arrange"))}</button>
+  <header class="page-header home-header">
+    <div class="page-heading">
+      <h1 class="page-title">${esc(t("devices.title"))}</h1>
+      <p class="page-subtitle">${esc(envOk ? t("devices.envReady") : t("devices.noImage"))}</p>
     </div>
-    <div class="manager-tools">
-      ${state.virtualization ? `<span class="manager-virt-chip ${state.virtualization.ready ? "is-ready" : ""}" title="${esc(t("virt.notReady"))}"><span class="env-dot"></span>WHPX</span>` : ""}
-      <label class="manager-search">${icon("target", 15)}<input id="manager-search" type="search" placeholder="${esc(t("mgr.search"))}" value="${esc(state.managerSearch)}" /></label>
-      <button class="manager-icon-btn" id="btn-view-toggle" title="${esc(t("mgr.arrange"))}">${icon(state.managerView === "grid" ? "grid" : "reports", 17)}</button>
+    <div class="page-actions">
+      ${uiButton({ id: "btn-configure", icon: "sliders", label: t("mgr.settings"), variant: "subtle", className: "home-action-btn" })}
+      ${uiButton({ id: "btn-add", icon: "plus", label: t("mgr.create"), variant: "primary", className: "home-action-btn" })}
     </div>
   </header>
   ${state.virtualization && !state.virtualization.ready ? virtualizationBanner() : ""}
-  <div class="device-grid ${state.managerView === "list" ? "is-list" : ""}" id="device-grid">${cards}</div>
-  <div class="manager-empty" id="manager-empty" hidden>${icon("devices", 28)}<p>${esc(t("mgr.empty"))}</p><span>${esc(t("mgr.emptyHint"))}</span></div>`;
+  <div class="home-toolbar">
+    <span class="home-instance-label">${esc(t("dashboard.currentInstance"))}</span>
+    ${uiSelect({ attrs: 'id="home-instance-select"', value: state.currentInstance, options, label: t("dashboard.currentInstance"), className: "home-instance-select" })}
+    ${uiButton({ id: "home-new-instance", icon: "plus", label: t("instances.new"), variant: "subtle", className: "home-instance-new" })}
+  </div>
+  <div class="device-grid home-device-grid" id="device-grid">${deviceCard(current)}</div>`;
 }
 
 /**
@@ -334,10 +335,10 @@ function emulatorShell(): string {
         <select id="emulator-instance-select" class="btn-ghost btn-sm" title="${esc(t("emulator.instances"))}">
           ${instanceOptions}
         </select>
-        <button class="btn-ghost btn-sm" id="btn-emulator-new" title="${esc(t("emulator.newInstance"))}">+ ${esc(t("emulator.newInstance"))}</button>
-        <button class="btn-ghost btn-sm" id="btn-emulator-stop-instance" title="${esc(t("emulator.stopInstance"))}">${esc(t("emulator.stopInstance"))}</button>
-        <button class="btn-ghost btn-sm" id="btn-emulator-fit">${icon("monitor", 14)}${esc(t("emulator.fit"))}</button>
-        <button class="btn-ghost btn-sm" id="btn-emulator-detach">${icon("close", 14)}${esc(t("emulator.detach"))}</button>
+        ${uiButton({ id: "btn-emulator-new", icon: "plus", iconSize: 14, label: t("emulator.newInstance"), variant: "subtle", className: "emulator-action-btn" })}
+        ${uiButton({ id: "btn-emulator-stop-instance", label: t("emulator.stopInstance"), variant: "subtle", className: "emulator-action-btn" })}
+        ${uiButton({ id: "btn-emulator-fit", icon: "monitor", iconSize: 14, label: t("emulator.fit"), variant: "subtle", className: "emulator-action-btn" })}
+        ${uiButton({ id: "btn-emulator-detach", icon: "close", iconSize: 14, label: t("emulator.detach"), variant: "subtle", className: "emulator-action-btn" })}
       </div>
     </header>
     <div id="emulator-surface" class="emulator-surface">
@@ -365,8 +366,8 @@ function instancesPage(): string {
         <span class="badge"><span class="dot ${inst.running ? "dot-running" : "dot-stopped"}"></span>${inst.running ? esc(t("instances.running")) : esc(t("instances.stopped"))}</span>
       </div>
       <div class="instance-actions">
-        <button class="btn-primary btn-sm" data-instance-switch="${esc(inst.id)}">${esc(t("instances.switch"))}</button>
-        <button class="btn-ghost btn-sm" data-instance-stop="${esc(inst.id)}">${esc(t("instances.stop"))}</button>
+        ${uiButton({ attrs: `data-instance-switch="${esc(inst.id)}"`, label: t("instances.switch"), variant: "primary", className: "instance-action-btn" })}
+        ${uiButton({ attrs: `data-instance-stop="${esc(inst.id)}"`, label: t("instances.stop"), variant: "outline", className: "instance-action-btn" })}
       </div>
     </article>`,
     )
@@ -378,7 +379,7 @@ function instancesPage(): string {
       <p class="page-subtitle">${esc(t("instances.hint"))}</p>
     </div>
     <div class="page-actions">
-      <button class="btn-primary btn-sm" id="instances-new">${icon("plus", 14)}${esc(t("instances.new"))}</button>
+      ${uiButton({ id: "instances-new", icon: "plus", iconSize: 14, label: t("instances.new"), variant: "primary" })}
     </div>
   </header>
   <div class="instance-grid">${cards}</div>`;
@@ -414,8 +415,13 @@ function settingRow(iconName: IconName, title: string, desc: string, control: st
   </div>`;
 }
 
-function selectControl(key: string, value: string, options: Array<[string, string]>): string {
-  return uiSelect({ attrs: `data-device-select="${esc(key)}"`, value, options });
+function selectControl(
+  key: string,
+  value: string,
+  options: Array<[string, string]>,
+  label = "",
+): string {
+  return uiSelect({ attrs: `data-device-select="${esc(key)}"`, value, options, label });
 }
 
 function settingsTabContent(tab: SettingsTab): string {
@@ -429,17 +435,13 @@ function settingsTabContent(tab: SettingsTab): string {
         { value: "vulkan", label: t("settings.gpuHardware") },
         { value: "software", label: t("renderer.software") },
       ], hardware))}
-      ${settingRow("sliders", t("settings.perfMode"), "", selectControl("performanceMode", dp.performanceMode, [
-        ["balanced", t("settings.modeBalanced")],
-        ["high", t("settings.modeHigh")],
-        ["save", t("settings.modeSave")],
-      ]))}
-      ${settingRow("sliders", t("settings.cpuMemory"), "", `<div class="mumu-stepper-pair">${dashboardStepper("cpu_cores", cfg.cpuCores ?? 4, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores"))}${dashboardStepper("memory_mb", cfg.ramMb ?? 4096, 1024, 16384, 512, "MB")}</div>`)}
+      ${settingRow("sliders", t("config.cores"), t("settings.cpuCoresHint"), dashboardStepper("cpu_cores", cfg.cpuCores ?? 4, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores")))}
+      ${settingRow("sliders", t("config.ram"), t("settings.memoryHint"), dashboardStepper("memory_mb", cfg.ramMb ?? 4096, 1024, 16384, 512, "MB"))}
     `;
   }
   if (tab === "display") {
     return `
-      ${settingRow("monitor", t("settings.resolution"), "", uiSegments("resolution", [
+      ${settingRow("monitor", t("settings.resolution"), t("settings.resolutionHint"), uiSegments("resolution", [
         { value: "1280x720", label: "1280×720" },
         { value: "1024x576", label: "1024×576" },
         { value: "1600x900", label: "1600×900" },
@@ -452,22 +454,27 @@ function settingsTabContent(tab: SettingsTab): string {
     ${settingRow("settings", t("settings.language"), "", uiSegments("locale", [{ value: "zh", label: "简体中文" }, { value: "en", label: "English" }], prefs.locale))}
     ${settingRow("settings", t("settings.theme"), "", uiSegments("theme", [{ value: "system", label: t("settings.themeSystem") }, { value: "dark", label: t("settings.themeDark") }, { value: "light", label: t("settings.themeLight") }], prefs.theme))}
     ${settingRow("settings", t("settings.style"), t("settings.styleHint"), uiSegments("style", [{ value: "auto", label: t("settings.styleAuto") }, { value: "material", label: "Material" }, { value: "fluent", label: "Fluent" }, { value: "liquid", label: t("settings.styleLiquid") }], prefs.style))}
-    ${settingRow("settings", t("settings.timezone"), "", selectControl("timezone", dp.timezone, [["Asia/Shanghai", t("settings.tzChina")], ["UTC", t("settings.tzUtc")]]))}
-    ${settingRow("plug", t("config.adbEnabled"), t("config.adbEnabledHint"), uiSwitch("data-adb-toggle", cfg.adbEnabled))}
+    ${settingRow("settings", t("settings.timezone"), "", selectControl("timezone", dp.timezone, [["Asia/Shanghai", t("settings.tzChina")], ["UTC", t("settings.tzUtc")]], t("settings.timezone")))}
   `;
 }
 function configModal(): string {
   const active = SETTINGS_TABS.find((tab) => tab.id === state.settingsTab) ?? SETTINGS_TABS[0];
-  const tabs = SETTINGS_TABS.map(
-    (tab) =>
-      `<button class="mumu-settings-tab ${tab.id === active.id ? "is-active" : ""}" data-settings-tab="${esc(tab.id)}">${icon(tab.icon, 15)}<span>${esc(t(tab.key))}</span></button>`,
+  const tabs = SETTINGS_TABS.map((tab) =>
+    uiButton({
+      icon: tab.icon,
+      iconSize: 15,
+      label: t(tab.key),
+      variant: tab.id === active.id ? "primary" : "subtle",
+      className: `mumu-settings-tab ${tab.id === active.id ? "is-active" : ""}`,
+      attrs: `data-settings-tab="${esc(tab.id)}"`,
+    }),
   ).join("");
   return `
   <div class="modal-backdrop mumu-modal-backdrop" id="modal-backdrop">
     <div class="mumu-settings-modal" role="dialog" aria-label="${esc(t("mgr.settingsTitle"))}">
       <header class="mumu-settings-header">
         <span class="mumu-settings-title">${esc(t("mgr.settingsTitle"))}</span>
-        <button class="icon-btn" id="cfg-close" aria-label="${esc(t("common.close"))}">${icon("close", 16)}</button>
+        ${uiButton({ id: "cfg-close", icon: "close", iconSize: 16, variant: "subtle", title: t("common.close"), className: "ui-icon-btn" })}
       </header>
       <div class="mumu-settings-layout">
         <nav class="mumu-settings-nav">${tabs}</nav>
@@ -495,23 +502,29 @@ function aboutModal(): string {
     <div class="mumu-about-modal" role="dialog" aria-label="${esc(t("about.title"))}">
       <header class="mumu-settings-header">
         <span class="mumu-settings-title">${esc(t("about.title"))}</span>
-        <button class="icon-btn" id="about-close" aria-label="${esc(t("common.close"))}">${icon("close", 16)}</button>
+        ${uiButton({ id: "about-close", icon: "close", iconSize: 16, variant: "subtle", title: t("common.close"), className: "ui-icon-btn" })}
       </header>
       <div class="mumu-about-body">
         <img class="mumu-about-logo" src="${windystudioLogo}" alt="" />
         <div class="mumu-about-name">Easy<span>Droid</span></div>
         <div class="mumu-about-version">${esc(t("about.version"))} ${esc(state.info?.appVersion ?? "")}</div>
         <div class="mumu-about-update-text">${esc(updateText)}</div>
-        <button class="btn-primary btn-sm" id="about-check-update" ${state.aboutChecking ? "disabled" : ""}>
-          ${icon("refresh", 14)}${esc(state.aboutChecking ? t("about.checking") : t("about.checkUpdate"))}
-        </button>
-        <button class="btn-ghost btn-sm" id="about-setup">${icon("download", 14)}${esc(t("about.setup"))}</button>
-        ${u?.available ? `<button class="btn-ghost btn-sm" id="btn-open-release">${esc(t("update.download"))}</button>` : ""}
+        ${uiButton({
+          id: "about-check-update",
+          icon: "refresh",
+          iconSize: 14,
+          label: state.aboutChecking ? t("about.checking") : t("about.checkUpdate"),
+          variant: "primary",
+          className: "about-action-btn",
+          disabled: state.aboutChecking,
+        })}
+        ${uiButton({ id: "about-setup", icon: "download", iconSize: 14, label: t("about.setup"), variant: "outline", className: "about-action-btn" })}
+        ${u?.available ? uiButton({ id: "btn-open-release", label: t("update.download"), variant: "outline", className: "about-action-btn" }) : ""}
         <div class="mumu-about-links">
-          <button data-about-link="website">${esc(t("about.website"))}</button>
-          <button data-about-link="repo">${esc(t("about.repo"))}</button>
-          <button data-about-link="issue">${esc(t("about.issue"))}</button>
-          <button id="about-plugins">${esc(t("about.plugins"))}</button>
+          ${uiButton({ attrs: 'data-about-link="website"', label: t("about.website"), variant: "subtle", className: "about-link-btn" })}
+          ${uiButton({ attrs: 'data-about-link="repo"', label: t("about.repo"), variant: "subtle", className: "about-link-btn" })}
+          ${uiButton({ attrs: 'data-about-link="issue"', label: t("about.issue"), variant: "subtle", className: "about-link-btn" })}
+          ${uiButton({ id: "about-plugins", label: t("about.plugins"), variant: "subtle", className: "about-link-btn" })}
         </div>
       </div>
     </div>
@@ -525,7 +538,7 @@ function renameModal(): string {
     <form class="mumu-rename-modal" id="rename-form">
       <h2 class="mumu-settings-heading">${esc(t("mgr.rename"))}</h2>
       <p class="mumu-rename-hint">${esc(t("mgr.renamePrompt"))}</p>
-      <input class="input mumu-input" id="rename-input" value="${esc(target.name)}" autocomplete="off" />
+      ${uiTextInput({ attrs: 'id="rename-input" autocomplete="off"', value: target.name })}
       <div class="mumu-rename-actions">
         <button type="button" class="btn-ghost" id="rename-cancel">${esc(t("config.cancel"))}</button>
         <button type="submit" class="btn-primary" id="rename-save">${esc(t("config.save"))}</button>
@@ -1188,6 +1201,7 @@ function renderShell(): void {
   if (state.configOpen) root.insertAdjacentHTML("beforeend", configModal());
   if (state.aboutOpen) root.insertAdjacentHTML("beforeend", aboutModal());
   if (state.renameTarget) root.insertAdjacentHTML("beforeend", renameModal());
+  primeMaterialSelects();
 
   const scroller = root.querySelector<HTMLElement>(".page-scroll");
   if (scroller && previousScroll > 0) scroller.scrollTop = previousScroll;
@@ -1229,6 +1243,14 @@ function renderShell(): void {
   if (state.aboutOpen) attachAbout();
   if (state.renameTarget) attachRename();
   if (state.embedded) attachEmulatorShell();
+}
+
+/** Material's outlined select does not pick up a preselected option until asked. */
+function primeMaterialSelects(): void {
+  root.querySelectorAll<HTMLElement>("md-outlined-select").forEach((el) => {
+    const select = el as unknown as { updateValueAndDisplayText?: () => void };
+    select.updateValueAndDisplayText?.();
+  });
 }
 
 async function loadInfo(): Promise<void> {
@@ -1479,6 +1501,9 @@ function attachEmulatorShell(): void {
 }
 
 async function refreshInstanceList(): Promise<void> {
+  const snapshot = `${state.currentInstance}|${state.instances
+    .map((instance) => `${instance.id}:${instance.label}:${instance.running}:${instance.active}`)
+    .join("|")}`;
   try {
     state.instances = await api.listEmulatorInstances();
     const active = state.instances.find((instance) => instance.active);
@@ -1487,14 +1512,37 @@ async function refreshInstanceList(): Promise<void> {
     // The toolbar still shows the default entry when the list is unavailable.
     return;
   }
-  const options = state.instances
-    .map(
-      (instance) =>
-        `<option value="${esc(instance.id)}"${instance.id === state.currentInstance ? " selected" : ""}>${esc(instance.label)}${instance.running ? "" : " · off"}</option>`,
-    )
-    .join("");
-  root.querySelectorAll<HTMLSelectElement>("#emulator-instance-select, #home-instance-select").forEach((select) => {
-    select.innerHTML = options;
+  const next = `${state.currentInstance}|${state.instances
+    .map((instance) => `${instance.id}:${instance.label}:${instance.running}:${instance.active}`)
+    .join("|")}`;
+  if (next !== snapshot) {
+    // The Home card and its instance selector are rendered from state.
+    renderShell();
+    return;
+  }
+  const list = state.instances.length
+    ? state.instances
+    : [{ id: "default", label: "Primary", running: !!state.info?.emulator.running, active: true }];
+  const choices = list.map(
+    (instance): [string, string] => [
+      instance.id,
+      `${instance.label}${instance.running ? "" : ` · ${t("mgr.stopped")}`}`,
+    ],
+  );
+  root.querySelectorAll<HTMLElement>("#emulator-instance-select, #home-instance-select").forEach((el) => {
+    if (el instanceof HTMLSelectElement) {
+      el.innerHTML = list
+        .map(
+          (instance) =>
+            `<option value="${esc(instance.id)}"${instance.id === state.currentInstance ? " selected" : ""}>${esc(instance.label)}${instance.running ? "" : " · off"}</option>`,
+        )
+        .join("");
+      el.value = state.currentInstance;
+      return;
+    }
+    el.innerHTML = uiSelectOptions(choices, state.currentInstance);
+    (el as unknown as { value: string }).value = state.currentInstance;
+    primeMaterialSelects();
   });
 }
 

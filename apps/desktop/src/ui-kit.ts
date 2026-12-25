@@ -38,8 +38,14 @@ function fluent(): boolean {
   return kitStyle() === "fluent";
 }
 
+/** Bare icon markup (no library slot semantics). */
 export function uiIcon(name: IconName, size = 16): string {
   return `<span class="ui-ico" aria-hidden="true">${icon(name, size)}</span>`;
+}
+
+/** Icon placed in the right library slot: Fluent uses `start`, Material `icon`. */
+function uiSlotIcon(name: IconName, size: number): string {
+  return `<span slot="${fluent() ? "start" : "icon"}" class="ui-ico" aria-hidden="true">${icon(name, size)}</span>`;
 }
 
 export function uiButton(o: {
@@ -57,7 +63,7 @@ export function uiButton(o: {
   const cls = ["ui-btn", `ui-btn-${variant}`, o.className ?? ""].filter(Boolean).join(" ");
   const id = o.id ? `id="${esc(o.id)}"` : "";
   const label = o.label ? `<span class="ui-btn-label">${esc(o.label)}</span>` : "";
-  const ico = o.icon ? uiIcon(o.icon, o.iconSize ?? 16) : "";
+  const ico = o.icon ? uiSlotIcon(o.icon, o.iconSize ?? 16) : "";
   const extra = `${o.attrs ?? ""} ${o.disabled ? "disabled" : ""} ${o.title ? `title="${esc(o.title)}"` : ""} aria-label="${esc(o.title ?? o.label ?? "")}"`.trim();
   if (fluent()) {
     const appearance = variant === "primary" ? "primary" : variant === "outline" ? "outline" : "subtle";
@@ -80,6 +86,24 @@ export function switchValue(el: HTMLElement): boolean {
   return Boolean(anyEl.checked ?? anyEl.selected);
 }
 
+/** Inner option markup for a library select (used by dynamic instance lists). */
+export function uiSelectOptions(options: Array<[string, string]>, value: string): string {
+  if (fluent()) {
+    return options
+      .map(
+        ([v, label]) =>
+          `<fluent-option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(label)}</fluent-option>`,
+      )
+      .join("");
+  }
+  return options
+    .map(
+      ([v, label]) =>
+        `<md-select-option value="${esc(v)}" ${v === value ? "selected" : ""}><div slot="headline">${esc(label)}</div></md-select-option>`,
+    )
+    .join("");
+}
+
 /** Style-aware select. Options are [value, label] pairs. */
 export function uiSelect(o: {
   attrs: string;
@@ -90,18 +114,9 @@ export function uiSelect(o: {
 }): string {
   const cls = `ui-select ${o.className ?? ""}`;
   if (fluent()) {
-    const options = o.options
-      .map(([value, label]) => `<fluent-option value="${esc(value)}">${esc(label)}</fluent-option>`)
-      .join("");
-    return `<fluent-dropdown class="${cls}" ${o.attrs} value="${esc(o.value)}">${options}</fluent-dropdown>`;
+    return `<fluent-dropdown class="${cls}" ${o.attrs} value="${esc(o.value)}" appearance="outline">${uiSelectOptions(o.options, o.value)}</fluent-dropdown>`;
   }
-  const options = o.options
-    .map(
-      ([value, label]) =>
-        `<md-select-option value="${esc(value)}"><div slot="headline">${esc(label)}</div></md-select-option>`,
-    )
-    .join("");
-  return `<md-outlined-select class="${cls}" ${o.attrs} value="${esc(o.value)}" label="${esc(o.label ?? "")}">${options}</md-outlined-select>`;
+  return `<md-outlined-select class="${cls}" ${o.attrs} value="${esc(o.value)}" label="${esc(o.label ?? "")}">${uiSelectOptions(o.options, o.value)}</md-outlined-select>`;
 }
 
 export function uiTextInput(o: {

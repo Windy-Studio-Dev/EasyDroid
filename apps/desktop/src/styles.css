@@ -141,7 +141,7 @@
 
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5
-           text-[13px] font-medium transition-all duration-200 select-none
+           text-[13px] font-medium transition-colors duration-150 select-none
            disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.97];
   }
 
@@ -169,7 +169,7 @@
 
   .icon-btn {
     @apply inline-flex items-center justify-center w-8 h-8 rounded-lg text-content-muted
-           transition-all duration-200 hover:text-content hover:bg-surface-hover
+           transition-colors duration-150 hover:text-content hover:bg-surface-hover
            active:scale-95;
   }
 
@@ -179,7 +179,7 @@
 
   .input {
     @apply w-full bg-surface-base border border-surface-border rounded-lg px-3 py-2
-           text-[13px] text-content transition-all duration-200 outline-none
+           text-[13px] text-content transition-colors duration-150 outline-none
            placeholder:text-content-faint;
   }
 
@@ -431,7 +431,7 @@
   color: rgb(var(--content-faint));
   background: linear-gradient(160deg, rgb(var(--surface-hover)), rgb(var(--surface-sunken)));
   border: 1px solid rgb(var(--surface-border));
-  transition: all 0.25s ease;
+  transition: border-color 150ms ease, color 150ms ease;
 }
 
 .device-badge-on {
@@ -2191,3 +2191,255 @@ body {
 .device-menu, .mumu-about-modal, .mumu-rename-modal { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2) !important; }
 .manager-icon-btn, .device-settings-quick { background: rgb(var(--surface-base) / 0.8); }
 .device-badge { transition: none !important; }
+
+/* ======================= Component-library integration ======================= */
+
+/* Material 3 reads its colours from these design tokens. Mapping the app
+   palette here keeps every md-* component in the active light/dark theme. */
+:root {
+  --md-sys-color-primary: rgb(var(--accent));
+  --md-sys-color-on-primary: rgb(var(--accent-contrast));
+  --md-sys-color-primary-container: rgb(var(--accent) / 0.14);
+  --md-sys-color-on-primary-container: rgb(var(--accent));
+  --md-sys-color-secondary-container: rgb(var(--surface-hover));
+  --md-sys-color-on-secondary-container: rgb(var(--content));
+  --md-sys-color-surface: rgb(var(--surface-card));
+  --md-sys-color-surface-container: rgb(var(--surface-card));
+  --md-sys-color-surface-container-high: rgb(var(--surface-hover));
+  --md-sys-color-surface-container-highest: rgb(var(--surface-hover));
+  --md-sys-color-surface-variant: rgb(var(--surface-hover));
+  --md-sys-color-on-surface: rgb(var(--content));
+  --md-sys-color-on-surface-variant: rgb(var(--content-muted));
+  --md-sys-color-outline: rgb(var(--surface-border-strong));
+  --md-sys-color-outline-variant: rgb(var(--surface-border));
+  --md-sys-color-background: rgb(var(--surface-base));
+  --md-sys-color-on-background: rgb(var(--content));
+  --md-sys-color-surface-tint: rgb(var(--accent));
+}
+
+/* Material 3 button density through the components' own size tokens. */
+md-filled-button {
+  --md-filled-button-container-height: 32px;
+  --md-filled-button-label-text-size: 12.5px;
+  --md-filled-button-label-text-weight: 600;
+  --md-filled-button-icon-size: 16px;
+  --md-filled-button-leading-space: 12px;
+  --md-filled-button-trailing-space: 12px;
+  --md-filled-button-with-leading-icon-leading-space: 10px;
+  --md-filled-button-with-leading-icon-trailing-space: 12px;
+  --md-filled-button-container-elevation: 0;
+  --md-filled-button-hover-container-elevation: 0;
+  --md-filled-button-focus-container-elevation: 0;
+  --md-filled-button-pressed-container-elevation: 0;
+}
+md-outlined-button {
+  --md-outlined-button-container-height: 32px;
+  --md-outlined-button-label-text-size: 12.5px;
+  --md-outlined-button-label-text-weight: 600;
+  --md-outlined-button-icon-size: 16px;
+  --md-outlined-button-leading-space: 12px;
+  --md-outlined-button-trailing-space: 12px;
+  --md-outlined-button-with-leading-icon-leading-space: 10px;
+  --md-outlined-button-with-leading-icon-trailing-space: 12px;
+  --md-outlined-button-label-text-color: rgb(var(--content));
+  --md-outlined-button-hover-label-text-color: rgb(var(--content));
+  --md-outlined-button-focus-label-text-color: rgb(var(--content));
+  --md-outlined-button-pressed-label-text-color: rgb(var(--content));
+  --md-outlined-button-outline-color: rgb(var(--surface-border-strong));
+}
+md-text-button {
+  --md-text-button-container-height: 32px;
+  --md-text-button-label-text-size: 12.5px;
+  --md-text-button-label-text-weight: 600;
+  --md-text-button-icon-size: 16px;
+  --md-text-button-leading-space: 10px;
+  --md-text-button-trailing-space: 10px;
+  --md-text-button-with-leading-icon-leading-space: 8px;
+  --md-text-button-with-leading-icon-trailing-space: 10px;
+}
+
+/* Subtle library buttons stay quiet until hovered. */
+md-text-button.ui-btn-subtle {
+  --md-text-button-label-text-color: rgb(var(--content-muted));
+  --md-text-button-hover-label-text-color: rgb(var(--content));
+  --md-text-button-focus-label-text-color: rgb(var(--content));
+  --md-text-button-pressed-label-text-color: rgb(var(--content));
+  --md-text-button-hover-state-layer-color: rgb(var(--surface-hover));
+}
+
+/* Fluent buttons are painted with the app tokens so light/dark both work. */
+fluent-button.ui-btn {
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgb(var(--content));
+  border-color: rgb(var(--surface-border));
+  background: transparent;
+}
+fluent-button.ui-btn:hover {
+  background: rgb(var(--surface-hover));
+  color: rgb(var(--content));
+  border-color: rgb(var(--surface-border));
+}
+fluent-button.ui-btn-primary {
+  background: rgb(var(--accent));
+  color: rgb(var(--accent-contrast));
+  border-color: transparent;
+}
+fluent-button.ui-btn-primary:hover {
+  background: rgb(var(--accent-hover));
+  color: rgb(var(--accent-contrast));
+  border-color: transparent;
+}
+fluent-button.ui-btn-outline {
+  background: transparent;
+  color: rgb(var(--content));
+  border-color: rgb(var(--surface-border));
+}
+fluent-button.ui-btn-subtle {
+  background: transparent;
+  color: rgb(var(--content-muted));
+  border-color: transparent;
+}
+
+/* Shared bits for both library renders. */
+.ui-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 0;
+}
+.ui-ico svg { display: block; }
+.ui-btn-label { white-space: nowrap; }
+.ui-btn { vertical-align: middle; }
+.ui-select { display: inline-flex; }
+.ui-segments { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ui-segment { min-width: 0; }
+
+/* Icon-only library buttons (modal close etc). */
+.ui-icon-btn {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  border-radius: 8px;
+}
+md-text-button.ui-icon-btn {
+  --md-text-button-leading-space: 0;
+  --md-text-button-trailing-space: 0;
+  --md-text-button-with-leading-icon-leading-space: 0;
+  --md-text-button-with-leading-icon-trailing-space: 0;
+  --md-text-button-label-text-color: rgb(var(--content-muted));
+}
+
+/* Sidebar navigation: every button is a library control, sized to the rail. */
+.nav-button {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 44px !important;
+  height: 44px !important;
+  padding: 0 !important;
+  border-radius: 14px !important;
+}
+.nav-button .ui-btn-label { display: none; }
+md-filled-button.nav-button { --md-filled-button-with-leading-icon-leading-space: 0; --md-filled-button-with-leading-icon-trailing-space: 0; }
+md-text-button.nav-button {
+  --md-text-button-leading-space: 0;
+  --md-text-button-trailing-space: 0;
+  --md-text-button-with-leading-icon-leading-space: 0;
+  --md-text-button-with-leading-icon-trailing-space: 0;
+  --md-text-button-label-text-color: rgb(var(--content-muted));
+}
+
+/* Simplified Home: one device card, one instance selector, one summary line. */
+.home-header { align-items: center; }
+.home-action-btn { min-width: 0; }
+.home-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.home-instance-label { font-size: 12px; font-weight: 600; color: rgb(var(--content-muted)); }
+.home-instance-select { width: 210px; }
+.home-device-grid { display: block; max-width: 860px; }
+.home-device-card {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid rgb(var(--surface-border));
+  border-radius: 16px;
+  background: rgb(var(--surface-card));
+}
+.home-device-preview { min-height: 190px; background: #0c0e14; }
+.home-device-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.home-device-main { display: flex; flex-direction: column; min-width: 0; padding: 22px 24px; }
+.home-device-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.home-device-name { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; color: rgb(var(--content)); }
+.home-device-status {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px; border-radius: 999px;
+  border: 1px solid rgb(var(--surface-border));
+  font-size: 11.5px; font-weight: 600; color: rgb(var(--content-muted));
+  white-space: nowrap;
+}
+.home-device-status.is-running { color: rgb(var(--success)); border-color: rgb(var(--success) / 0.35); }
+.home-device-status .dot { width: 6px; height: 6px; }
+.home-device-specs { display: flex; flex-wrap: wrap; gap: 7px; margin: 14px 0 18px; }
+.home-spec {
+  padding: 4px 10px; border-radius: 999px;
+  border: 1px solid rgb(var(--surface-border));
+  background: rgb(var(--surface-base));
+  font-size: 12px; color: rgb(var(--content-muted)); white-space: nowrap;
+}
+.home-device-actions { display: flex; align-items: center; gap: 12px; margin-top: auto; }
+.home-device-uptime { margin-right: auto; font-size: 12px; color: rgb(var(--content-muted)); font-variant-numeric: tabular-nums; }
+.device-start-btn { min-width: 104px; }
+md-filled-button.device-start-btn, md-outlined-button.device-start-btn { --md-filled-button-container-height: 36px; --md-outlined-button-container-height: 36px; }
+fluent-button.device-start-btn { min-height: 36px; }
+
+/* Settings modal tabs / rows with library controls. */
+.mumu-settings-tab { width: 100%; justify-content: flex-start !important; }
+.mumu-settings-tab .ui-btn-label { flex: 1; text-align: left; }
+.mumu-settings-tab.ui-btn-primary { box-shadow: none; }
+.mumu-setting-control .ui-segments { justify-content: flex-end; }
+.mumu-setting-control .ui-segment { padding-inline: 10px; }
+.mumu-setting-control md-outlined-select { min-width: 190px; }
+.mumu-setting-control fluent-dropdown { min-width: 190px; }
+.mumu-settings-foot { margin-top: 16px; }
+
+/* About modal action/link buttons are library buttons too. */
+.about-action-btn { min-width: 120px; }
+.about-link-btn { --md-text-button-label-text-size: 11.5px; min-height: 28px; min-width: 0; }
+fluent-button.about-link-btn { min-height: 28px; font-size: 11.5px; }
+
+/* Performance: kill every remaining costly blur in the non-Liquid themes
+   (legacy theme layers still declare some). Liquid Glass keeps a small blur. */
+:root:not([data-style="liquid"]),
+:root:not([data-style="liquid"]) *,
+:root:not([data-style="liquid"]) *::before,
+:root:not([data-style="liquid"]) *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+:root[data-style="liquid"] *,
+:root[data-style="liquid"] *::before,
+:root[data-style="liquid"] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+:root[data-style="liquid"] .app-rail,
+:root[data-style="liquid"] .card,
+:root[data-style="liquid"] .mumu-settings-modal,
+:root[data-style="liquid"] .mumu-about-modal,
+:root[data-style="liquid"] .mumu-rename-modal {
+  -webkit-backdrop-filter: blur(12px) saturate(1.25) !important;
+  backdrop-filter: blur(12px) saturate(1.25) !important;
+}

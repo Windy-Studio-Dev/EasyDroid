@@ -792,7 +792,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "easydroid-core"
-version = "0.1.0"
+version = "0.2.0-alpha"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "easydroid-desktop"
-version = "0.1.0"
+version = "0.2.0-alpha"
 dependencies = [
  "easydroid-core",
  "easydroid-images",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "easydroid-image-patcher"
-version = "0.1.0"
+version = "0.2.0-alpha"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "easydroid-images"
-version = "0.1.0"
+version = "0.2.0-alpha"
 dependencies = [
  "serde",
  "serde_json",
@@ -847,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "easydroid-plugin"
-version = "0.1.0"
+version = "0.2.0-alpha"
 dependencies = [
  "semver",
  "serde",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "easydroid-qemu-build"
-version = "0.1.0"
+version = "0.2.0-alpha"
 dependencies = [
  "sha2 0.10.9",
  "time",
@@ -866,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "easydroid-reports"
-version = "0.1.0"
+version = "0.2.0-alpha"
 dependencies = [
  "easydroid-plugin",
  "regex",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "easydroid-translation"
-version = "0.1.0"
+version = "0.2.0-alpha"
 dependencies = [
  "serde",
  "serde_json",
