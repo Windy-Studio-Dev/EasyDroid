@@ -1,0 +1,5 @@
+rm /bin/easydroid-reinput.sh
+write /mnt/d/easydroid/scripts/easydroid-reinput.sh /bin/easydroid-reinput.sh
+sif /bin/easydroid-reinput.sh mode 0100755
+sif /bin/easydroid-reinput.sh uid 0
+sif /bin/easydroid-reinput.sh gid 0

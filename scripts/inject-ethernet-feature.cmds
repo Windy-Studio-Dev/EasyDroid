@@ -1,0 +1,5 @@
+mkdir /etc/permissions
+write /mnt/d/easydroid/scripts/android.hardware.ethernet.xml /etc/permissions/android.hardware.ethernet.xml
+sif /etc/permissions/android.hardware.ethernet.xml mode 0100644
+sif /etc/permissions/android.hardware.ethernet.xml uid 0
+sif /etc/permissions/android.hardware.ethernet.xml gid 0
