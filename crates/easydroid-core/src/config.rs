@@ -232,7 +232,11 @@ impl StorageConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            ram_mb: 4096,
+            // 3072 MiB was verified twice on 2026-12-26 (hardware Vulkan, Launcher
+            // focus OK, 0 RenderThread SEGV); 4096 showed 8 SEGV_ACCERR in the
+            // same configuration. Keep the lower default until the ASG-ring bug
+            // is fixed.
+            ram_mb: 3072,
             cpu_cores: 4,
             resolution: Resolution::default(),
             renderer: RendererKind::default(),
