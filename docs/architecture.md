@@ -1,14 +1,14 @@
 # Architecture
 
 EasyDroid is a cross-platform-oriented Android emulator stack. The first target
-is Windows x86_64, combining QEMU/WHPX as the virtual machine, ANGLE as the
+is Windows x86_64, combining crosvm/WHPX as the virtual machine, ANGLE as the
 OpenGL ES renderer, an AOSP 12 guest, and a Rust + Tauri desktop shell. The
 accelerator, renderer, and host layer are kept replaceable so additional hosts
 can be supported later. An optional proprietary ARM translation layer is
 installed separately.
 
 > Status: the shell, plugin runtime, native report analyzer, patch schema and
-> in-app component installer are implemented. The QEMU/ANGLE/AOSP boot
+> in-app component installer are implemented. The crosvm/ANGLE/AOSP boot
 > path is being brought up and is intentionally marked experimental.
 
 ## Components
@@ -21,7 +21,7 @@ flowchart LR
   end
 
   subgraph Runtime["Runtime"]
-    QEMU["QEMU<br/>WHPX (current) / replaceable accelerator"]
+QEMU["crosvm<br/>WHPX (primary backend)"]
     ANGLE["ANGLE<br/>EGL / GLES"]
   end
 

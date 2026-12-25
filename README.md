@@ -11,8 +11,7 @@
 开源的 Android 模拟器，虚拟化后端是 **crosvm**（Windows 上走 WHPX），ANGLE
 负责 OpenGL ES 渲染，AOSP 12 作为系统，按键映射参照 MuMu 的交互。
 
-> crosvm 正在替代 QEMU 成为唯一后端：宿主程序、设备树、镜像与图形栈都已围绕
-> crosvm 重建。仓库里的 `qemu/` 目录只保留历史补丁，不再参与构建。
+EasyDroid 的虚拟化后端是 crosvm；仓库里的 `qemu/` 目录只保留历史补丁，不再参与构建。
 
 [English](README.en.md) · [文档](docs/README.md) · [路线图](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md)
 
@@ -132,10 +131,6 @@ EasyDroid 站在许多开源项目的肩上，感谢它们的作者与维护者�
 
 - **[crosvm](https://crosvm.dev/)** — 当前虚拟化后端（BSD-3-Clause），Windows 上通过 WHPX 运行。
 
-- **[Google Android Emulator](https://developer.android.com/studio/run/emulator)** — 其 QEMU
-  分支是当前唯一能在 WHPX 下启动这些镜像的实现。
-- **[QEMU QMP](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)** — adb 关闭时，
-  按键与触摸经由 QEMU 监视器的 `input-send-event` 注入虚拟键盘/平板。
 - **[ANGLE](https://github.com/google/angle)** — 把 OpenGL ES 翻译到 Direct3D。
 - **[AOSP](https://source.android.com/)** — 系统基底。系统镜像由本项目自己的
   **[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid)** 设备树构建维护。

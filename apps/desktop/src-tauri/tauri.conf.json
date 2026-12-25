@@ -36,7 +36,7 @@
     ],
     "category": "DeveloperTool",
     "shortDescription": "开源的 Android 模拟器（Windows x86_64）",
-    "longDescription": "EasyDroid 在 Windows 上用 QEMU/WHPX 运行 Android，内置 ARM 转译层（libndk / houdini，按 CPU 自动选择），支持 MuMu 风格的按键映射与独立窗口运行应用。",
+    "longDescription": "EasyDroid 在 Windows 上用 crosvm/WHPX 运行 Android，内置 ARM 转译层（libndk / houdini，按 CPU 自动选择），支持 MuMu 风格的按键映射与独立窗口运行应用。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

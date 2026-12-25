@@ -8,11 +8,9 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
-An open-source Android emulator: QEMU for virtualization (crosvm as the planned
-successor), ANGLE for OpenGL ES rendering, AOSP 12 as the guest, the device
-shown directly in the emulator's **own window**, and a MuMu-style key-mapping
-overlay. The adb channel can be switched on or off; with adb off, input is
-injected through QEMU's QMP monitor.
+An open-source Android emulator powered by **crosvm** (WHPX on Windows), ANGLE
+for OpenGL ES rendering, AOSP 12 as the guest, the device shown directly in the
+emulator's **own window**, and a MuMu-style key-mapping overlay.
 
 [中文](README.md) · [Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
 
@@ -65,10 +63,10 @@ supply an archive when building, see
 
 | Area | Implementation |
 | --- | --- |
-| Virtualization | QEMU + WHPX (crosvm + WHPX in research) |
-| Rendering | ANGLE (OpenGL ES → Direct3D 11) |
+| Virtualization | crosvm + WHPX |
+| Rendering | ANGLE (OpenGL ES) + gfxstream; hardware Vulkan (wsi=vk) |
 | Display | emulator window, resizable |
-| Key mapping | global hooks; injected via `adb shell input` when adb is on, via the QEMU QMP monitor when off; the overlay only draws |
+| Key mapping | global hooks; injected via `adb shell input` when adb is on; the overlay only draws |
 | Plugins | local folders + declared permissions, token checked per call |
 | Crash reports | log/tombstone parsing, redaction, classification |
 | UI | Rust + Tauri 2, TypeScript, light/dark and zh/en |
@@ -92,13 +90,13 @@ same way MuMu does it:
 apps/desktop/src/        TypeScript UI (i18n, theme, key-mapping editor)
 apps/desktop/src-tauri/  Tauri 2 Rust shell
 crates/                  host core, plugin runtime, reports, component installer
-qemu/ angle/ system/     QEMU, ANGLE, LineageOS build scaffolding
+crosvm/ angle/ system/   crosvm, ANGLE, LineageOS build scaffolding
 docs/                    architecture, build, plugins, licensing
 ```
 
 The AOSP device tree and image build artifacts live in the separate
 [WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP) repository. The
-crosvm backend is currently experimental, outside this repository (see the
+crosvm backend is the default virtualization backend (see the
 [roadmap](docs/roadmap.md)).
 
 ## Data directory
@@ -133,16 +131,10 @@ it as well.
 EasyDroid stands on the shoulders of many open-source projects. Thanks to their
 authors and maintainers:
 
-- **[QEMU](https://www.qemu.org/)** — the current virtualization backend; much of
-  this project builds on it.
 - **[crosvm](https://crosvm.dev/)** — the BSD-3-Clause virtualization backend
-  being researched as QEMU's long-term replacement.
-- **[Google Android Emulator](https://developer.android.com/studio/run/emulator)** —
-  its QEMU fork is currently the only implementation that boots these images
-  under WHPX.
-- **[QEMU QMP](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)** — with
-  adb off, keys and touches are injected into the virtual keyboard/tablet via the
-  monitor's `input-send-event`.
+  (WHPX on Windows).
+- **[QEMU](https://www.qemu.org/)** — the previous virtualization backend;
+  its patches remain available for historical reference under GPL-2.0-or-later.
 - **[ANGLE](https://github.com/google/angle)** — translates OpenGL ES to Direct3D.
 - **[LineageOS](https://lineageos.org/)** and **[AOSP](https://source.android.com/)** —
   the guest system.
