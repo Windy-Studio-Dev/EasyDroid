@@ -14,7 +14,8 @@ mod keymap;
 mod paths;
 
 pub use config::{
-    AccelKind, AppConfig, RendererKind, Resolution, StorageConfig, DEFAULT_ADB_PORT,
+    AccelKind, AppConfig, RendererKind, Resolution, StorageConfig, CROSVM_MAX_MEMORY_MB,
+    CROSVM_MEMORY_PRESETS_MB, CROSVM_MIN_MEMORY_MB, DEFAULT_ADB_PORT,
 };
 pub use cpu::{detect_cpu_vendor, CpuVendor};
 pub use emulator::{

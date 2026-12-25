@@ -9,7 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
 import { icon, type IconName } from "./icons";
 import { t, setLocale, type MessageKey } from "./i18n";
-import { segmented } from "./settings-page";
+import { uiSegments, uiSelect, uiSwitch } from "./ui-kit";
 import { logPanel, startLogPolling, stopLogPolling, setLogKind, copyLog } from "./log-panel";
 import type { VirtualizationStatus, UpdateInfo } from "./types";
 import {
@@ -28,7 +28,7 @@ import { escapeHtml as esc, toast } from "./toast";
 import type { AppConfig, AppInfo } from "./types";
 
 type Tab = "home" | "instances" | "plugins";
-type SettingsTab = "performance" | "display" | "sound" | "network" | "model" | "developer" | "other";
+type SettingsTab = "performance" | "display" | "other";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("missing #app root element");
@@ -399,10 +399,6 @@ function dashboardStepper(name: string, value: number, min: number, max: number,
 const SETTINGS_TABS: Array<{ id: SettingsTab; icon: IconName; key: MessageKey }> = [
   { id: "performance", icon: "sliders", key: "settings.tabPerf" },
   { id: "display", icon: "monitor", key: "settings.tabDisplay" },
-  { id: "sound", icon: "keyboard", key: "settings.tabSound" },
-  { id: "network", icon: "plug", key: "settings.tabNetwork" },
-  { id: "model", icon: "smartphone", key: "settings.tabModel" },
-  { id: "developer", icon: "terminal", key: "settings.tabDev" },
   { id: "other", icon: "settings", key: "settings.tabOther" },
 ];
 
@@ -418,110 +414,48 @@ function settingRow(iconName: IconName, title: string, desc: string, control: st
   </div>`;
 }
 
-function switchControl(key: string, checked: boolean): string {
-  return `<label class="mumu-switch"><input type="checkbox" data-device-toggle="${esc(key)}" ${checked ? "checked" : ""}/><span class="mumu-switch-track"></span></label>`;
-}
-
 function selectControl(key: string, value: string, options: Array<[string, string]>): string {
-  const opts = options
-    .map(([v, label]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(label)}</option>`)
-    .join("");
-  return `<select class="input mumu-select" data-device-select="${esc(key)}">${opts}</select>`;
-}
-
-function textControl(key: string, value: string, placeholder = ""): string {
-  return `<input class="input mumu-input" data-device-input="${esc(key)}" value="${esc(value)}" placeholder="${esc(placeholder)}" />`;
+  return uiSelect({ attrs: `data-device-select="${esc(key)}"`, value, options });
 }
 
 function settingsTabContent(tab: SettingsTab): string {
   const cfg = state.info!.config;
   const dp = devicePrefs;
   const res = `${cfg.resolution.width}x${cfg.resolution.height}`;
+  const hardware = cfg.renderer === "software" ? "software" : "vulkan";
   if (tab === "performance") {
     return `
-      ${settingRow("monitor", t("settings.gpuRenderer"), t("settings.gpuRendererHint"), segmented("renderer", [
-        { value: "angle", label: "ANGLE (GLES)" },
-        { value: "vulkan", label: "Vulkan" },
+      ${settingRow("monitor", t("settings.gpuRenderer"), t("settings.gpuRendererHint"), uiSegments("renderer", [
+        { value: "vulkan", label: t("settings.gpuHardware") },
         { value: "software", label: t("renderer.software") },
-      ], cfg.renderer))}
+      ], hardware))}
       ${settingRow("sliders", t("settings.perfMode"), "", selectControl("performanceMode", dp.performanceMode, [
         ["balanced", t("settings.modeBalanced")],
         ["high", t("settings.modeHigh")],
         ["save", t("settings.modeSave")],
       ]))}
-      ${settingRow("prompt", t("config.cpuCores") + " / " + t("config.memory"), "", `${dashboardStepper("cpu_cores", cfg.cpuCores ?? 4, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores"))} ${dashboardStepper("memory_mb", cfg.ramMb ?? 4096, 1024, 16384, 512, "MB")}`)}
-      ${settingRow("target", t("settings.nvidia"), t("settings.nvidiaHint"), switchControl("nvidiaHighPerf", dp.nvidiaHighPerf))}
-      ${settingRow("refresh", t("settings.smartMem"), t("settings.smartMemHint"), switchControl("smartMemory", dp.smartMemory))}
-      ${settingRow("monitor", t("settings.fps"), t("settings.fpsHint"), selectControl("fps", String(dp.fps), [["30", "30 FPS"], ["60", "60 FPS"], ["90", "90 FPS"], ["120", "120 FPS"]]))}
+      ${settingRow("sliders", t("settings.cpuMemory"), "", `<div class="mumu-stepper-pair">${dashboardStepper("cpu_cores", cfg.cpuCores ?? 4, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores"))}${dashboardStepper("memory_mb", cfg.ramMb ?? 4096, 1024, 16384, 512, "MB")}</div>`)}
     `;
   }
   if (tab === "display") {
     return `
-      ${settingRow("monitor", t("settings.resolution"), "", segmented("resolution", [
+      ${settingRow("monitor", t("settings.resolution"), "", uiSegments("resolution", [
         { value: "1280x720", label: "1280×720" },
         { value: "1024x576", label: "1024×576" },
         { value: "1600x900", label: "1600×900" },
         { value: "1920x1080", label: "1920×1080" },
       ], res))}
       ${settingRow("sliders", t("settings.density"), "", dashboardStepper("density", cfg.resolution.dpi ?? 320, 120, 640, 20, "dpi"))}
-      ${settingRow("monitor", t("settings.fps"), t("settings.fpsHint"), selectControl("fps", String(dp.fps), [["30", "30 FPS"], ["60", "60 FPS"], ["90", "90 FPS"], ["120", "120 FPS"]]))}
-      ${settingRow("monitor", t("settings.gpuRenderer"), t("settings.gpuRendererHint"), segmented("renderer", [
-        { value: "angle", label: "ANGLE (GLES)" },
-        { value: "vulkan", label: "Vulkan" },
-        { value: "software", label: t("renderer.software") },
-      ], cfg.renderer))}
-    `;
-  }
-  if (tab === "sound") {
-    return `
-      ${settingRow("keyboard", t("settings.soundBg"), t("settings.soundBgHint"), switchControl("soundBackground", dp.soundBackground))}
-      ${settingRow("keyboard", t("settings.soundDuck"), t("settings.soundDuckHint"), switchControl("soundDuck", dp.soundDuck))}
-      ${settingRow("keyboard", t("settings.mic"), "", selectControl("mic", dp.mic, [["default", t("settings.defaultInput")]]))}
-      ${settingRow("keyboard", t("settings.speaker"), "", selectControl("speaker", dp.speaker, [["default", t("settings.defaultOutput")]]))}
-    `;
-  }
-  if (tab === "network") {
-    return `
-      ${settingRow("plug", t("settings.netMode"), "", selectControl("networkMode", dp.networkMode, [["nat", t("settings.netNat")], ["bridge", t("settings.netBridge")], ["off", t("settings.netOff")]]))}
-      ${settingRow("plug", t("settings.proxy"), "", textControl("proxy", dp.proxy, t("settings.proxyPh")))}
-      ${settingRow("plug", t("config.adbEnabled"), "", segmented("adb_enabled", [
-        { value: "on", label: t("settings.enable") },
-        { value: "off", label: t("settings.disable") },
-      ], cfg.adbEnabled ? "on" : "off"))}
-    `;
-  }
-  if (tab === "model") {
-    return `
-      ${settingRow("smartphone", t("settings.brand"), "", textControl("brand", dp.brand))}
-      ${settingRow("smartphone", t("settings.model"), "", textControl("model", dp.model))}
-      ${settingRow("smartphone", t("settings.deviceName"), "", textControl("deviceName", dp.deviceName))}
-      ${settingRow("smartphone", t("settings.imei"), "", textControl("imei", dp.imei, t("settings.notSet")))}
-      ${settingRow("smartphone", t("settings.phone"), "", textControl("phone", dp.phone, t("settings.notSet")))}
-      ${settingRow("monitor", t("settings.gpuModel"), "", textControl("gpuModel", dp.gpuModel))}
-    `;
-  }
-  if (tab === "developer") {
-    return `
-      ${settingRow("terminal", t("settings.root"), t("settings.rootHint"), switchControl("root", dp.root))}
-      ${settingRow("plug", t("settings.usbDebug"), t("settings.usbDebugHint"), switchControl("usbDebug", dp.usbDebug))}
-      ${settingRow("plug", t("settings.wirelessAdb"), "", switchControl("wirelessAdb", dp.wirelessAdb))}
-      ${settingRow("target", t("settings.showTouches"), "", switchControl("showTouches", dp.showTouches))}
-      ${settingRow("sliders", t("config.adbPort"), "", dashboardStepper("adb_port", cfg.adbPort ?? 5555, 1024, 65535, 1, ""))}
     `;
   }
   return `
-    ${settingRow("refresh", t("settings.fastBoot"), t("settings.fastBootHint"), switchControl("fastBoot", dp.fastBoot))}
-    ${settingRow("grid", t("settings.keepAlive"), "", switchControl("keepAlive", dp.keepAlive))}
-    ${settingRow("folder", t("settings.fileAssoc"), t("settings.fileAssocHint"), switchControl("fileAssoc", dp.fileAssoc))}
-    ${settingRow("smartphone", t("settings.usbConnect"), "", switchControl("usbConnect", dp.usbConnect))}
-    ${settingRow("terminal", t("settings.exitAction"), "", selectControl("exitAction", dp.exitAction, [["ask", t("settings.exitAsk")], ["shutdown", t("settings.exitShutdown")], ["background", t("settings.exitBackground")]]))}
-    ${settingRow("settings", t("settings.language"), "", segmented("locale", [{ value: "zh", label: "简体中文" }, { value: "en", label: "English" }], prefs.locale))}
-    ${settingRow("settings", t("settings.theme"), "", segmented("theme", [{ value: "system", label: t("settings.themeSystem") }, { value: "dark", label: t("settings.themeDark") }, { value: "light", label: t("settings.themeLight") }], prefs.theme))}
-    ${settingRow("settings", t("settings.style"), t("settings.styleHint"), segmented("style", [{ value: "auto", label: t("settings.styleAuto") }, { value: "material", label: "Material" }, { value: "fluent", label: "Fluent" }, { value: "liquid", label: t("settings.styleLiquid") }], prefs.style))}
+    ${settingRow("settings", t("settings.language"), "", uiSegments("locale", [{ value: "zh", label: "简体中文" }, { value: "en", label: "English" }], prefs.locale))}
+    ${settingRow("settings", t("settings.theme"), "", uiSegments("theme", [{ value: "system", label: t("settings.themeSystem") }, { value: "dark", label: t("settings.themeDark") }, { value: "light", label: t("settings.themeLight") }], prefs.theme))}
+    ${settingRow("settings", t("settings.style"), t("settings.styleHint"), uiSegments("style", [{ value: "auto", label: t("settings.styleAuto") }, { value: "material", label: "Material" }, { value: "fluent", label: "Fluent" }, { value: "liquid", label: t("settings.styleLiquid") }], prefs.style))}
     ${settingRow("settings", t("settings.timezone"), "", selectControl("timezone", dp.timezone, [["Asia/Shanghai", t("settings.tzChina")], ["UTC", t("settings.tzUtc")]]))}
+    ${settingRow("plug", t("config.adbEnabled"), t("config.adbEnabledHint"), uiSwitch("data-adb-toggle", cfg.adbEnabled))}
   `;
 }
-
 function configModal(): string {
   const active = SETTINGS_TABS.find((tab) => tab.id === state.settingsTab) ?? SETTINGS_TABS[0];
   const tabs = SETTINGS_TABS.map(

@@ -101,6 +101,21 @@ impl Resolution {
     }
 }
 
+/// Guest RAM presets (MiB) offered by the crosvm backend, lightest first.
+///
+/// crosvm's guest memory is host-backed, so on a 16 GB Windows host a 4 GB
+/// guest leaves little headroom once gfxstream/GPU buffers and the desktop app
+/// are accounted for. The UI should offer exactly these values; the existing
+/// `ramMb` setting stays the single stored value so old config files still
+/// load. Values between [`CROSVM_MIN_MEMORY_MB`] and the lightest preset
+/// (currently 1024 and 1536) are still accepted by the launch spec for
+/// experiments, but are deliberately not offered in the UI until validated.
+pub const CROSVM_MEMORY_PRESETS_MB: [u32; 3] = [2048, 3072, 4096];
+
+/// Smallest and largest guest RAM (MiB) the crosvm launch spec will pass.
+pub const CROSVM_MIN_MEMORY_MB: u32 = 1024;
+pub const CROSVM_MAX_MEMORY_MB: u32 = CROSVM_MEMORY_PRESETS_MB[CROSVM_MEMORY_PRESETS_MB.len() - 1];
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AppConfig {
@@ -236,6 +251,17 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
+    /// Guest RAM (MiB) to pass to crosvm as `-m`.
+    ///
+    /// The crosvm backend supports 1024..4096 MiB; values outside it (the
+    /// shared config still accepts up to 64 GiB for QEMU) are clamped instead
+    /// of rejected, matching the previous behaviour for values above 4096.
+    /// The settings UI offers [`CROSVM_MEMORY_PRESETS_MB`] (2048/3072/4096).
+    pub fn crosvm_memory_mb(&self) -> u32 {
+        self.ram_mb
+            .clamp(CROSVM_MIN_MEMORY_MB, CROSVM_MAX_MEMORY_MB)
+    }
+
     pub fn validate(&self) -> CoreResult<()> {
         if !(1024..=65536).contains(&self.ram_mb) {
             return Err(CoreError::InvalidConfig(
@@ -421,6 +447,30 @@ mod tests {
         let config: AppConfig = serde_json::from_str(r#"{ "ramMb": 2048 }"#).expect("partial");
         assert_eq!(config.ram_mb, 2048);
         assert_eq!(config.cpu_cores, AppConfig::default().cpu_cores);
+    }
+
+    #[test]
+    fn crosvm_memory_is_clamped_to_the_preset_range() {
+        assert_eq!(CROSVM_MEMORY_PRESETS_MB, [2048, 3072, 4096]);
+        assert_eq!(CROSVM_MIN_MEMORY_MB, 1024);
+        assert_eq!(CROSVM_MAX_MEMORY_MB, 4096);
+        let mut config = AppConfig::default();
+        for (requested, expected) in [
+            (256, 1024),
+            (1024, 1024),
+            (2048, 2048),
+            (3072, 3072),
+            (4096, 4096),
+            (6144, 4096),
+            (16384, 4096),
+        ] {
+            config.ram_mb = requested;
+            assert_eq!(
+                config.crosvm_memory_mb(),
+                expected,
+                "requested {requested} MiB"
+            );
+        }
     }
 
     #[test]

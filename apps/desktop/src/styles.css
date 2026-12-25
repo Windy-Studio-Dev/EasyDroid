@@ -2130,3 +2130,64 @@ body {
 .mumu-rename-hint { margin: 0; font-size: 11.5px; line-height: 1.5; color: rgb(var(--content-faint)); }
 .mumu-rename-modal .mumu-input { min-width: 0; width: 100%; height: 34px; }
 .mumu-rename-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* -------------------- Clarity + performance overrides -------------------- */
+.modal-backdrop.mumu-modal-backdrop,
+.mumu-modal-backdrop {
+  background: rgba(12, 15, 22, 0.46) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.mumu-settings-modal,
+:root[data-style="fluent"] .mumu-settings-modal,
+:root[data-style="material"] .mumu-settings-modal {
+  background: rgb(var(--surface-card)) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22) !important;
+}
+:root[data-style="liquid"] .mumu-settings-modal {
+  -webkit-backdrop-filter: blur(10px) !important;
+  backdrop-filter: blur(10px) !important;
+  background: rgb(var(--surface-card) / 0.9) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2) !important;
+}
+.mumu-settings-header { background: rgb(var(--surface-card)); padding: 16px 22px; }
+.mumu-settings-title { font-size: 16px; font-weight: 650; }
+.mumu-settings-nav { background: rgb(var(--surface-hover) / 0.4); padding: 16px 10px; }
+.mumu-settings-tab { padding: 10px 11px; font-size: 13px; border-radius: 8px; }
+.mumu-settings-pane { background: rgb(var(--surface-base)); padding: 24px 28px 16px; }
+.mumu-settings-heading { font-size: 22px; font-weight: 680; margin-bottom: 18px; }
+.mumu-settings-list { border-radius: 12px; border-color: rgb(var(--surface-border) / 0.85); }
+.mumu-setting-row { padding: 15px 16px; gap: 12px; }
+.mumu-setting-icon { width: 28px; height: 28px; border-radius: 8px; }
+.mumu-setting-title { font-size: 13.5px; font-weight: 570; }
+.mumu-setting-desc { font-size: 12px; line-height: 1.5; margin-top: 3px; }
+.mumu-setting-control { max-width: 520px; }
+.mumu-select, .mumu-input { height: 32px; min-width: 190px; font-size: 12.5px; border-radius: 8px; }
+.mumu-input { min-width: 220px; }
+.mumu-setting-control .segmented-item { padding: 5px 10px; font-size: 12px; }
+.mumu-settings-foot { font-size: 11.5px; padding-top: 16px; }
+.mumu-stepper-pair { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: 100%; }
+.mumu-settings-modal .stepper { height: 32px; }
+.mumu-settings-modal .stepper-input { width: 56px; }
+
+.app-rail,
+:root[data-style="fluent"] .app-rail,
+:root[data-style="material"] .app-rail {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: rgb(var(--surface-card)) !important;
+}
+:root[data-style="fluent"] body { background-attachment: scroll !important; }
+.mumu-device-card {
+  box-shadow: none !important;
+  transition: border-color 120ms ease !important;
+}
+.mumu-device-card:hover { transform: none !important; box-shadow: none !important; }
+.manager-create { box-shadow: none !important; }
+.device-power-btn { transition: background 120ms ease, color 120ms ease !important; }
+.device-power-btn:hover { transform: none !important; }
+.device-menu, .mumu-about-modal, .mumu-rename-modal { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2) !important; }
+.manager-icon-btn, .device-settings-quick { background: rgb(var(--surface-base) / 0.8); }
+.device-badge { transition: none !important; }

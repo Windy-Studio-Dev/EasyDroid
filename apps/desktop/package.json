@@ -11,9 +11,12 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fluentui/web-components": "3.3.0",
+    "@material/web": "2.5.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.0.0",
-    "lucide-static": "^1.82.0"
+    "lucide-static": "^1.82.0",
+    "simple-liquid-glass": "^6.0.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",

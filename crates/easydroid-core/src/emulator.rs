@@ -736,17 +736,26 @@ pub fn build_crosvm_launch_spec(
 
     let width = config.resolution.width.max(320);
     let height = config.resolution.height.max(240);
-    let ram_mb = config.ram_mb.clamp(2048, 4096);
+    let ram_mb = config.crosvm_memory_mb();
     let cpu_cores = config.cpu_cores.clamp(2, 4);
-    // Hardware Vulkan is opt-in after boot is validated: a real ICD manifest is
-    // required, and the gfxstream Vulkan server must accept the capset. The
-    // known-good diagnostic boots with vulkan=false.
+    // EasyDroid: hardware-accelerated rendering is the default: ANGLE's Vulkan
+    // backend on a real hardware ICD + gfxstream Vulkan WSI. SwiftShader is
+    // kept as an explicit compatibility fallback (Settings -> software renderer,
+    // or EASYDROID_CROSVM_SOFTWARE_RENDER=1 / ANGLE_DEFAULT_PLATFORM=swiftshader).
     let vulkan_icd = crosvm_vulkan_icd();
-    let enable_vulkan = vulkan_icd.is_some()
-        && std::env::var("EASYDROID_CROSVM_ENABLE_VULKAN")
-            .map(|value| value == "1")
+    let software_render = matches!(config.renderer, RendererKind::Software)
+        || std::env::var("EASYDROID_CROSVM_SOFTWARE_RENDER")
+            .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+        || std::env::var("ANGLE_DEFAULT_PLATFORM")
+            .map(|value| value.eq_ignore_ascii_case("swiftshader"))
+            .unwrap_or(false)
+        || std::env::var("EASYDROID_CROSVM_ENABLE_VULKAN")
+            .map(|value| value == "0")
             .unwrap_or(false);
-    let vulkan = if enable_vulkan { "true" } else { "false" };
+    let hardware_vulkan = !software_render && vulkan_icd.is_some();
+    let vulkan = if hardware_vulkan { "true" } else { "false" };
+    let wsi = if hardware_vulkan { "wsi=vk," } else { "" };
 
     let mut args: Vec<String> = vec![
         "--log-level".into(),
@@ -765,7 +774,7 @@ pub fn build_crosvm_launch_spec(
         service_pipe,
         "--gpu".into(),
         format!(
-            "backend=gfxstream,egl=true,glx=false,gles=true,surfaceless=true,vulkan={vulkan},displays=[[mode=windowed[{width},{height}],hidden=false,refresh-rate=60]]"
+            "backend=gfxstream,egl=true,glx=false,gles=true,surfaceless=true,vulkan={vulkan},{wsi}displays=[[mode=windowed[{width},{height}],hidden=false,refresh-rate=60]]"
         ),
         "--input".into(),
         "mouse[path=dummy]".into(),
@@ -805,41 +814,75 @@ pub fn build_crosvm_launch_spec(
     ]);
 
     let program_dir = program.parent().map(Path::to_path_buf).unwrap_or_default();
-    // Match run_mini_init164.ps1: gfxstream / Android GL runtime dirs first,
-    // then the program directory (which carries crosvm's own runtime DLLs).
     let mut path_dirs: Vec<PathBuf> = Vec::new();
-    for extra in [
-        PathBuf::from(r"D:\gfxstream-upstream\out"),
-        PathBuf::from(r"D:\Android\Sdk\emulator\lib64"),
-        PathBuf::from(r"D:\Android\Sdk\emulator\lib64\gles_angle"),
-        PathBuf::from(r"D:\Android\Sdk\emulator\lib64\gles_swiftshader"),
-        PathBuf::from(r"D:\Android\Sdk\emulator\lib64\vulkan"),
-    ] {
-        if extra.is_dir() && !path_dirs.iter().any(|dir| dir == &extra) {
-            path_dirs.push(extra);
+    if hardware_vulkan {
+        // Match the validated hardware-Vulkan PATH: gfxstream C157 (in
+        // program_dir) + ANGLE 2.1.27045 with a real Vulkan loader, then the
+        // Windows system directories. Do not let the SDK gles_* directories
+        // shadow ANGLE's libEGL/libGLESv2 in this mode.
+        path_dirs.push(program_dir.clone());
+        let angle_vk = program_dir.join("angle27045_vk");
+        if angle_vk.is_dir() {
+            path_dirs.push(angle_vk);
+        } else {
+            let dev_angle = PathBuf::from(r"D:\crosvm-exp\angle27045_vk");
+            if dev_angle.is_dir() {
+                path_dirs.push(dev_angle);
+            }
+        }
+    } else {
+        // SwiftShader compatibility fallback: the historical diagnostic PATH
+        // with the SDK ANGLE/SwiftShader loader and gfxstream C157 in program_dir.
+        for extra in [
+            PathBuf::from(r"D:\gfxstream-upstream\out"),
+            PathBuf::from(r"D:\Android\Sdk\emulator\lib64"),
+            PathBuf::from(r"D:\Android\Sdk\emulator\lib64\gles_angle"),
+            PathBuf::from(r"D:\Android\Sdk\emulator\lib64\gles_swiftshader"),
+            PathBuf::from(r"D:\Android\Sdk\emulator\lib64\vulkan"),
+        ] {
+            if extra.is_dir() && !path_dirs.iter().any(|dir| dir == &extra) {
+                path_dirs.push(extra);
+            }
+        }
+        if !path_dirs.iter().any(|dir| dir == &program_dir) {
+            path_dirs.push(program_dir.clone());
         }
     }
-    if !path_dirs.iter().any(|dir| dir == &program_dir) {
-        path_dirs.push(program_dir);
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let root = PathBuf::from(root);
+        let sys32 = root.join("System32");
+        if sys32.is_dir() {
+            path_dirs.push(sys32);
+        }
+        if root.is_dir() {
+            path_dirs.push(root);
+        }
     }
 
-    // Match run_mini_init164.ps1: ANGLE defaults to its D3D11 backend on
-    // Windows (hardware-accelerated OpenGL ES). Forcing "swiftshader" made
-    // ANGLE use its Vulkan backend, which failed with
-    // VK_ERROR_INCOMPATIBLE_DRIVER because VK_ICD_FILENAMES is empty.
-    // Pin the hardware backend explicitly; the real hardware ICD is passed
-    // below instead of clearing VK_ICD_FILENAMES.
+    // Hardware Vulkan: mirror the validated gpu3 environment (ANGLE Vulkan on
+    // the NVIDIA/hardware ICD, implicit Vulkan layers disabled, DirectComposition
+    // present path disabled). Software fallback keeps SwiftShader with no
+    // Vulkan capset.
     let mut env = vec![
-        ("ANGLE_DEFAULT_PLATFORM".to_string(), "d3d11".to_string()),
+        (
+            "ANGLE_DEFAULT_PLATFORM".to_string(),
+            if hardware_vulkan { "vulkan" } else { "swiftshader" }.to_string(),
+        ),
     ];
-    // Point the Vulkan loader at the real hardware ICD. Unlike the old
-    // VK_ICD_FILENAMES="" override this also keeps hardware Vulkan usable
-    // (e.g. EASYDROID_CROSVM_ENABLE_VULKAN=1) instead of making the loader
-    // report VK_ERROR_INCOMPATIBLE_DRIVER.
-    if let Some(icd) = &vulkan_icd {
-        let icd = icd.to_string_lossy().into_owned();
-        env.push(("VK_ICD_FILENAMES".to_string(), icd.clone()));
-        env.push(("VK_DRIVER_FILES".to_string(), icd));
+    if hardware_vulkan {
+        if let Some(icd) = &vulkan_icd {
+            let icd = icd.to_string_lossy().into_owned();
+            env.push(("VK_ICD_FILENAMES".to_string(), icd.clone()));
+            env.push(("VK_DRIVER_FILES".to_string(), icd));
+        }
+        env.push((
+            "VK_LOADER_LAYERS_DISABLE".to_string(),
+            "~implicit~".to_string(),
+        ));
+        env.push((
+            "EASYDROID_NO_DIRECT_COMPOSITION".to_string(),
+            "1".to_string(),
+        ));
     }
     Ok(LaunchSpec {
         program: program.to_path_buf(),
@@ -1366,6 +1409,75 @@ mod tests {
                 .expect("spec");
         let joined = spec.args.join(" ");
         assert!(joined.contains("-accel off"), "got: {joined}");
+    }
+
+    #[test]
+    fn crosvm_memory_presets_reach_the_launch_args() {
+        // build_crosvm_launch_spec looks up images through
+        // EASYDROID_CROSVM_IMAGES first; point it at a temp set so the test
+        // never depends on a real image directory.
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("data");
+        let paths = AppPaths::from_root(&root);
+        paths.ensure_layout().expect("layout");
+        let images = paths.images_dir();
+        for name in [
+            "system.img",
+            "vendor.img",
+            "userdata.img",
+            "product.img",
+            "system_ext.img",
+            "kernel-ranchu",
+        ] {
+            std::fs::write(images.join(name), b"stub").expect("image stub");
+        }
+        std::fs::write(root.join("mini-init-ramfs.img"), b"ramfs").expect("ramfs stub");
+        let program = temp.path().join("crosvm.exe");
+        std::fs::write(&program, b"stub").expect("program stub");
+
+        let previous_images = std::env::var_os("EASYDROID_CROSVM_IMAGES");
+        let previous_ramfs = std::env::var_os("EASYDROID_CROSVM_RAMFS");
+        std::env::set_var("EASYDROID_CROSVM_IMAGES", &images);
+        std::env::set_var("EASYDROID_CROSVM_RAMFS", root.join("mini-init-ramfs.img"));
+
+        // Offered presets (2048/3072/4096) pass through untouched; the
+        // experimental low values (1024/1536) are accepted too, and anything
+        // outside the crosvm window (1024..4096) is clamped, never above 4096.
+        for (requested, expected) in [
+            (512, "1024"),
+            (1024, "1024"),
+            (1536, "1536"),
+            (2048, "2048"),
+            (3072, "3072"),
+            (4096, "4096"),
+            (16384, "4096"),
+        ] {
+            let mut config = AppConfig::default();
+            config.ram_mb = requested;
+            let spec = build_crosvm_launch_spec(
+                &config,
+                &paths,
+                &program,
+                &format!("lowmem-{requested}"),
+            )
+            .expect("crosvm spec");
+            let at = spec.args.iter().position(|arg| arg == "-m").expect("-m");
+            assert_eq!(
+                spec.args.get(at + 1).map(String::as_str),
+                Some(expected),
+                "requested {requested} MiB, args: {:?}",
+                spec.args
+            );
+        }
+
+        match previous_images {
+            Some(value) => std::env::set_var("EASYDROID_CROSVM_IMAGES", value),
+            None => std::env::remove_var("EASYDROID_CROSVM_IMAGES"),
+        }
+        match previous_ramfs {
+            Some(value) => std::env::set_var("EASYDROID_CROSVM_RAMFS", value),
+            None => std::env::remove_var("EASYDROID_CROSVM_RAMFS"),
+        }
     }
 
     #[test]
