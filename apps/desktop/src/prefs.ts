@@ -142,3 +142,84 @@ export function watchSystemTheme(onChange: (resolved: "light" | "dark") => void)
     );
   }
 }
+
+/** Extra per-device preferences that do not live in the backend AppConfig. */
+export interface DevicePrefs {
+  performanceMode: "balanced" | "high" | "save";
+  nvidiaHighPerf: boolean;
+  smartMemory: boolean;
+  fps: number;
+  soundBackground: boolean;
+  soundDuck: boolean;
+  mic: string;
+  speaker: string;
+  networkMode: "nat" | "bridge" | "off";
+  proxy: string;
+  brand: string;
+  model: string;
+  deviceName: string;
+  imei: string;
+  phone: string;
+  gpuModel: string;
+  root: boolean;
+  usbDebug: boolean;
+  wirelessAdb: boolean;
+  showTouches: boolean;
+  fastBoot: boolean;
+  keepAlive: boolean;
+  fileAssoc: boolean;
+  usbConnect: boolean;
+  exitAction: "ask" | "shutdown" | "background";
+  timezone: string;
+}
+
+const DEVICE_KEY = "easydroid.devicePrefs";
+
+export function defaultDevicePrefs(): DevicePrefs {
+  return {
+    performanceMode: "balanced",
+    nvidiaHighPerf: false,
+    smartMemory: true,
+    fps: 60,
+    soundBackground: true,
+    soundDuck: false,
+    mic: "default",
+    speaker: "default",
+    networkMode: "nat",
+    proxy: "",
+    brand: "EasyDroid",
+    model: "P50",
+    deviceName: "EasyDroid 12",
+    imei: "",
+    phone: "",
+    gpuModel: "Adreno (TM) 640",
+    root: false,
+    usbDebug: true,
+    wirelessAdb: false,
+    showTouches: false,
+    fastBoot: true,
+    keepAlive: true,
+    fileAssoc: true,
+    usbConnect: false,
+    exitAction: "ask",
+    timezone: "Asia/Shanghai",
+  };
+}
+
+export function loadDevicePrefs(): DevicePrefs {
+  try {
+    const raw = localStorage.getItem(DEVICE_KEY);
+    if (raw) return { ...defaultDevicePrefs(), ...(JSON.parse(raw) as Partial<DevicePrefs>) };
+  } catch {
+    /* ignore malformed preferences */
+  }
+  return defaultDevicePrefs();
+}
+
+export function saveDevicePrefs(prefs: DevicePrefs): void {
+  try {
+    localStorage.setItem(DEVICE_KEY, JSON.stringify(prefs));
+  } catch {
+    /* private mode / quota */
+  }
+}

@@ -414,6 +414,15 @@ pub fn list_keymap_presets() -> Vec<crate::keymap_presets::KeymapPreset> {
     crate::keymap_presets::presets()
 }
 
+/// Guest memory presets (MiB) offered for the crosvm backend, lightest first.
+///
+/// The settings UI should offer exactly these choices and save the selected
+/// value into `ramMb`; the crosvm launch spec passes it to `-m`.
+#[tauri::command]
+pub fn memory_presets() -> Vec<u32> {
+    easydroid_core::CROSVM_MEMORY_PRESETS_MB.to_vec()
+}
+
 /// Native HWND of the Tauri window the command was invoked from.
 fn emulator_parent_hwnd(window: &tauri::Window) -> Result<isize, String> {
     #[cfg(windows)]
@@ -2553,4 +2562,26 @@ fn epoch_millis() -> u128 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or_default()
+}
+
+/// Open (or focus) the standalone MuMu-style setup wizard window.
+#[tauri::command]
+pub fn open_setup_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("setup") {
+        window.show().map_err(|e| e.to_string())?;
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "setup",
+        tauri::WebviewUrl::App("setup.html".into()),
+    )
+    .title("EasyDroid 安装向导")
+    .inner_size(1080.0, 760.0)
+    .min_inner_size(880.0, 620.0)
+    .center()
+    .build()
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }

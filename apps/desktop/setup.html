@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-style="material">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>EasyDroid 安装向导</title>
+    <script>
+      // First paint uses the same saved appearance as the main window.
+      (function () {
+        try {
+          var saved = localStorage.getItem("easydroid.prefs");
+          var prefs = saved ? JSON.parse(saved) : {};
+          var theme = prefs.theme || "system";
+          if (theme !== "light" && theme !== "dark") {
+            theme = window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light";
+          }
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+
+          var style = prefs.style;
+          if (style !== "material" && style !== "fluent" && style !== "liquid") {
+            style = "auto";
+          }
+          var platform = "";
+          try {
+            platform = (
+              (navigator.userAgentData && navigator.userAgentData.platform) ||
+              navigator.platform ||
+              ""
+            ).toLowerCase();
+          } catch (e) {}
+          var ua = (navigator.userAgent || "").toLowerCase();
+          var resolved = style;
+          if (style === "auto") {
+            resolved = /mac|iphone|ipad|ipod/.test(platform) || /macintosh|iphone|ipad/.test(ua)
+              ? "liquid"
+              : /win/.test(platform) || /windows/.test(ua)
+                ? "fluent"
+                : "material";
+          }
+          document.documentElement.dataset.style = resolved;
+          document.documentElement.dataset.stylePreference = style;
+        } catch (error) {
+          document.documentElement.dataset.theme = "light";
+          document.documentElement.dataset.style = "material";
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="setup-root"></div>
+    <script type="module" src="/src/setup/setup.ts"></script>
+  </body>
+</html>

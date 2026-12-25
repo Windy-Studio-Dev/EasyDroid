@@ -39,6 +39,8 @@ export default defineConfig({
         overlay: resolve(__dirname, "overlay.html"),
         // The floating key-mapping panel anchored to the device frame.
         panel: resolve(__dirname, "panel.html"),
+        // Standalone first-run installer (MuMu-style setup wizard).
+        setup: resolve(__dirname, "setup.html"),
       },
     },
   },

@@ -109,6 +109,7 @@ pub fn run() {
             commands::emulator_embedded_state,
             commands::detach_emulator_window,
             commands::list_keymap_presets,
+            commands::memory_presets,
             commands::list_launchable_apps,
             commands::launch_app_window,
             commands::analyze_report,
@@ -133,6 +134,7 @@ pub fn run() {
             commands::data_location,
             commands::relocate_data_dir,
             commands::reset_data_dir,
+            commands::open_setup_window,
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" {

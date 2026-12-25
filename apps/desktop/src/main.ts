@@ -2,6 +2,8 @@
 // Copyright (c) 2026 EasyDroid contributors
 
 import "./styles.css";
+import windystudioPoster from "./assets/windystudio-poster.png";
+import windystudioLogo from "./assets/windystudio-logo.png";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
@@ -13,7 +15,9 @@ import type { VirtualizationStatus, UpdateInfo } from "./types";
 import {
   applyStyle,
   applyTheme,
+  loadDevicePrefs,
   loadPrefs,
+  saveDevicePrefs,
   savePrefs,
   watchSystemTheme,
   type Locale,
@@ -24,12 +28,14 @@ import { escapeHtml as esc, toast } from "./toast";
 import type { AppConfig, AppInfo } from "./types";
 
 type Tab = "home" | "instances" | "plugins";
+type SettingsTab = "performance" | "display" | "sound" | "network" | "model" | "developer" | "other";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("missing #app root element");
 const root = app;
 
 const prefs = loadPrefs();
+const devicePrefs = loadDevicePrefs();
 setLocale(prefs.locale);
 applyTheme(prefs.theme);
 applyStyle(prefs.style);
@@ -48,6 +54,15 @@ const state = {
   crashSeen: false,
   dataLocation: null as import("./api").DataLocation | null,
   settingsSection: "performance",
+  settingsTab: "performance" as SettingsTab,
+  aboutOpen: false,
+  aboutChecking: false,
+  aboutChecked: false,
+  renameTarget: null as { id: string; name: string } | null,
+  managerSearch: "",
+  managerView: "grid" as "grid" | "list",
+  labels: {} as Record<string, string>,
+  selected: [] as string[],
   logOpen: false,
   update: null as UpdateInfo | null,
   embedded: false,
@@ -86,15 +101,17 @@ function navButton(id: Tab, name: IconName, labelKey: MessageKey): string {
 function shell(page: string): string {
   const running = state.info?.emulator.running ?? false;
   return `
-  <div class="flex h-full">
+  <div class="mumu-app flex h-full">
     <aside class="app-rail w-[84px] shrink-0 flex flex-col items-center py-5 gap-1">
       <div class="rail-brand" title="EasyDroid" aria-label="EasyDroid"><span class="rail-mark">E</span></div>
       <nav class="flex flex-col items-center gap-2">
-        ${navButton("home", "devices", "nav.home")}
+        ${navButton("home", "devices", "nav.devices")}
         ${navButton("instances", "grid", "nav.instances")}
-        ${navButton("plugins", "plugins", "nav.plugins")}
       </nav>
       <div class="mt-auto flex flex-col items-center gap-2">
+        <button class="nav-button" id="btn-sidebar-setup" title="${esc(t("about.setup"))}" aria-label="${esc(t("about.setup"))}">${icon("download", 20)}</button>
+        <button class="nav-button" id="btn-sidebar-settings" title="${esc(t("mgr.settings"))}" aria-label="${esc(t("mgr.settings"))}">${icon("settings", 20)}</button>
+        <button class="nav-button" id="btn-sidebar-about" title="${esc(t("about.title"))}" aria-label="${esc(t("about.title"))}">${icon("about", 20)}</button>
         <span class="rail-version" title="EasyDroid">v${esc(state.info?.appVersion ?? "")}</span>
       </div>
       <span class="mt-2 w-1.5 h-1.5 rounded-full ${running ? "bg-success" : "bg-content-faint"}"></span>
@@ -119,107 +136,7 @@ function uptime(): string {
     : `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function deviceStatus(): { dot: string; label: string } {
-  if (state.busy) return { dot: "dot-starting", label: t("devices.startingStatus") };
-  if (state.info?.emulator.running) return { dot: "dot-running", label: t("devices.running") };
-  if (!state.info?.environment.systemImagePresent) {
-    return { dot: "dot-stopped", label: t("devices.install") };
-  }
-  return { dot: "dot-stopped", label: t("devices.stopped") };
-}
 
-function rendererLabel(value: AppConfig["renderer"]): string {
-  switch (value) {
-    case "angle":
-      return t("renderer.angle");
-    case "vulkan":
-      return t("renderer.vulkan");
-    default:
-      return t("renderer.software");
-  }
-}
-
-/**
- * The device card. The emulator picture is *not* here: the device opens in its
- * own window, and the key-mapping floating panel is anchored to that window.
- */
-function deviceCard(): string {
-  const info = state.info!;
-  const cfg = info.config;
-  const running = info.emulator.running;
-  const status = deviceStatus();
-
-  return `
-  <article class="device-card card p-5 transition-all duration-200 hover:border-surface-border-strong">
-    <div class="flex items-start gap-4">
-      <div class="device-badge ${running ? "device-badge-on" : ""}">
-        ${icon("smartphone", 22)}
-      </div>
-      <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2">
-          <h3 class="text-[15px] font-semibold text-content truncate">${esc(t("devices.name"))}</h3>
-          <span class="badge"><span class="dot ${status.dot}"></span>${esc(status.label)}</span>
-          <span class="chip font-mono" id="uptime-timer" data-started="${state.startedAt ?? ""}">${uptime()}</span>
-        </div>
-        <p class="text-[12px] text-content-muted mt-0.5">${esc(t("devices.os"))}</p>
-        <div class="flex flex-wrap gap-1.5 mt-3">
-          <span class="chip">${esc(t("devices.ram", { gb: cfg.ramMb / 1024 }))}</span>
-          <span class="chip">${esc(t("devices.cores", { n: cfg.cpuCores }))}</span>
-          <span class="chip">${cfg.resolution.width}×${cfg.resolution.height}</span>
-          <span class="chip">${esc(rendererLabel(cfg.renderer))}</span>
-        </div>
-      </div>
-    </div>
-    ${displayPanel()}
-    ${bootstrapPanel()}
-    <div class="flex items-center gap-1.5 mt-4">
-      <button class="btn-primary flex-1" id="btn-start" ${running || state.busy ? "disabled" : ""}>
-        ${icon("play", 14)}${esc(state.busy ? t("devices.starting") : t("devices.start"))}
-      </button>
-      <button class="btn-ghost" id="btn-stop" ${!running || state.busy ? "disabled" : ""}>${icon("stop", 14)}${esc(t("devices.stop"))}</button>
-      <button class="btn-ghost" id="btn-configure">${icon("sliders", 14)}${esc(t("devices.configure"))}</button>
-    </div>
-  </article>`;
-}
-
-/**
- * While the emulator runs, this row is the only display affordance in the
- * main window: the device shows in QEMU's own SDL window, and this panel shows
- * the adb channel state and the key-mapping entry point. Everything else
- * happens over the device window, exactly like MuMu.
- */
-function displayPanel(): string {
-  const env = state.info!.environment;
-  const cfg = state.info!.config;
-  const running = state.info!.emulator.running;
-  if (!running) return "";
-
-  const adbText = cfg.adbEnabled
-    ? env.adb.present
-      ? env.adb.deviceOnline
-        ? `${env.adb.serial} · online`
-        : `${env.adb.serial} · ${t("keymap.adbOffline")}`
-      : t("keymap.noAdb")
-    : t("devices.adbOff");
-
-  return `
-  <div class="display-panel mt-4 rounded-xl border border-surface-border bg-surface-base p-3">
-    <div class="flex items-center gap-2 flex-wrap">
-      <span class="flex items-center gap-1.5 text-[12.5px] font-medium text-content">
-        ${icon("monitor", 14)}${esc(t("devices.display"))}
-      </span>
-      <span class="chip">QEMU</span>
-      <span class="ml-auto flex items-center gap-1.5">
-        <button class="btn-ghost btn-sm" id="btn-open-display">${icon("monitor", 13)}${esc(t("devices.openDisplay"))}</button>
-        <button class="btn-primary btn-sm" id="btn-key-panel">${icon("keymap", 13)}${esc(t("devices.keyPanel"))}</button>
-      </span>
-    </div>
-    <p class="text-[11.5px] text-content-faint mt-2 leading-relaxed">
-      ${cfg.adbEnabled ? icon("plug", 11) : icon("plug-off", 11)}
-      ${esc(adbText)}
-    </p>
-  </div>`;
-}
 
 /**
  * One-click hardware-acceleration banner.
@@ -286,78 +203,99 @@ function describeVirtualizationProblem(problem: string): string {
   }
 }
 
-function devicesPage(): string {
-  const env = state.info!.environment;
-  const envOk = env.qemuPresent && env.systemImagePresent;
-  const instanceList = state.instances.length
-    ? state.instances
-    : [{ id: "default", label: "Primary", running: state.info!.emulator.running, active: true }];
-  const instanceOptions = instanceList
-    .map(
-      (instance) =>
-        `<option value="${esc(instance.id)}"${instance.id === state.currentInstance ? " selected" : ""}>${esc(instance.label)}${instance.running ? "" : " · off"}</option>`,
-    )
-    .join("");
+function managerInstances(): Array<{ id: string; label: string; running: boolean; active?: boolean }> {
+  const list: Array<{ id: string; label: string; running: boolean; active?: boolean }> = state.instances.length
+    ? state.instances.map(({ id, label, running, active }) => ({ id, label, running, active }))
+    : [{ id: "default", label: "Primary", running: !!state.info?.emulator.running, active: true }];
+  if (!list.some((item) => item.id === "default")) {
+    list.unshift({ id: "default", label: "Primary", running: !!state.info?.emulator.running, active: true });
+  }
+  return list;
+}
 
+function deviceName(id: string, fallback: string): string {
+  if (state.labels[id]) return state.labels[id];
+  if (id === "default") return t("devices.name");
+  return fallback;
+}
+
+function kebabMenu(id: string, name: string): string {
   return `
-  ${updateBanner()}
-  ${state.logOpen ? logPanel() : ""}
-  <header class="page-header">
-    <div class="page-heading">
-      <h1 class="page-title title-gradient">${esc(t("dashboard.title"))}</h1>
-      <p class="page-subtitle">${esc(envOk ? t("devices.envReady") : t("devices.noImage"))}</p>
-      <div class="env-chips">
-        <span class="env-chip ${env.qemuPresent ? "" : "is-off"}"><span class="env-dot"></span>QEMU</span>
-        <span class="env-chip ${env.whpxLibraryPresent ? "" : "is-off"}"><span class="env-dot"></span>WHPX</span>
-        <span class="env-chip ${env.adb.present ? "" : "is-off"}"><span class="env-dot"></span>adb</span>
+  <details class="device-kebab">
+    <summary aria-label="menu">⋯</summary>
+    <div class="device-menu">
+      <button data-device-action="settings" data-device-id="${esc(id)}">${icon("sliders", 14)}${esc(t("mgr.settings"))}</button>
+      <button data-device-action="clean" data-device-id="${esc(id)}">${icon("folder", 14)}${esc(t("mgr.clean"))}</button>
+      <button data-device-action="rename" data-device-id="${esc(id)}" data-device-name="${esc(name)}">${icon("keyboard", 14)}${esc(t("mgr.rename"))}</button>
+      <button data-device-action="duplicate" data-device-id="${esc(id)}">${icon("copy", 14)}${esc(t("mgr.duplicate"))}</button>
+      <button data-device-action="backup" data-device-id="${esc(id)}">${icon("download", 14)}${esc(t("mgr.backup"))}</button>
+      <button data-device-action="shortcut" data-device-id="${esc(id)}">${icon("monitor", 14)}${esc(t("mgr.shortcut"))}</button>
+      <button class="is-danger" data-device-action="delete" data-device-id="${esc(id)}" data-device-name="${esc(name)}">${icon("trash", 14)}${esc(t("mgr.delete"))}</button>
+    </div>
+  </details>`;
+}
+
+function deviceCard(inst: { id: string; label: string; running: boolean; active?: boolean }): string {
+  const cfg = state.info!.config;
+  const isDefault = inst.id === "default";
+  const running = inst.running;
+  const name = deviceName(inst.id, inst.label);
+  const power = isDefault
+    ? running
+      ? `<button class="device-power-btn is-running" id="btn-stop" title="${esc(t("mgr.powerOff"))}">${icon("stop", 18)}</button>`
+      : `<button class="device-power-btn" id="btn-start" title="${esc(t("mgr.powerOn"))}" ${state.busy ? "disabled" : ""}>${icon("play", 18)}</button>`
+    : running
+      ? `<button class="device-power-btn is-running" data-card-stop="${esc(inst.id)}" title="${esc(t("mgr.powerOff"))}">${icon("stop", 18)}</button>`
+      : `<button class="device-power-btn" data-card-start="${esc(inst.id)}" data-card-label="${esc(inst.label)}" title="${esc(t("mgr.powerOn"))}">${icon("play", 18)}</button>`;
+  return `
+  <article class="mumu-device-card ${running ? "is-running" : ""} ${inst.active ? "is-active" : ""}" data-device-name="${esc(name.toLowerCase())}" data-device-id="${esc(inst.id)}">
+    <div class="device-preview">
+      <img src="${windystudioPoster}" alt="" draggable="false" />
+      <span class="device-status-chip ${running ? "is-running" : ""}"><span class="dot ${running ? "dot-running" : "dot-stopped"}"></span>${running ? esc(t("mgr.running")) : esc(t("mgr.stopped"))}</span>
+    </div>
+    <div class="device-card-main">
+      <div class="device-card-top">
+        <div class="device-card-title">
+          <label class="device-check"><input type="checkbox" data-device-select-check="${esc(inst.id)}" /></label>
+          <h3>${esc(name)}</h3>
+        </div>
+        <div class="device-card-tools">
+          <span class="device-android-chip">${esc(t("mgr.android"))}</span>
+          ${kebabMenu(inst.id, name)}
+        </div>
+      </div>
+      <div class="device-spec-line">
+        <span>${esc(t("mgr.cpu", { n: cfg.cpuCores }))}</span><i>·</i><span>${esc(t("mgr.ram", { gb: cfg.ramMb / 1024 }))}</span><i>·</i>
+        <span>${esc(t("mgr.res", { res: `${cfg.resolution.width}×${cfg.resolution.height}`, dpi: cfg.resolution.dpi }))}</span>
+      </div>
+      <div class="device-power-wrap">
+        <span class="device-power-label">${running ? esc(t("mgr.running")) : esc(t("mgr.stopped"))}${running && state.startedAt && isDefault ? ` · ${uptime()}` : ""}</span>
+        ${power}
       </div>
     </div>
-    <div class="page-actions">
-      <button class="btn-ghost btn-sm" id="home-new-instance">${icon("plus", 14)}${esc(t("instances.new"))}</button>
-      <select id="home-instance-select" class="instance-select" title="${esc(t("dashboard.currentInstance"))}">
-        ${instanceOptions}
-      </select>
-      <details class="appearance-menu">
-        <summary class="btn-ghost btn-sm">${icon("palette", 14)}${esc(t("dashboard.appearance"))}</summary>
-        <div class="appearance-menu-panel">
-          <div class="appearance-row"><span>${esc(t("settings.language"))}</span>${segmented(
-            "locale",
-            [
-              { value: "zh", label: "简体中文" },
-              { value: "en", label: "English" },
-            ],
-            prefs.locale,
-          )}</div>
-          <div class="appearance-row"><span>${esc(t("settings.theme"))}</span>${segmented(
-            "theme",
-            [
-              { value: "system", label: t("settings.themeSystem") },
-              { value: "dark", label: t("settings.themeDark") },
-              { value: "light", label: t("settings.themeLight") },
-            ],
-            prefs.theme,
-          )}</div>
-          <div class="appearance-row"><span>${esc(t("settings.style"))}</span>${segmented(
-            "style",
-            [
-              { value: "auto", label: t("settings.styleAuto") },
-              { value: "material", label: t("settings.styleMaterial") },
-              { value: "fluent", label: t("settings.styleFluent") },
-              { value: "liquid", label: t("settings.styleLiquid") },
-            ],
-            prefs.style,
-          )}</div>
-        </div>
-      </details>
-      <button class="btn-ghost btn-sm" id="btn-embed">${icon("monitor", 14)}${esc(t("devices.embed"))}</button>
-      <button class="btn-ghost btn-sm" id="btn-import">${icon("import", 14)}${esc(t("devices.import"))}</button>
-      <button class="btn-primary btn-sm" id="btn-add">${icon("plus", 14)}${esc(t("devices.add"))}</button>
+  </article>`;
+}
+
+function devicesPage(): string {
+  const list = managerInstances();
+  const cards = list.map(deviceCard).join("");
+  return `
+  ${state.logOpen ? logPanel() : ""}
+  <header class="mumu-manager-header">
+    <div class="manager-actions">
+      <button class="btn-primary manager-create" id="btn-add">${icon("plus", 15)}${esc(t("mgr.create"))}</button>
+      <button class="btn-ghost btn-sm" id="btn-batch">${icon("grid", 14)}${esc(t("mgr.batch"))}</button>
+      <button class="btn-ghost btn-sm" id="btn-arrange">${icon("move", 14)}${esc(t("mgr.arrange"))}</button>
+    </div>
+    <div class="manager-tools">
+      ${state.virtualization ? `<span class="manager-virt-chip ${state.virtualization.ready ? "is-ready" : ""}" title="${esc(t("virt.notReady"))}"><span class="env-dot"></span>WHPX</span>` : ""}
+      <label class="manager-search">${icon("target", 15)}<input id="manager-search" type="search" placeholder="${esc(t("mgr.search"))}" value="${esc(state.managerSearch)}" /></label>
+      <button class="manager-icon-btn" id="btn-view-toggle" title="${esc(t("mgr.arrange"))}">${icon(state.managerView === "grid" ? "grid" : "reports", 17)}</button>
     </div>
   </header>
-  <div class="dashboard-grid">
-    ${deviceCard()}
-    ${configPanel()}
-  </div>`;
+  ${state.virtualization && !state.virtualization.ready ? virtualizationBanner() : ""}
+  <div class="device-grid ${state.managerView === "list" ? "is-list" : ""}" id="device-grid">${cards}</div>
+  <div class="manager-empty" id="manager-empty" hidden>${icon("devices", 28)}<p>${esc(t("mgr.empty"))}</p><span>${esc(t("mgr.emptyHint"))}</span></div>`;
 }
 
 /**
@@ -456,173 +394,209 @@ function dashboardStepper(name: string, value: number, min: number, max: number,
     </div>`;
 }
 
-function dashboardRow(label: string, control: string, hint?: string): string {
+
+/** Inline emulator configuration lives on Home instead of a separate Settings page. */
+const SETTINGS_TABS: Array<{ id: SettingsTab; icon: IconName; key: MessageKey }> = [
+  { id: "performance", icon: "sliders", key: "settings.tabPerf" },
+  { id: "display", icon: "monitor", key: "settings.tabDisplay" },
+  { id: "sound", icon: "keyboard", key: "settings.tabSound" },
+  { id: "network", icon: "plug", key: "settings.tabNetwork" },
+  { id: "model", icon: "smartphone", key: "settings.tabModel" },
+  { id: "developer", icon: "terminal", key: "settings.tabDev" },
+  { id: "other", icon: "settings", key: "settings.tabOther" },
+];
+
+function settingRow(iconName: IconName, title: string, desc: string, control: string): string {
   return `
-  <div class="settings-row">
-    <div class="settings-row-label">
-      <div class="settings-row-title">${esc(label)}</div>
-      ${hint ? `<div class="settings-row-hint">${esc(hint)}</div>` : ""}
+  <div class="mumu-setting-row">
+    <span class="mumu-setting-icon">${icon(iconName, 16)}</span>
+    <div class="mumu-setting-text">
+      <div class="mumu-setting-title">${esc(title)}</div>
+      ${desc ? `<div class="mumu-setting-desc">${esc(desc)}</div>` : ""}
     </div>
-    <div class="settings-row-control">${control}</div>
+    <div class="mumu-setting-control">${control}</div>
   </div>`;
 }
 
-/** Inline emulator configuration lives on Home instead of a separate Settings page. */
-function configPanel(): string {
-  const cfg = state.info!.config;
-  const res = `${cfg.resolution.width}x${cfg.resolution.height}`;
-  return `
-  <section class="card sim-config" id="sim-config">
-    <div class="sim-config-head">
-      <div>
-        <h2 class="settings-title">${esc(t("dashboard.configTitle"))}</h2>
-        <p class="settings-subtitle">${esc(t("dashboard.configHint"))}</p>
-      </div>
-      <div class="env-chips">
-        <span class="env-chip ${state.virtualization?.ready ? "" : "is-off"}"><span class="env-dot"></span>WHPX</span>
-        <span class="env-chip"><span class="env-dot"></span>crosvm</span>
-        <span class="env-chip"><span class="env-dot"></span>gfxstream</span>
-      </div>
-    </div>
-    <section>
-      <h3 class="section-title"><span class="section-dot bg-accent"></span>${esc(t("settings.secPerformance"))}</h3>
-      <div class="space-y-4">
-        ${dashboardRow(t("config.cpuCores"), dashboardStepper("cpu_cores", cfg.cpuCores ?? 4, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores")))}
-        ${dashboardRow(t("config.memory"), dashboardStepper("memory_mb", cfg.ramMb ?? 4096, 1024, 16384, 512, "MB"))}
-        ${dashboardRow(t("config.accel"), segmented("accel", [{ value: "whpx", label: t("config.accelWhpx") }, { value: "tcg", label: t("config.accelTcg") }], cfg.accel))}
-      </div>
-    </section>
-    <section>
-      <h3 class="section-title"><span class="section-dot bg-info"></span>${esc(t("settings.secDisplay"))}</h3>
-      <div class="space-y-4">
-        ${dashboardRow(t("settings.resolution"), segmented("resolution", [{ value: "1280x720", label: "1280×720" }, { value: "1024x576", label: "1024×576" }, { value: "1600x900", label: "1600×900" }, { value: "1920x1080", label: "1920×1080" }], res))}
-        ${dashboardRow(t("settings.density"), dashboardStepper("density", cfg.resolution.dpi ?? 320, 120, 640, 20, "dpi"))}
-        ${dashboardRow(t("config.renderer"), segmented("renderer", [{ value: "angle", label: "ANGLE (GLES)" }, { value: "vulkan", label: "Vulkan" }, { value: "software", label: t("renderer.software") }], cfg.renderer))}
-      </div>
-    </section>
-    <section>
-      <h3 class="section-title"><span class="section-dot bg-success"></span>${esc(t("settings.secNetwork"))}</h3>
-      <div class="space-y-4">
-        ${dashboardRow(t("config.adbEnabled"), segmented("adb_enabled", [{ value: "on", label: t("settings.enable") }, { value: "off", label: t("settings.disable") }], cfg.adbEnabled ? "on" : "off"))}
-        ${state.virtualization && !state.virtualization.ready ? virtualizationBanner() : ""}
-      </div>
-    </section>
-    <div class="sim-config-foot"><span class="text-[11.5px] text-content-faint">${esc(t("config.saved"))} · ${esc(t("config.title"))}</span></div>
-  </section>`;
+function switchControl(key: string, checked: boolean): string {
+  return `<label class="mumu-switch"><input type="checkbox" data-device-toggle="${esc(key)}" ${checked ? "checked" : ""}/><span class="mumu-switch-track"></span></label>`;
 }
 
-/* ------------------------------ Configure ------------------------------ */
+function selectControl(key: string, value: string, options: Array<[string, string]>): string {
+  const opts = options
+    .map(([v, label]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(label)}</option>`)
+    .join("");
+  return `<select class="input mumu-select" data-device-select="${esc(key)}">${opts}</select>`;
+}
+
+function textControl(key: string, value: string, placeholder = ""): string {
+  return `<input class="input mumu-input" data-device-input="${esc(key)}" value="${esc(value)}" placeholder="${esc(placeholder)}" />`;
+}
+
+function settingsTabContent(tab: SettingsTab): string {
+  const cfg = state.info!.config;
+  const dp = devicePrefs;
+  const res = `${cfg.resolution.width}x${cfg.resolution.height}`;
+  if (tab === "performance") {
+    return `
+      ${settingRow("monitor", t("settings.gpuRenderer"), t("settings.gpuRendererHint"), segmented("renderer", [
+        { value: "angle", label: "ANGLE (GLES)" },
+        { value: "vulkan", label: "Vulkan" },
+        { value: "software", label: t("renderer.software") },
+      ], cfg.renderer))}
+      ${settingRow("sliders", t("settings.perfMode"), "", selectControl("performanceMode", dp.performanceMode, [
+        ["balanced", t("settings.modeBalanced")],
+        ["high", t("settings.modeHigh")],
+        ["save", t("settings.modeSave")],
+      ]))}
+      ${settingRow("prompt", t("config.cpuCores") + " / " + t("config.memory"), "", `${dashboardStepper("cpu_cores", cfg.cpuCores ?? 4, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores"))} ${dashboardStepper("memory_mb", cfg.ramMb ?? 4096, 1024, 16384, 512, "MB")}`)}
+      ${settingRow("target", t("settings.nvidia"), t("settings.nvidiaHint"), switchControl("nvidiaHighPerf", dp.nvidiaHighPerf))}
+      ${settingRow("refresh", t("settings.smartMem"), t("settings.smartMemHint"), switchControl("smartMemory", dp.smartMemory))}
+      ${settingRow("monitor", t("settings.fps"), t("settings.fpsHint"), selectControl("fps", String(dp.fps), [["30", "30 FPS"], ["60", "60 FPS"], ["90", "90 FPS"], ["120", "120 FPS"]]))}
+    `;
+  }
+  if (tab === "display") {
+    return `
+      ${settingRow("monitor", t("settings.resolution"), "", segmented("resolution", [
+        { value: "1280x720", label: "1280×720" },
+        { value: "1024x576", label: "1024×576" },
+        { value: "1600x900", label: "1600×900" },
+        { value: "1920x1080", label: "1920×1080" },
+      ], res))}
+      ${settingRow("sliders", t("settings.density"), "", dashboardStepper("density", cfg.resolution.dpi ?? 320, 120, 640, 20, "dpi"))}
+      ${settingRow("monitor", t("settings.fps"), t("settings.fpsHint"), selectControl("fps", String(dp.fps), [["30", "30 FPS"], ["60", "60 FPS"], ["90", "90 FPS"], ["120", "120 FPS"]]))}
+      ${settingRow("monitor", t("settings.gpuRenderer"), t("settings.gpuRendererHint"), segmented("renderer", [
+        { value: "angle", label: "ANGLE (GLES)" },
+        { value: "vulkan", label: "Vulkan" },
+        { value: "software", label: t("renderer.software") },
+      ], cfg.renderer))}
+    `;
+  }
+  if (tab === "sound") {
+    return `
+      ${settingRow("keyboard", t("settings.soundBg"), t("settings.soundBgHint"), switchControl("soundBackground", dp.soundBackground))}
+      ${settingRow("keyboard", t("settings.soundDuck"), t("settings.soundDuckHint"), switchControl("soundDuck", dp.soundDuck))}
+      ${settingRow("keyboard", t("settings.mic"), "", selectControl("mic", dp.mic, [["default", t("settings.defaultInput")]]))}
+      ${settingRow("keyboard", t("settings.speaker"), "", selectControl("speaker", dp.speaker, [["default", t("settings.defaultOutput")]]))}
+    `;
+  }
+  if (tab === "network") {
+    return `
+      ${settingRow("plug", t("settings.netMode"), "", selectControl("networkMode", dp.networkMode, [["nat", t("settings.netNat")], ["bridge", t("settings.netBridge")], ["off", t("settings.netOff")]]))}
+      ${settingRow("plug", t("settings.proxy"), "", textControl("proxy", dp.proxy, t("settings.proxyPh")))}
+      ${settingRow("plug", t("config.adbEnabled"), "", segmented("adb_enabled", [
+        { value: "on", label: t("settings.enable") },
+        { value: "off", label: t("settings.disable") },
+      ], cfg.adbEnabled ? "on" : "off"))}
+    `;
+  }
+  if (tab === "model") {
+    return `
+      ${settingRow("smartphone", t("settings.brand"), "", textControl("brand", dp.brand))}
+      ${settingRow("smartphone", t("settings.model"), "", textControl("model", dp.model))}
+      ${settingRow("smartphone", t("settings.deviceName"), "", textControl("deviceName", dp.deviceName))}
+      ${settingRow("smartphone", t("settings.imei"), "", textControl("imei", dp.imei, t("settings.notSet")))}
+      ${settingRow("smartphone", t("settings.phone"), "", textControl("phone", dp.phone, t("settings.notSet")))}
+      ${settingRow("monitor", t("settings.gpuModel"), "", textControl("gpuModel", dp.gpuModel))}
+    `;
+  }
+  if (tab === "developer") {
+    return `
+      ${settingRow("terminal", t("settings.root"), t("settings.rootHint"), switchControl("root", dp.root))}
+      ${settingRow("plug", t("settings.usbDebug"), t("settings.usbDebugHint"), switchControl("usbDebug", dp.usbDebug))}
+      ${settingRow("plug", t("settings.wirelessAdb"), "", switchControl("wirelessAdb", dp.wirelessAdb))}
+      ${settingRow("target", t("settings.showTouches"), "", switchControl("showTouches", dp.showTouches))}
+      ${settingRow("sliders", t("config.adbPort"), "", dashboardStepper("adb_port", cfg.adbPort ?? 5555, 1024, 65535, 1, ""))}
+    `;
+  }
+  return `
+    ${settingRow("refresh", t("settings.fastBoot"), t("settings.fastBootHint"), switchControl("fastBoot", dp.fastBoot))}
+    ${settingRow("grid", t("settings.keepAlive"), "", switchControl("keepAlive", dp.keepAlive))}
+    ${settingRow("folder", t("settings.fileAssoc"), t("settings.fileAssocHint"), switchControl("fileAssoc", dp.fileAssoc))}
+    ${settingRow("smartphone", t("settings.usbConnect"), "", switchControl("usbConnect", dp.usbConnect))}
+    ${settingRow("terminal", t("settings.exitAction"), "", selectControl("exitAction", dp.exitAction, [["ask", t("settings.exitAsk")], ["shutdown", t("settings.exitShutdown")], ["background", t("settings.exitBackground")]]))}
+    ${settingRow("settings", t("settings.language"), "", segmented("locale", [{ value: "zh", label: "简体中文" }, { value: "en", label: "English" }], prefs.locale))}
+    ${settingRow("settings", t("settings.theme"), "", segmented("theme", [{ value: "system", label: t("settings.themeSystem") }, { value: "dark", label: t("settings.themeDark") }, { value: "light", label: t("settings.themeLight") }], prefs.theme))}
+    ${settingRow("settings", t("settings.style"), t("settings.styleHint"), segmented("style", [{ value: "auto", label: t("settings.styleAuto") }, { value: "material", label: "Material" }, { value: "fluent", label: "Fluent" }, { value: "liquid", label: t("settings.styleLiquid") }], prefs.style))}
+    ${settingRow("settings", t("settings.timezone"), "", selectControl("timezone", dp.timezone, [["Asia/Shanghai", t("settings.tzChina")], ["UTC", t("settings.tzUtc")]]))}
+  `;
+}
 
 function configModal(): string {
-  const cfg = state.info!.config;
-  const ramGb = cfg.ramMb / 1024;
-
+  const active = SETTINGS_TABS.find((tab) => tab.id === state.settingsTab) ?? SETTINGS_TABS[0];
+  const tabs = SETTINGS_TABS.map(
+    (tab) =>
+      `<button class="mumu-settings-tab ${tab.id === active.id ? "is-active" : ""}" data-settings-tab="${esc(tab.id)}">${icon(tab.icon, 15)}<span>${esc(t(tab.key))}</span></button>`,
+  ).join("");
   return `
-  <div class="modal-backdrop" id="modal-backdrop">
-    <div class="modal">
-      <div class="flex items-center justify-between">
-        <h2 class="text-[16px] font-semibold">${esc(t("config.title"))}</h2>
-        <button class="icon-btn" id="cfg-cancel">${icon("close", 16)}</button>
-      </div>
-
-      <section>
-        <h3 class="section-title"><span class="section-dot bg-accent"></span>${esc(t("config.performance"))}</h3>
-        <div class="space-y-4 mt-3">
-          <div>
-            <div class="flex items-baseline justify-between mb-2">
-              <label class="field-label mb-0">${esc(t("config.ram"))}</label>
-              <span class="text-[13px] font-medium text-content" id="cfg-ram-value">${esc(
-                t("config.ramValue", {
-                  gb: ramGb,
-                  recommended: ramGb === 4 ? t("config.recommended") : "",
-                }),
-              )}</span>
-            </div>
-            <input class="range" id="cfg-ram" type="range" min="1" max="16" step="1" value="${ramGb}" />
-          </div>
-          <div>
-            <div class="flex items-baseline justify-between mb-2">
-              <label class="field-label mb-0">${esc(t("config.cores"))}</label>
-              <span class="text-[13px] font-medium text-content" id="cfg-cores-value">${esc(
-                t("config.coresValue", {
-                  n: cfg.cpuCores,
-                  recommended: cfg.cpuCores === 4 ? t("config.recommended") : "",
-                }),
-              )}</span>
-            </div>
-            <input class="range" id="cfg-cores" type="range" min="1" max="16" step="1" value="${cfg.cpuCores}" />
-          </div>
-          <div>
-            <label class="field-label">${esc(t("config.accel"))}</label>
-            <select class="input" id="cfg-accel">
-              <option value="whpx" ${cfg.accel === "whpx" ? "selected" : ""}>${esc(t("config.accelWhpx"))}</option>
-              <option value="tcg" ${cfg.accel === "tcg" ? "selected" : ""}>${esc(t("config.accelTcg"))}</option>
-            </select>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h3 class="section-title"><span class="section-dot bg-info"></span>${esc(t("config.graphics"))}</h3>
-        <div class="mt-3">
-          <label class="field-label">${esc(t("config.renderer"))}</label>
-          <select class="input" id="cfg-renderer">
-            <option value="angle" ${cfg.renderer === "angle" ? "selected" : ""}>${esc(t("config.rendererAngle"))}</option>
-            <option value="vulkan" ${cfg.renderer === "vulkan" ? "selected" : ""}>${esc(t("config.rendererVulkan"))}</option>
-            <option value="software" ${cfg.renderer === "software" ? "selected" : ""}>${esc(t("config.rendererSoftware"))}</option>
-          </select>
-        </div>
-        <div class="grid grid-cols-3 gap-3 mt-3">
-          <div><label class="field-label">${esc(t("config.width"))}</label><input class="input" id="cfg-width" type="number" value="${cfg.resolution.width}" /></div>
-          <div><label class="field-label">${esc(t("config.height"))}</label><input class="input" id="cfg-height" type="number" value="${cfg.resolution.height}" /></div>
-          <div><label class="field-label">${esc(t("config.dpi"))}</label><input class="input" id="cfg-dpi" type="number" value="${cfg.resolution.dpi}" /></div>
-        </div>
-      </section>
-
-      <section>
-        <h3 class="section-title"><span class="section-dot bg-warn"></span>${esc(t("config.system"))}</h3>
-        <p class="text-[12px] text-content-muted leading-relaxed mb-3">${esc(t("config.translationBundledHint"))}</p>
-        <div class="mt-3">
-          <label class="flex items-center gap-2 text-[12.5px] text-content-muted cursor-pointer">
-            <input type="checkbox" id="cfg-adb-enabled" ${cfg.adbEnabled ? "checked" : ""} />
-            ${esc(t("config.adbEnabled"))}
-          </label>
-          <p class="text-[11.5px] text-content-faint mt-1.5 leading-relaxed">${esc(t("config.adbEnabledHint"))}</p>
-        </div>
-        <div class="mt-3 ${cfg.adbEnabled ? "" : "opacity-50 pointer-events-none"}" id="cfg-adb-row">
-          <label class="field-label">${esc(t("config.adbPort"))}</label>
-          <input class="input" id="cfg-adb" type="number" value="${cfg.adbPort}" ${cfg.adbEnabled ? "" : "disabled"} />
-        </div>
-      </section>
-
-      <section>
-        <h3 class="section-title"><span class="section-dot bg-success"></span>${esc(t("config.storage"))}</h3>
-        <div class="mt-3">
-          <label class="flex items-center gap-2 text-[12.5px] text-content-muted cursor-pointer">
-            <input type="checkbox" id="cfg-storage-auto" ${cfg.storage.userDataMb === 0 ? "checked" : ""} />
-            ${esc(t("config.storageAuto"))}
-          </label>
-          <p class="text-[11.5px] text-content-faint mt-1.5 leading-relaxed">${esc(t("config.storageAutoHint"))}</p>
-        </div>
-        <div class="mt-3 ${cfg.storage.userDataMb === 0 ? "opacity-50 pointer-events-none" : ""}" id="cfg-userdata-row">
-          <div class="flex items-baseline justify-between mb-2">
-            <label class="field-label mb-0">${esc(t("config.userData"))}</label>
-            <span class="text-[13px] font-medium text-content" id="cfg-userdata-value">${esc(
-              cfg.storage.userDataMb === 0
-                ? t("config.storageAutoValue")
-                : t("config.userDataValue", { gb: Math.round((cfg.storage.userDataMb / 1024) * 10) / 10 }),
-            )}</span>
-          </div>
-          <input class="range" id="cfg-userdata" type="range" min="6144" max="65536" step="1024" value="${cfg.storage.userDataMb || 6144}" ${cfg.storage.userDataMb === 0 ? "disabled" : ""} />
-          <p class="text-[11.5px] text-content-faint mt-1.5">${esc(t("config.userDataHint"))}</p>
-        </div>
-      </section>
-
-      <div class="flex justify-end gap-2 pt-1">
-        <button class="btn-ghost" id="cfg-close">${esc(t("config.cancel"))}</button>
-        <button class="btn-primary" id="cfg-save">${esc(t("config.save"))}</button>
+  <div class="modal-backdrop mumu-modal-backdrop" id="modal-backdrop">
+    <div class="mumu-settings-modal" role="dialog" aria-label="${esc(t("mgr.settingsTitle"))}">
+      <header class="mumu-settings-header">
+        <span class="mumu-settings-title">${esc(t("mgr.settingsTitle"))}</span>
+        <button class="icon-btn" id="cfg-close" aria-label="${esc(t("common.close"))}">${icon("close", 16)}</button>
+      </header>
+      <div class="mumu-settings-layout">
+        <nav class="mumu-settings-nav">${tabs}</nav>
+        <section class="mumu-settings-pane">
+          <h1 class="mumu-settings-heading">${esc(t(active.key))}</h1>
+          <div class="mumu-settings-list">${settingsTabContent(active.id)}</div>
+          <footer class="mumu-settings-foot">${esc(t("settings.summary"))}</footer>
+        </section>
       </div>
     </div>
+  </div>`;
+}
+
+function aboutModal(): string {
+  const u = state.update;
+  const updateText = state.aboutChecking
+    ? t("about.checking")
+    : u?.available
+      ? t("update.available", { version: u.latestVersion })
+      : state.aboutChecked
+        ? t("about.upToDate")
+        : "";
+  return `
+  <div class="modal-backdrop mumu-modal-backdrop" id="about-backdrop">
+    <div class="mumu-about-modal" role="dialog" aria-label="${esc(t("about.title"))}">
+      <header class="mumu-settings-header">
+        <span class="mumu-settings-title">${esc(t("about.title"))}</span>
+        <button class="icon-btn" id="about-close" aria-label="${esc(t("common.close"))}">${icon("close", 16)}</button>
+      </header>
+      <div class="mumu-about-body">
+        <img class="mumu-about-logo" src="${windystudioLogo}" alt="" />
+        <div class="mumu-about-name">Easy<span>Droid</span></div>
+        <div class="mumu-about-version">${esc(t("about.version"))} ${esc(state.info?.appVersion ?? "")}</div>
+        <div class="mumu-about-update-text">${esc(updateText)}</div>
+        <button class="btn-primary btn-sm" id="about-check-update" ${state.aboutChecking ? "disabled" : ""}>
+          ${icon("refresh", 14)}${esc(state.aboutChecking ? t("about.checking") : t("about.checkUpdate"))}
+        </button>
+        <button class="btn-ghost btn-sm" id="about-setup">${icon("download", 14)}${esc(t("about.setup"))}</button>
+        ${u?.available ? `<button class="btn-ghost btn-sm" id="btn-open-release">${esc(t("update.download"))}</button>` : ""}
+        <div class="mumu-about-links">
+          <button data-about-link="website">${esc(t("about.website"))}</button>
+          <button data-about-link="repo">${esc(t("about.repo"))}</button>
+          <button data-about-link="issue">${esc(t("about.issue"))}</button>
+          <button id="about-plugins">${esc(t("about.plugins"))}</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renameModal(): string {
+  const target = state.renameTarget!;
+  return `
+  <div class="modal-backdrop mumu-modal-backdrop" id="rename-backdrop">
+    <form class="mumu-rename-modal" id="rename-form">
+      <h2 class="mumu-settings-heading">${esc(t("mgr.rename"))}</h2>
+      <p class="mumu-rename-hint">${esc(t("mgr.renamePrompt"))}</p>
+      <input class="input mumu-input" id="rename-input" value="${esc(target.name)}" autocomplete="off" />
+      <div class="mumu-rename-actions">
+        <button type="button" class="btn-ghost" id="rename-cancel">${esc(t("config.cancel"))}</button>
+        <button type="submit" class="btn-primary" id="rename-save">${esc(t("config.save"))}</button>
+      </div>
+    </form>
   </div>`;
 }
 
@@ -698,33 +672,7 @@ function pluginsPage(): string {
 }
 
 /** Progress panel shown on the device card while components download. */
-function bootstrapPanel(): string {
-  const job = state.bootstrap;
-  if (!job) return "";
 
-  return `
-  <div class="bootstrap-panel">
-    <div class="flex items-center justify-between gap-3 mb-2">
-      <span class="text-[12.5px] text-content">${esc(job.stage)}</span>
-      <span class="text-[12px] font-mono text-content-muted">${job.percent}%</span>
-    </div>
-    <div class="h-1.5 rounded-full bg-surface-base overflow-hidden">
-      <div class="h-full rounded-full bg-gradient-to-r from-accent to-info transition-all duration-300"
-           style="width:${job.percent}%"></div>
-    </div>
-  </div>`;
-}
-
-function updateBanner(): string {
-  const u = state.update;
-  if (!u?.available) return "";
-  return `
-  <div class="update-banner">
-    <span class="update-banner-icon">${icon("download", 16)}</span>
-    <span class="update-banner-text">${esc(t("update.available", { version: u.latestVersion }))}</span>
-    <button class="btn-primary btn-sm" id="btn-open-release">${esc(t("update.download"))}</button>
-  </div>`;
-}
 
 /* ------------------------------- Handlers ------------------------------ */
 
@@ -797,12 +745,100 @@ function attachDevices(): void {
     }
   });
 
-  on("btn-configure", "click", () => {
-    document.getElementById("sim-config")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const openSettings = () => {
+    state.aboutOpen = false;
+    state.settingsTab = "performance";
+    state.configOpen = true;
+    renderShell();
+  };
+  on("btn-configure", "click", openSettings);
+  on("btn-add", "click", () => void startAnotherInstance());
+  on("btn-batch", "click", () => toast(t("mgr.batchHint")));
+  on("btn-arrange", "click", () => toast(t("mgr.arrangeHint")));
+  on("btn-view-toggle", "click", () => {
+    state.managerView = state.managerView === "grid" ? "list" : "grid";
+    renderShell();
   });
 
-  on("btn-add", "click", () => {
-    document.getElementById("sim-config")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const applyManagerFilter = () => {
+    const q = state.managerSearch.trim().toLowerCase();
+    let shown = 0;
+    root.querySelectorAll<HTMLElement>(".mumu-device-card").forEach((card) => {
+      const match = !q || (card.dataset.deviceName ?? "").includes(q);
+      card.hidden = !match;
+      if (match) shown++;
+    });
+    const empty = byId<HTMLElement>("manager-empty");
+    if (empty) empty.hidden = shown > 0;
+  };
+  const search = byId<HTMLInputElement>("manager-search");
+  search?.addEventListener("input", () => {
+    state.managerSearch = search.value;
+    applyManagerFilter();
+  });
+  applyManagerFilter();
+
+  root.querySelectorAll<HTMLElement>("[data-card-start]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      const id = el.dataset.cardStart!;
+      const label = el.dataset.cardLabel ?? id;
+      try {
+        await api.startEmulatorInstance(id, label);
+        await refreshInstanceList();
+        await switchInstance(id);
+        await loadInfo();
+        renderShell();
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-card-stop]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      try {
+        await api.stopEmulatorInstance(el.dataset.cardStop!);
+        await refreshInstanceList();
+        await loadInfo();
+        renderShell();
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-device-select-check]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const id = (el as HTMLInputElement).dataset.deviceSelectCheck!;
+      const box = el as HTMLInputElement;
+      if (box.checked) {
+        if (!state.selected.includes(id)) state.selected.push(id);
+      } else {
+        state.selected = state.selected.filter((item) => item !== id);
+      }
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-device-action]").forEach((el) => {
+    el.addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const action = el.dataset.deviceAction!;
+      const id = el.dataset.deviceId ?? "default";
+      const current = el.dataset.deviceName ?? deviceName(id, id);
+      (el.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open");
+      if (action === "settings") {
+        openSettings();
+      } else if (action === "rename") {
+        state.renameTarget = { id, name: current };
+        renderShell();
+      } else if (action === "delete") {
+        const ok = await confirm(t("mgr.deleteConfirm", { name: current }), {
+          title: t("mgr.delete"),
+          kind: "warning",
+        });
+        if (ok) toast(t("mgr.deleteSoon"));
+      } else {
+        toast(t("mgr.soon"));
+      }
+    });
   });
 
   on("home-instance-select", "change", (event) => {
@@ -824,13 +860,21 @@ function attachDevices(): void {
   on("btn-open-display", "click", () => void openDisplay());
   on("btn-key-panel", "click", () => void openKeyPanel());
 
-  attachModal();
 }
 
 async function openDisplay(): Promise<void> {
   try {
     const result = await api.openDisplay();
     if (!result.launched) toast(result.message, "warn");
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+/** Open the MuMu-style setup wizard window (setup.html). */
+async function openSetupWindow(): Promise<void> {
+  try {
+    await api.openSetupWindow();
   } catch (error) {
     toast(errorText(error), "error");
   }
@@ -845,125 +889,149 @@ async function openKeyPanel(): Promise<void> {
   }
 }
 
-function attachModal(): void {
-  const backdrop = byId<HTMLDivElement>("modal-backdrop");
-  backdrop?.addEventListener("click", (event) => {
-    if (event.target === backdrop) {
-      state.configOpen = false;
-      renderShell();
-    }
+function attachSidebar(): void {
+  on("btn-sidebar-setup", "click", () => void openSetupWindow());
+  on("btn-sidebar-settings", "click", () => {
+    state.aboutOpen = false;
+    state.configOpen = true;
+    renderShell();
   });
+  on("btn-sidebar-about", "click", () => {
+    state.configOpen = false;
+    state.aboutOpen = true;
+    renderShell();
+  });
+}
 
+function attachModal(): void {
   const close = () => {
     state.configOpen = false;
     renderShell();
   };
-  on("cfg-cancel", "click", close);
+  const backdrop = byId<HTMLDivElement>("modal-backdrop");
+  backdrop?.addEventListener("click", (event) => {
+    if (event.target === backdrop) close();
+  });
   on("cfg-close", "click", close);
 
-  // Toggling the adb channel disables the port field, so the two can never
-  // disagree (an adb port that is not forwarded is meaningless).
-  const adbEnabled = byId<HTMLInputElement>("cfg-adb-enabled");
-  const adbRow = byId<HTMLElement>("cfg-adb-row");
-  const adbInput = byId<HTMLInputElement>("cfg-adb");
-  const syncAdbRow = () => {
-    const on = adbEnabled?.checked ?? true;
-    if (adbRow) adbRow.classList.toggle("opacity-50", !on);
-    adbRow?.classList.toggle("pointer-events-none", !on);
-    if (adbInput) adbInput.disabled = !on;
-  };
-  adbEnabled?.addEventListener("change", syncAdbRow);
-  syncAdbRow();
-
-  const ram = byId<HTMLInputElement>("cfg-ram");
-  ram?.addEventListener("input", () => {
-    const label = byId<HTMLElement>("cfg-ram-value");
-    const gb = Number(ram.value);
-    if (label) {
-      label.textContent = t("config.ramValue", {
-        gb,
-        recommended: gb === 4 ? t("config.recommended") : "",
-      });
-    }
+  root.querySelectorAll<HTMLElement>("[data-settings-tab]").forEach((el) => {
+    el.addEventListener("click", () => {
+      state.settingsTab = el.dataset.settingsTab as SettingsTab;
+      renderShell();
+    });
   });
 
-  const cores = byId<HTMLInputElement>("cfg-cores");
-  cores?.addEventListener("input", () => {
-    const label = byId<HTMLElement>("cfg-cores-value");
-    const value = Number(cores.value);
-    if (label) {
-      label.textContent = t("config.coresValue", {
-        n: value,
-        recommended: value === 4 ? t("config.recommended") : "",
-      });
-    }
+  root.querySelectorAll<HTMLInputElement>("[data-device-toggle]").forEach((el) => {
+    el.addEventListener("change", () => {
+      (devicePrefs as unknown as Record<string, unknown>)[el.dataset.deviceToggle!] = el.checked;
+      saveDevicePrefs(devicePrefs);
+    });
   });
 
-  // Partition sizing: "automatic" disables the slider, and moving it clears the
-  // checkbox so the two controls can never contradict each other.
-  const autoStorage = byId<HTMLInputElement>("cfg-storage-auto");
-  const userData = byId<HTMLInputElement>("cfg-userdata");
-  const userDataRow = byId<HTMLElement>("cfg-userdata-row");
-  const syncUserData = () => {
-    const automatic = autoStorage?.checked ?? true;
-    const label = byId<HTMLElement>("cfg-userdata-value");
-    if (userDataRow) {
-      userDataRow.classList.toggle("opacity-50", automatic);
-      userDataRow.classList.toggle("pointer-events-none", automatic);
-    }
-    if (userData) userData.disabled = automatic;
-    if (!label) return;
-    if (automatic) {
-      label.textContent = t("config.storageAutoValue");
-    } else if (userData) {
-      const mb = Number(userData.value);
-      label.textContent = t("config.userDataValue", {
-        gb: Math.round((mb / 1024) * 10) / 10,
-      });
-    }
-  };
-  autoStorage?.addEventListener("change", syncUserData);
-  userData?.addEventListener("input", syncUserData);
-  syncUserData();
-
-  on("cfg-save", "click", async () => {
-    const cfg = state.info!.config;
-    const ramGb = Number(byId<HTMLInputElement>("cfg-ram")?.value ?? "4");
-    const num = (id: string, fallback: number): number => {
-      const value = Number.parseInt(byId<HTMLInputElement>(id)?.value ?? "", 10);
-      return Number.isFinite(value) ? value : fallback;
-    };
-
-    const next: AppConfig = {
-      ...cfg,
-      ramMb: ramGb * 1024,
-      cpuCores: Number(byId<HTMLInputElement>("cfg-cores")?.value ?? "4"),
-      resolution: {
-        width: num("cfg-width", cfg.resolution.width),
-        height: num("cfg-height", cfg.resolution.height),
-        dpi: num("cfg-dpi", cfg.resolution.dpi),
-      },
-      renderer: (byId<HTMLSelectElement>("cfg-renderer")?.value ?? cfg.renderer) as AppConfig["renderer"],
-      accel: (byId<HTMLSelectElement>("cfg-accel")?.value ?? cfg.accel) as AppConfig["accel"],
-      adbEnabled: byId<HTMLInputElement>("cfg-adb-enabled")?.checked ?? true,
-      adbPort: num("cfg-adb", cfg.adbPort),
-      storage: {
-        // `0` is the automatic sentinel the backend understands.
-        userDataMb: autoStorage?.checked
-          ? 0
-          : Math.max(6144, Math.min(65536, Number(userData?.value ?? 6144))),
-        cacheMb: cfg.storage.cacheMb,
-      },
-    };
-
-    try {
-      await api.saveConfig(next);
-      await loadInfo();
-      state.configOpen = false;
+  root.querySelectorAll<HTMLSelectElement>("[data-device-select]").forEach((el) => {
+    el.addEventListener("change", async () => {
+      const key = el.dataset.deviceSelect!;
+      if (key === "fps") devicePrefs.fps = Number(el.value);
+      else (devicePrefs as unknown as Record<string, unknown>)[key] = el.value;
+      saveDevicePrefs(devicePrefs);
+      if (key === "performanceMode") {
+        const presets: Record<string, { cpuCores: number; ramMb: number }> = {
+          balanced: { cpuCores: 4, ramMb: 4096 },
+          high: { cpuCores: 8, ramMb: 8192 },
+          save: { cpuCores: 2, ramMb: 2048 },
+        };
+        const preset = presets[el.value];
+        if (preset) {
+          try {
+            state.info!.config = await api.saveConfig({ ...state.info!.config, ...preset });
+          } catch (error) {
+            toast(errorText(error), "error");
+          }
+        }
+        renderShell();
+        return;
+      }
       toast(t("config.saved"), "success");
-    } catch (error) {
-      toast(errorText(error), "error");
+    });
+  });
+
+  root.querySelectorAll<HTMLInputElement>("[data-device-input]").forEach((el) => {
+    el.addEventListener("change", () => {
+      (devicePrefs as unknown as Record<string, unknown>)[el.dataset.deviceInput!] = el.value;
+      saveDevicePrefs(devicePrefs);
+      toast(t("config.saved"), "success");
+    });
+  });
+}
+
+function attachAbout(): void {
+  const close = () => {
+    state.aboutOpen = false;
+    renderShell();
+  };
+  const backdrop = byId<HTMLDivElement>("about-backdrop");
+  backdrop?.addEventListener("click", (event) => {
+    if (event.target === backdrop) close();
+  });
+  on("about-close", "click", close);
+  on("about-setup", "click", () => void openSetupWindow());
+  on("about-check-update", "click", async () => {
+    state.aboutChecking = true;
+    state.aboutOpen = true;
+    renderShell();
+    try {
+      state.update = await api.checkForUpdate();
+    } catch {
+      toast(t("about.checkFailed"), "error");
+    } finally {
+      state.aboutChecking = false;
+      state.aboutChecked = true;
+      renderShell();
     }
+  });
+  on("about-plugins", "click", () => {
+    state.aboutOpen = false;
+    state.tab = "plugins";
+    renderShell();
+  });
+  on("btn-open-release", "click", async () => {
+    const url = state.update?.releaseUrl;
+    if (url) await api.openUrl(url).catch((error) => toast(errorText(error), "error"));
+  });
+  root.querySelectorAll<HTMLElement>("[data-about-link]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      const url =
+        el.dataset.aboutLink === "issue"
+          ? "https://github.com/Windy-Xiaofei/EasyDroid/issues/new"
+          : el.dataset.aboutLink === "repo"
+            ? "https://github.com/Windy-Xiaofei/EasyDroid"
+            : "https://github.com/Windy-Xiaofei/EasyDroid";
+      await api.openUrl(url).catch((error) => toast(errorText(error), "error"));
+    });
+  });
+}
+
+function attachRename(): void {
+  const target = state.renameTarget;
+  if (!target) return;
+  const close = () => {
+    state.renameTarget = null;
+    renderShell();
+  };
+  const backdrop = byId<HTMLDivElement>("rename-backdrop");
+  backdrop?.addEventListener("click", (event) => {
+    if (event.target === backdrop) close();
+  });
+  on("rename-cancel", "click", close);
+  const form = byId<HTMLFormElement>("rename-form");
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const value = byId<HTMLInputElement>("rename-input")?.value.trim();
+    if (value) {
+      state.labels[target.id] = value;
+      toast(t("mgr.renameDone"), "success");
+    }
+    state.renameTarget = null;
     renderShell();
   });
 }
@@ -1184,6 +1252,8 @@ function renderShell(): void {
   root.innerHTML = shell(pages[state.tab]());
   if (state.embedded) root.insertAdjacentHTML("beforeend", emulatorShell());
   if (state.configOpen) root.insertAdjacentHTML("beforeend", configModal());
+  if (state.aboutOpen) root.insertAdjacentHTML("beforeend", aboutModal());
+  if (state.renameTarget) root.insertAdjacentHTML("beforeend", renameModal());
 
   const scroller = root.querySelector<HTMLElement>(".page-scroll");
   if (scroller && previousScroll > 0) scroller.scrollTop = previousScroll;
@@ -1194,6 +1264,7 @@ function renderShell(): void {
       if (!tab || tab === state.tab) return;
       state.tab = tab;
       state.configOpen = false;
+      state.aboutOpen = false;
       renderShell();
     });
   });
@@ -1203,25 +1274,26 @@ function renderShell(): void {
       attachDevices();
       attachEmbed();
       attachVirtualization();
-      attachSettingsPage();
       attachLogPanel();
-      attachUpdate();
       attachSettings();
       break;
     case "instances":
       attachInstances();
       attachVirtualization();
       attachLogPanel();
-      attachUpdate();
       break;
     case "plugins":
       attachPlugins();
       attachLogPanel();
-      attachUpdate();
       attachSettings();
       break;
   }
 
+  attachSidebar();
+  attachSettingsPage();
+  if (state.configOpen) attachModal();
+  if (state.aboutOpen) attachAbout();
+  if (state.renameTarget) attachRename();
   if (state.embedded) attachEmulatorShell();
 }
 
@@ -1547,17 +1619,6 @@ async function stopCurrentInstance(): Promise<void> {
   }
 }
 
-function attachUpdate(): void {
-  on("btn-open-release", "click", async () => {
-    const url = state.update?.releaseUrl;
-    if (!url) return;
-    try {
-      await api.openUrl(url);
-    } catch (error) {
-      toast(errorText(error), "error");
-    }
-  });
-}
 
 function attachLogPanel(): void {
   root.querySelectorAll<HTMLElement>("[data-log-kind]").forEach((el) => {
@@ -1620,6 +1681,13 @@ async function boot(): Promise<void> {
       })
       .catch(() => undefined);
     renderShell();
+    if (
+      state.info &&
+      (!state.info.environment.systemImagePresent || !state.info.environment.qemuPresent)
+    ) {
+      // First run / missing runtime: bring up the dedicated setup wizard.
+      window.setTimeout(() => void openSetupWindow(), 650);
+    }
     if (state.info?.emulator.running) {
       // Reattach a session that outlived the previous UI process.
       window.setTimeout(() => {

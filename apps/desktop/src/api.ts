@@ -70,6 +70,7 @@ export const api = {
   }) => invoke<ImageInstallResult>("install_system_images", params),
   bootstrap: () => invoke<{ installed: string[] }>("bootstrap_components"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
+  openSetupWindow: () => invoke<void>("open_setup_window"),
 
   /* ------------------------------ Display ------------------------------ */
 
