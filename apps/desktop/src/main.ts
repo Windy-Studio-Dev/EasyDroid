@@ -292,7 +292,6 @@ function devicesPage(): string {
   </header>
   ${state.virtualization && !state.virtualization.ready ? virtualizationBanner() : ""}
   <div class="home-toolbar">
-    <span class="home-instance-label">${esc(t("dashboard.currentInstance"))}</span>
     ${uiSelect({ attrs: 'id="home-instance-select"', value: state.currentInstance, options, label: t("dashboard.currentInstance"), className: "home-instance-select" })}
     ${uiButton({ id: "home-new-instance", icon: "plus", label: t("instances.new"), variant: "subtle", className: "home-instance-new" })}
   </div>

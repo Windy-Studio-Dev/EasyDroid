@@ -88,14 +88,6 @@ export function switchValue(el: HTMLElement): boolean {
 
 /** Inner option markup for a library select (used by dynamic instance lists). */
 export function uiSelectOptions(options: Array<[string, string]>, value: string): string {
-  if (fluent()) {
-    return options
-      .map(
-        ([v, label]) =>
-          `<fluent-option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(label)}</fluent-option>`,
-      )
-      .join("");
-  }
   return options
     .map(
       ([v, label]) =>
@@ -113,9 +105,6 @@ export function uiSelect(o: {
   className?: string;
 }): string {
   const cls = `ui-select ${o.className ?? ""}`;
-  if (fluent()) {
-    return `<fluent-dropdown class="${cls}" ${o.attrs} value="${esc(o.value)}" appearance="outline">${uiSelectOptions(o.options, o.value)}</fluent-dropdown>`;
-  }
   return `<md-outlined-select class="${cls}" ${o.attrs} value="${esc(o.value)}" label="${esc(o.label ?? "")}">${uiSelectOptions(o.options, o.value)}</md-outlined-select>`;
 }
 
