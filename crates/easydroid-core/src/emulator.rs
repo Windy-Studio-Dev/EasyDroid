@@ -738,10 +738,15 @@ pub fn build_crosvm_launch_spec(
     let height = config.resolution.height.max(240);
     let ram_mb = config.crosvm_memory_mb();
     let cpu_cores = config.cpu_cores.clamp(2, 4);
-    // EasyDroid: hardware-accelerated rendering is the default: ANGLE's Vulkan
-    // backend on a real hardware ICD + gfxstream Vulkan WSI. SwiftShader is
-    // kept as an explicit compatibility fallback (Settings -> software renderer,
-    // or EASYDROID_CROSVM_SOFTWARE_RENDER=1 / ANGLE_DEFAULT_PLATFORM=swiftshader).
+    // EasyDroid: the default is ANGLE's Vulkan backend on a real hardware ICD
+    // with the guest kept on GLES (vulkan=false). Verified 2026-12-26: the guest
+    // Vulkan/ASG-ring path intermittently SEGVs the guest RenderThread
+    // (com.android.settings, later Cromite), while "guest GLES + host ANGLE
+    // Vulkan" booted to the launcher with zero RenderThread SEGV and correct
+    // WebView/rendering. RendererKind::Vulkan opts back into guest Vulkan;
+    // RendererKind::Software keeps SwiftShader as a compatibility fallback
+    // (Settings -> software renderer, or EASYDROID_CROSVM_SOFTWARE_RENDER=1 /
+    // ANGLE_DEFAULT_PLATFORM=swiftshader).
     let vulkan_icd = crosvm_vulkan_icd();
     let software_render = matches!(config.renderer, RendererKind::Software)
         || std::env::var("EASYDROID_CROSVM_SOFTWARE_RENDER")
@@ -754,8 +759,11 @@ pub fn build_crosvm_launch_spec(
             .map(|value| value == "0")
             .unwrap_or(false);
     let hardware_vulkan = !software_render && vulkan_icd.is_some();
-    let vulkan = if hardware_vulkan { "true" } else { "false" };
-    let wsi = if hardware_vulkan { "wsi=vk," } else { "" };
+    // Guest Vulkan (gfxstream Vulkan capset + wsi=vk) is opt-in: it is the path
+    // whose ASG ring intermittently SEGVs the guest RenderThread.
+    let guest_vulkan = hardware_vulkan && matches!(config.renderer, RendererKind::Vulkan);
+    let vulkan = if guest_vulkan { "true" } else { "false" };
+    let wsi = if guest_vulkan { "wsi=vk," } else { "" };
 
     let mut args: Vec<String> = vec![
         "--log-level".into(),
