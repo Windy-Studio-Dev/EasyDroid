@@ -24,6 +24,7 @@ mod overlay;
 mod state;
 mod virtualization;
 mod keymap_presets;
+mod crosvm_input;
 mod app_windows;
 mod update;
 mod emulator_window;

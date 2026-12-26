@@ -60,6 +60,18 @@ fn b(kind: &str, key: &str, x: f64, y: f64) -> serde_json::Value {
     serde_json::Value::Object(m)
 }
 
+/// A "system key" binding: `key` is the **host** key the hook reports (F1,
+/// Escape, …) and `keycode` is the Android key that gets injected.  The old
+/// presets passed the Android keycode as the host key and never set `keycode`,
+/// so these bindings could never fire.
+fn sys(host_key: &str, keycode: &str, x: f64, y: f64) -> serde_json::Value {
+    let mut m = b("system_key", host_key, x, y);
+    if let Some(obj) = m.as_object_mut() {
+        obj.insert("keycode".into(), serde_json::json!(keycode));
+    }
+    m
+}
+
 /// All presets, in the order the picker shows them.
 pub fn presets() -> Vec<KeymapPreset> {
     vec![
@@ -97,8 +109,8 @@ fn fps() -> KeymapPreset {
     bindings.push(b("tap", "R", 88.0, 30.0)); // reload
     bindings.push(b("tap", "E", 70.0, 30.0)); // interact
     bindings.push(b("scroll", "MOUSE_WHEEL", 90.0, 50.0)); // weapon switch
-    bindings.push(b("system_key", "KEYCODE_BACK", 6.0, 8.0));
-    bindings.push(b("system_key", "KEYCODE_APP_SWITCH", 14.0, 8.0));
+    bindings.push(sys("F1", "KEYCODE_BACK", 6.0, 8.0));
+    bindings.push(sys("F2", "KEYCODE_APP_SWITCH", 14.0, 8.0));
 
     KeymapPreset {
         id: "fps",
@@ -120,7 +132,7 @@ fn moba() -> KeymapPreset {
     bindings.push(b("tap", "R", 96.0, 52.0));
     bindings.push(b("tap", "B", 60.0, 88.0)); // recall
     bindings.push(b("scroll", "MOUSE_WHEEL", 20.0, 50.0)); // zoom
-    bindings.push(b("system_key", "KEYCODE_BACK", 6.0, 8.0));
+    bindings.push(sys("F1", "KEYCODE_BACK", 6.0, 8.0));
 
     KeymapPreset {
         id: "moba",
@@ -135,19 +147,19 @@ fn moba() -> KeymapPreset {
 /// Retro / platformer: arrows + two action buttons.
 fn retro() -> KeymapPreset {
     let mut bindings = Vec::new();
-    let mut dpad = b("dpad", "ARROW_UP", 16.0, 70.0);
+    let mut dpad = b("dpad", "Up", 16.0, 70.0);
     if let Some(obj) = dpad.as_object_mut() {
         obj.insert("keys".into(), serde_json::json!({
-            "up": "ARROW_UP", "down": "ARROW_DOWN",
-            "left": "ARROW_LEFT", "right": "ARROW_RIGHT"
+            "up": "Up", "down": "Down",
+            "left": "Left", "right": "Right"
         }));
         obj.insert("radius".into(), serde_json::json!(18.0));
     }
     bindings.push(dpad);
     bindings.push(b("tap", "J", 82.0, 66.0)); // A
     bindings.push(b("tap", "K", 92.0, 56.0)); // B
-    bindings.push(b("tap", "ENTER", 50.0, 88.0)); // start
-    bindings.push(b("system_key", "KEYCODE_BACK", 6.0, 8.0));
+    bindings.push(b("tap", "Enter", 50.0, 88.0)); // start
+    bindings.push(sys("F1", "KEYCODE_BACK", 6.0, 8.0));
 
     KeymapPreset {
         id: "retro",

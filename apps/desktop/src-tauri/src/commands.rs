@@ -239,6 +239,22 @@ pub fn adb_ready(state: State<'_, AppState>) -> AdbReady {
         }
     };
 
+    // crosvm has no adb or QMP channel: gestures go through the guest console
+    // pipe (ConsoleInput) that start_emulator installs.  "ready" then just
+    // means a backend is installed.
+    if easydroid_core::crosvm_binary().is_some() {
+        let ready = state.input().map(|slot| slot.is_some()).unwrap_or(false);
+        state.hotkeys.set_adb_ready(ready);
+        return AdbReady {
+            ready,
+            message: if ready {
+                "crosvm console input ready".into()
+            } else {
+                "crosvm console input is not connected yet".into()
+            },
+        };
+    }
+
     // With the adb channel off, input goes through the QEMU monitor; "ready"
     // then means the monitor connection is up and the guest is booting.
     if !config.adb_enabled {
@@ -2101,9 +2117,16 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
         }
         }
     } else {
-        // crosvm has no adb/QMP channel in this setup; the guest window and the
-        // embedded surface still work, and the overlay reports offline input.
-        state.hotkeys.set_adb_ready(false);
+        // crosvm: no adb/QMP.  On Windows `--input path=` is a Linux-only FIFO
+        // feature (platform_create_input_event_config ignores `path`), so the
+        // key-mapping overlay had no input path at all.  crosvm's console
+        // serial is a named pipe (`--serial type=namedpipe,...,console`) and
+        // Android runs a console shell on /dev/console: type `input ...` into
+        // it, the same way the harness console daemon does.
+        let pipe = format!(r"\\.\pipe\easydroid-console-{instance}");
+        state.set_input(Box::new(crate::crosvm_input::ConsoleInput::new(pipe)))?;
+        state.hotkeys.set_adb_ready(true);
+        let _ = state.hotkeys.start(Arc::clone(&state.input));
     }
 
     Ok(StartResult {
