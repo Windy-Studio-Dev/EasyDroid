@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for every EasyDroid window. All three windows are listed: a window missing from this list cannot call IPC at all, which makes it load as about:blank and leaves the app looking broken.",
-  "windows": ["main", "keyoverlay", "keypanel", "setup"],
+  "windows": ["main", "keyoverlay", "keypanel", "setup", "emulator"],
   "permissions": [
     "core:default",
     "core:window:default",

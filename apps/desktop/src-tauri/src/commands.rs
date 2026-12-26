@@ -2871,3 +2871,38 @@ pub fn open_setup_window(app: tauri::AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     Ok(())
 }
+
+/// Open (or focus) the dedicated emulator window: a separate Tauri window
+/// whose page embeds the crosvm display into itself (via
+/// `embed_emulator_window`, called from *that* window), shows the boot
+/// progress screen and reveals the screen once Android is up.
+#[tauri::command]
+pub fn open_emulator_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("emulator") {
+        window.show().map_err(|e| e.to_string())?;
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "emulator",
+        tauri::WebviewUrl::App("emulator.html".into()),
+    )
+    .title("EasyDroid 模拟器")
+    .inner_size(1180.0, 800.0)
+    .min_inner_size(720.0, 560.0)
+    .center()
+    .build()
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Close the dedicated emulator window (its crosvm pane is detached first by
+/// the page's close handler / the stop flow in the main window).
+#[tauri::command]
+pub fn close_emulator_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("emulator") {
+        let _ = window.destroy();
+    }
+    Ok(())
+}

@@ -41,6 +41,9 @@ export default defineConfig({
         panel: resolve(__dirname, "panel.html"),
         // Standalone first-run installer (MuMu-style setup wizard).
         setup: resolve(__dirname, "setup.html"),
+        // The dedicated emulator window: hosts the embedded crosvm display
+        // and the boot progress screen.
+        emulator: resolve(__dirname, "emulator.html"),
       },
     },
   },

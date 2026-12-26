@@ -1,0 +1,217 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Dedicated emulator window: top bar + surface that hosts the embedded
+   crosvm pane (a native child window positioned below the bar). */
+
+:root {
+  color-scheme: light dark;
+  --em-surface: #faf8ff;
+  --em-surface-2: #f1f0f8;
+  --em-on-surface: #1a1b20;
+  --em-on-surface-variant: #44464f;
+  --em-outline: #74777f;
+  --em-outline-variant: #c5c6d0;
+  --em-primary: #0053db;
+  --em-primary-container: #dbe1ff;
+  --em-on-primary-container: #001551;
+  --em-error: #ba1a1a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --em-surface: #10131c;
+    --em-surface-2: #1b1e27;
+    --em-on-surface: #e1e2eb;
+    --em-on-surface-variant: #c5c6d0;
+    --em-outline: #8f909a;
+    --em-outline-variant: #434650;
+    --em-primary: #b4c5ff;
+    --em-primary-container: #233a8f;
+    --em-on-primary-container: #dbe1ff;
+    --em-error: #ffb4ab;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--em-surface);
+  color: var(--em-on-surface);
+  font-family: Roboto, "Segoe UI", system-ui, sans-serif;
+}
+
+.em-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.em-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 52px;
+  padding: 0 14px 0 16px;
+  background: var(--em-surface);
+  border-bottom: 1px solid var(--em-outline-variant);
+}
+
+.em-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.em-title img {
+  border-radius: 7px;
+}
+
+.em-title strong {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.em-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--em-on-surface-variant);
+}
+
+.em-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+/* Text buttons in the Material 3 style: label only, state layer on hover. */
+.em-btn {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--em-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.em-btn:hover {
+  background: color-mix(in srgb, var(--em-primary) 10%, transparent);
+}
+
+.em-btn:active {
+  background: color-mix(in srgb, var(--em-primary) 20%, transparent);
+}
+
+.em-btn--stop {
+  color: var(--em-error);
+}
+
+.em-btn--stop:hover {
+  background: color-mix(in srgb, var(--em-error) 10%, transparent);
+}
+
+.em-surface {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  background: var(--em-surface);
+  overflow: hidden;
+}
+
+/* Boot progress screen (shown until boot_progress.done). */
+.em-boot {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+
+.em-boot__inner {
+  width: min(440px, 90%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.em-boot__icon {
+  border-radius: 16px;
+}
+
+.em-boot h1 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 28px;
+}
+
+.em-boot__stage {
+  margin: 0;
+  min-height: 20px;
+  font-size: 14px;
+  color: var(--em-on-surface-variant);
+}
+
+.em-progress {
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--em-primary) 20%, var(--em-surface));
+  overflow: hidden;
+}
+
+.em-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--em-primary);
+  transition: width 0.4s ease;
+}
+
+.em-boot__meta {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--em-on-surface-variant);
+}
+
+.em-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%) translateY(8px);
+  max-width: 80vw;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--em-on-surface);
+  color: var(--em-surface);
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.em-toast.is-on {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}

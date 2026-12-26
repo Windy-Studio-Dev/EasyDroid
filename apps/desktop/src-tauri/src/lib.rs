@@ -140,6 +140,8 @@ pub fn run() {
             commands::relocate_data_dir,
             commands::reset_data_dir,
             commands::open_setup_window,
+            commands::open_emulator_window,
+            commands::close_emulator_window,
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" {

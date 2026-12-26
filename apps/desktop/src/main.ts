@@ -45,7 +45,8 @@ const prefs = loadPrefs();
 const devicePrefs = loadDevicePrefs();
 setLocale(prefs.locale);
 applyTheme(prefs.theme);
-applyStyle(prefs.style);
+prefs.style = "material";
+applyStyle("material");
 watchSystemTheme(() => renderShell());
 
 const state = {
@@ -789,21 +790,7 @@ function settingsTabContent(tab: SettingsTab): string {
           ],
           prefs.theme,
         ),
-      ) +
-        settingRow(
-          "palette",
-          t("settings.style"),
-          t("settings.styleHint"),
-          uiSegments(
-            "style",
-            [
-              { value: "auto", label: t("settings.styleAuto") },
-              { value: "fluent", label: "Fluent" },
-              { value: "material", label: "Material" },
-            ],
-            prefs.style,
-          ),
-        ),
+      ),
     )}`;
 }
 
@@ -1014,23 +1001,9 @@ function attachDevices(): void {
         );
       }
       toast(t("devices.started"), "success");
-      // Embed the crosvm window into the app right away, but keep it hidden
-      // behind the boot progress screen until the boot script says the
-      // launcher is drawn. Only the QEMU fallback (no crosvm window to embed)
-      // keeps using the legacy display overlay.
-      state.booting = true;
-      state.bootDone = false;
-      state.bootPct = 5;
-      state.bootStage = "vm";
-      void (async () => {
-        if (!(await embedEmulator(false, undefined, true))) {
-          state.booting = false;
-          renderShell();
-          await openDisplay();
-          return;
-        }
-        pollBootProgress();
-      })();
+      // Open the dedicated emulator window: it embeds the crosvm display into
+      // itself and shows the boot progress screen there until Android is up.
+      await api.openEmulatorWindow().catch((error) => toast(errorText(error), "error"));
     } catch (error) {
       // The host returns QEMU's own error text when it exits immediately.
       toast(errorText(error), "error");
@@ -1046,6 +1019,7 @@ function attachDevices(): void {
     renderShell();
     try {
       await api.detachEmulatorWindow().catch(() => undefined);
+      await api.closeEmulatorWindow().catch(() => undefined);
       state.embedded = false;
       state.booting = false;
       state.bootDone = false;
@@ -1229,7 +1203,8 @@ function attachSidebar(): void {
     const next: Theme =
       document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     applyTheme(next);
-    savePrefs({ ...prefs, theme: next });
+    prefs.theme = next;
+    savePrefs(prefs);
     renderShell();
   });
 }
@@ -1671,19 +1646,22 @@ function attachSettingsPage(): void {
       const config = { ...state.info!.config } as Record<string, unknown>;
       if (group === "locale") {
         setLocale(value as Locale);
-        savePrefs({ ...prefs, locale: value as Locale });
+        prefs.locale = value as Locale;
+        savePrefs(prefs);
         renderShell();
         return;
       }
       if (group === "theme") {
         applyTheme(value as Theme);
-        savePrefs({ ...prefs, theme: value as Theme });
+        prefs.theme = value as Theme;
+        savePrefs(prefs);
         renderShell();
         return;
       }
       if (group === "style") {
         applyStyle(value as StylePref);
-        savePrefs({ ...prefs, style: value as StylePref });
+        prefs.style = value as StylePref;
+        savePrefs(prefs);
         renderShell();
         return;
       }
@@ -1906,59 +1884,6 @@ async function embedEmulator(showError: boolean, targetPid?: number, hidden = fa
   }
 }
 
-let bootTimer = 0;
-
-function paintBootProgress(): void {
-  const fill = byId<HTMLElement>("boot-fill");
-  if (fill) fill.style.width = `${state.bootPct}%`;
-  const pct = byId<HTMLElement>("boot-pct");
-  if (pct) pct.textContent = `${state.bootPct}%`;
-  const stage = byId<HTMLElement>("boot-stage");
-  if (stage) stage.textContent = bootStageLabel(state.bootStage);
-  const bar = byId<HTMLElement>("boot-bar");
-  if (bar) bar.setAttribute("aria-valuenow", String(state.bootPct));
-}
-
-/** Reveal the embedded guest window and remove the boot progress screen. */
-function finishBoot(): void {
-  window.clearTimeout(bootTimer);
-  if (!state.booting && state.bootDone) return;
-  state.booting = false;
-  state.bootDone = true;
-  state.bootPct = 100;
-  void api.setEmulatorVisible(true).catch(() => undefined);
-  renderShell();
-}
-
-/**
- * Poll `boot_progress` (guest boot-script milestones in the serial log) and
- * repaint the progress bar until Android reports the launcher is ready.
- * Times out (and reveals the screen anyway) after 4 minutes.
- */
-async function pollBootProgress(): Promise<void> {
-  const startedAt = Date.now();
-  const tick = async (): Promise<void> => {
-    if (!state.embedded || !state.booting) return;
-    try {
-      const progress = await api.bootProgress();
-      if (progress.percent > state.bootPct) state.bootPct = progress.percent;
-      if (progress.stage) state.bootStage = progress.stage;
-      paintBootProgress();
-      if (progress.done) {
-        finishBoot();
-        return;
-      }
-    } catch {
-      // Older backends have no boot_progress command; fall through to timeout.
-    }
-    if (Date.now() - startedAt > 240_000) {
-      finishBoot();
-      return;
-    }
-    bootTimer = window.setTimeout(() => void tick(), 800);
-  };
-  void tick();
-}
 
 function ensureEmbedResizeListener(): void {
   if (embedResizeBound) return;

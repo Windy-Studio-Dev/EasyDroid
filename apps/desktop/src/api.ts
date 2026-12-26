@@ -88,6 +88,9 @@ export const api = {
   /** Track the QEMU window with the key overlay. */
   openDisplay: () => invoke<DisplayResult>("open_display"),
   closeDisplay: () => invoke<DisplayResult>("close_display"),
+  /** Open (or focus) the dedicated emulator window that embeds crosvm. */
+  openEmulatorWindow: () => invoke<void>("open_emulator_window"),
+  closeEmulatorWindow: () => invoke<void>("close_emulator_window"),
 
   /* -------------------------------- Input ------------------------------ */
 
