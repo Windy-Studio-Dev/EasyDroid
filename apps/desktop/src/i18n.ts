@@ -15,11 +15,11 @@ const zh: Dict = {
   "app.requiresDesktop": "请在 EasyDroid 桌面应用中打开",
 
   "nav.devices": "设备",
-  "nav.plugins": "插件商店",
+  "nav.plugins": "插件",
   "nav.settings": "设置",
   "nav.about": "关于",
   "nav.home": "首页",
-  "nav.instances": "实例",
+  "nav.instances": "多开实例",
   "dashboard.title": "我的模拟器",
   "dashboard.configTitle": "模拟器配置",
   "dashboard.configHint": "分辨率、内存、GPU 与启动选项；保存后对下次启动生效。",
@@ -395,6 +395,11 @@ const zh: Dict = {
   "settings.paneAppearanceSub": "界面语言、主题与视觉风格。",
   "settings.summaryShort": "修改会即时保存，部分选项在下次启动生效。",
   "plugins.disabledShort": "已禁用",
+  "nav.keymap": "按键映射",
+  "home.specStorage": "存储",
+  "home.devicesSub": "共 {n} 台设备 · Android 12",
+  "plugins.subtitle": "随应用附带的示例插件，可在 Plugins/ 目录增删。",
+  "plugins.sample": "示例插件",
 };
 
 const en: Dict = {
@@ -782,6 +787,11 @@ const en: Dict = {
   "settings.paneAppearanceSub": "Language, theme and visual style of EasyDroid.",
   "settings.summaryShort": "Changes save instantly; some take effect on next start.",
   "plugins.disabledShort": "Disabled",
+  "nav.keymap": "Key mapping",
+  "home.specStorage": "Storage",
+  "home.devicesSub": "{n} device · Android 12",
+  "plugins.subtitle": "Example plugins shipped with EasyDroid; add or remove them in the Plugins/ folder.",
+  "plugins.sample": "Example plugin",
 };
 
 const DICTS: Record<Locale, Dict> = { zh, en };

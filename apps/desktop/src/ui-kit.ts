@@ -7,7 +7,6 @@
  *
  *   • @material/web 2.5.0 — Material 3 web components (Google, Apache-2.0)
  *   • @fluentui/web-components 3.3.0 — Fluent 2 web components (Microsoft, MIT)
- *   • simple-liquid-glass 6.0.0 — <liquid-glass> surface (MIT)
  *
  * We only write layout glue in design.css. Buttons, chips, text fields,
  * selects, switches and dialogs are library elements styled by their own
@@ -39,7 +38,6 @@ import "@material/web/labs/card/elevated-card.js";
 import "@material/web/labs/card/outlined-card.js";
 import "@material/web/list/list.js";
 import "@material/web/list/list-item.js";
-import "simple-liquid-glass/web-component";
 
 import { icon, type IconName } from "./icons";
 import { escapeHtml as esc } from "./toast";
@@ -213,13 +211,4 @@ export function uiTabStrip(
     )
     .join("");
   return `<md-tabs class="ui-tablist ${className}">${tabs}</md-tabs>`;
-}
-
-/**
- * Official liquid-glass surface (simple-liquid-glass web component). Used for
- * the device hero and the settings sheet. The element needs a size; CSS gives
- * it one via the layout class.
- */
-export function uiGlass(html: string, className = "", attrs = ""): string {
-  return `<liquid-glass class="ui-liquid ${className}" radius="28" frost="0.16" saturation="150" ${attrs}>${html}</liquid-glass>`;
 }
