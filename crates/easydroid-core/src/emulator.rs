@@ -736,6 +736,11 @@ pub fn build_crosvm_launch_spec(
 
     let width = config.resolution.width.max(320);
     let height = config.resolution.height.max(240);
+    // GuestComposer consumes the last two ints as dpiX/dpiY for the HWC
+    // display mode. Follow the configured density instead of the old
+    // hard-coded 160 (which only mirrored the original vendor build.prop).
+    // The logical density still comes from the guest's ro.sf.lcd_density.
+    let dpi = config.resolution.dpi.clamp(120, 640);
     let ram_mb = config.crosvm_memory_mb();
     let cpu_cores = config.cpu_cores.clamp(2, 4);
     // EasyDroid: the default is ANGLE's Vulkan backend on a real hardware ICD
@@ -809,7 +814,17 @@ pub fn build_crosvm_launch_spec(
         "-i".into(),
         ramfs.to_string_lossy().into_owned(),
         "-p".into(),
-            "panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:w androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0".into(),
+        // EasyDroid: the guest HWC (hwcomposer.ranchu GuestComposer) takes its
+        // primary display config from the vendor property
+        // `hwservicemanager.external.displays`, NOT from `--gpu displays`. That
+        // property cannot be changed per resolution without editing vendor.img,
+        // so pass the wanted mode here and let the vendor init rc
+        // (/vendor/etc/init/zz-easydroid-reinput.rc, `on early-init`) set it from
+        // ${ro.boot.easydisplay} before SurfaceFlinger loads the composer.
+        // Format is displayId,width,height,dpiX,dpiY.
+        format!(
+            "panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:w androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0 androidboot.easydisplay=0,{width},{height},{dpi},{dpi}"
+        ),
         "--serial".into(),
         format!("type=namedpipe,path={console_pipe},console,earlycon"),
         "--serial".into(),
@@ -1084,6 +1099,10 @@ fn terminate_tree(child: &mut Child) {
 mod tests {
     use super::*;
     use crate::config::Resolution;
+
+    /// `build_crosvm_launch_spec` reads image paths from process environment;
+    /// tests that point those variables at temp fixtures must not overlap.
+    static CROSVM_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn fixture() -> (tempfile::TempDir, AppPaths, AppConfig) {
         let temp = tempfile::tempdir().expect("tempdir");
@@ -1421,6 +1440,9 @@ mod tests {
 
     #[test]
     fn crosvm_memory_presets_reach_the_launch_args() {
+        let _env_guard = CROSVM_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         // build_crosvm_launch_spec looks up images through
         // EASYDROID_CROSVM_IMAGES first; point it at a temp set so the test
         // never depends on a real image directory.
@@ -1486,6 +1508,99 @@ mod tests {
             Some(value) => std::env::set_var("EASYDROID_CROSVM_RAMFS", value),
             None => std::env::remove_var("EASYDROID_CROSVM_RAMFS"),
         }
+    }
+
+    #[test]
+    fn crosvm_display_wiring_uses_clamped_mode_and_configured_dpi() {
+        let _env_guard = CROSVM_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("data");
+        let paths = AppPaths::from_root(&root);
+        paths.ensure_layout().expect("layout");
+        let images = paths.images_dir();
+        for name in [
+            "system.img",
+            "vendor.img",
+            "userdata.img",
+            "product.img",
+            "system_ext.img",
+            "kernel-ranchu",
+        ] {
+            std::fs::write(images.join(name), b"stub").expect("image stub");
+        }
+        std::fs::write(root.join("mini-init-ramfs.img"), b"ramfs").expect("ramfs stub");
+        let program = temp.path().join("crosvm.exe");
+        std::fs::write(&program, b"stub").expect("program stub");
+
+        // Keep the display wiring deterministic: fake a hardware Vulkan ICD
+        // and clear the environment switches that force the software path.
+        let fake_icd = temp.path().join("fake-vulkan-icd.json");
+        std::fs::write(&fake_icd, b"{}").expect("fake icd");
+        let env_names = [
+            "EASYDROID_CROSVM_IMAGES",
+            "EASYDROID_CROSVM_RAMFS",
+            "VK_ICD_FILENAMES",
+            "VK_DRIVER_FILES",
+            "ANGLE_DEFAULT_PLATFORM",
+            "EASYDROID_CROSVM_SOFTWARE_RENDER",
+            "EASYDROID_CROSVM_ENABLE_VULKAN",
+        ];
+        let saved: Vec<(&str, Option<std::ffi::OsString>)> = env_names
+            .iter()
+            .map(|name| (*name, std::env::var_os(name)))
+            .collect();
+        let restore = |saved: &[(&str, Option<std::ffi::OsString>)]| {
+            for (name, value) in saved {
+                match value {
+                    Some(value) => std::env::set_var(name, value),
+                    None => std::env::remove_var(name),
+                }
+            }
+        };
+        std::env::set_var("EASYDROID_CROSVM_IMAGES", &images);
+        std::env::set_var("EASYDROID_CROSVM_RAMFS", root.join("mini-init-ramfs.img"));
+        std::env::set_var("VK_ICD_FILENAMES", &fake_icd);
+        for name in [
+            "VK_DRIVER_FILES",
+            "ANGLE_DEFAULT_PLATFORM",
+            "EASYDROID_CROSVM_SOFTWARE_RENDER",
+            "EASYDROID_CROSVM_ENABLE_VULKAN",
+        ] {
+            std::env::remove_var(name);
+        }
+
+        let run = |config: &AppConfig, instance: &str| {
+            let spec = build_crosvm_launch_spec(config, &paths, &program, instance)
+                .expect("crosvm spec");
+            spec.args.join(" ")
+        };
+        // Below the 320x240 minimum the same clamped mode feeds all three
+        // consumers; the configured dpi (not 160) is written into easydisplay.
+        let mut config = AppConfig::default();
+        config.resolution = Resolution {
+            width: 100,
+            height: 100,
+            dpi: 200,
+        };
+        let joined = run(&config, "display-wiring-angle");
+        assert!(joined.contains("mode=windowed[320,240]"), "got: {joined}");
+        assert!(joined.contains("multi-touch[path=dummy,width=320,height=240]"));
+        assert!(joined.contains("androidboot.easydisplay=0,320,240,200,200"));
+        // Default renderer (Angle) keeps the guest on GLES even with an ICD.
+        assert!(joined.contains("vulkan=false,displays="), "got: {joined}");
+        assert!(!joined.contains("wsi=vk"));
+
+        // RendererKind::Vulkan is the explicit opt-in for guest Vulkan + wsi=vk.
+        config.renderer = RendererKind::Vulkan;
+        let joined = run(&config, "display-wiring-vulkan");
+        assert!(joined.contains("vulkan=true,wsi=vk,displays="), "got: {joined}");
+        assert!(joined.contains("mode=windowed[320,240]"));
+        assert!(joined.contains("multi-touch[path=dummy,width=320,height=240]"));
+        assert!(joined.contains("androidboot.easydisplay=0,320,240,200,200"));
+
+        restore(&saved);
     }
 
     #[test]
