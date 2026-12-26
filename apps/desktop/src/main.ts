@@ -144,11 +144,9 @@ function shell(page: string): string {
           ${topNavItem("home", t("nav.devices"))}
           ${topNavItem("instances", t("nav.instances"))}
           ${topNavItem("plugins", t("nav.plugins"))}
-          <button type="button" class="ed-topnav__link" id="btn-key-panel">${esc(t("nav.keymap"))}</button>
         </nav>
         <div class="ed-topbar__actions">
           ${uiButton({ id: "btn-sidebar-log", icon: "terminal", iconOnly: true, variant: "subtle", title: t("nav.log") })}
-          ${uiButton({ id: "btn-sidebar-setup", icon: "download", iconOnly: true, variant: "subtle", title: t("about.setup") })}
           ${uiButton({ id: "btn-sidebar-settings", icon: "settings", iconOnly: true, variant: "subtle", title: t("nav.settings") })}
           ${uiButton({ id: "btn-sidebar-about", icon: "info", iconOnly: true, variant: "subtle", title: t("about.title") })}
           ${uiButton({ id: "btn-quick-theme", icon: dark ? "sun" : "moon", iconOnly: true, variant: "subtle", title: t("settings.theme") })}
@@ -425,6 +423,7 @@ function emulatorShell(): string {
         <select id="emulator-instance-select" class="btn-ghost btn-sm" title="${esc(t("emulator.instances"))}">
           ${instanceOptions}
         </select>
+        ${uiButton({ id: "btn-emulator-keymap", icon: "keymap", iconSize: 14, label: t("nav.keymap"), variant: "subtle", className: "emulator-action-btn" })}
         ${uiButton({ id: "btn-emulator-new", icon: "plus", iconSize: 14, label: t("emulator.newInstance"), variant: "subtle", className: "emulator-action-btn" })}
         ${uiButton({ id: "btn-emulator-stop-instance", label: t("emulator.stopInstance"), variant: "subtle", className: "emulator-action-btn" })}
         ${uiButton({ id: "btn-emulator-fit", icon: "monitor", iconSize: 14, label: t("emulator.fit"), variant: "subtle", className: "emulator-action-btn" })}
@@ -880,7 +879,6 @@ function aboutModal(): string {
           className: "about-action-btn",
           disabled: state.aboutChecking,
         })}
-        ${uiButton({ id: "about-setup", icon: "download", iconSize: 14, label: t("about.setup"), variant: "outline", className: "about-action-btn" })}
         ${u?.available ? uiButton({ id: "btn-open-release", label: t("update.download"), variant: "tonal", className: "about-action-btn" }) : ""}
       </div>
       <div class="ed-about__links">
@@ -1986,6 +1984,9 @@ function attachEmulatorShell(): void {
   on("btn-emulator-new", "click", () => {
     void startAnotherInstance();
   });
+  on("btn-emulator-keymap", "click", () => {
+    void openKeyPanel();
+  });
   on("btn-emulator-stop-instance", "click", () => {
     void stopCurrentInstance();
   });
@@ -2192,13 +2193,6 @@ async function boot(): Promise<void> {
       })
       .catch(() => undefined);
     renderShell();
-    if (
-      state.info &&
-      (!state.info.environment.systemImagePresent || !state.info.environment.qemuPresent)
-    ) {
-      // First run / missing runtime: bring up the dedicated setup wizard.
-      window.setTimeout(() => void openSetupWindow(), 650);
-    }
     if (state.info?.emulator.running) {
       // Reattach a session that outlived the previous UI process.
       window.setTimeout(() => {

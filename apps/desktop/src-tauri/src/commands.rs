@@ -2065,8 +2065,18 @@ fn stop_emulator_instance_impl(
     Ok(status)
 }
 
+/// Best-effort breadcrumb file for debugging a stuck start from the outside.
+fn start_trace(state: &AppState, message: &str) {
+    use std::io::Write;
+    let path = state.paths.logs_dir().join("start-trace.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "{} {}", epoch_millis(), message);
+    }
+}
+
 fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     let config = state.config()?;
+    start_trace(state, "start: begin");
     use std::sync::atomic::{AtomicU64, Ordering};
     static INSTANCE_SEQ: AtomicU64 = AtomicU64::new(0);
     let instance = format!(
@@ -2081,6 +2091,7 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     let (spec, is_crosvm) = if let Some(crosvm) = easydroid_core::crosvm_binary() {
         let mut launch_config = config.clone();
         prepare_crosvm_launch(state, &mut launch_config)?;
+        start_trace(state, "start: crosvm launch prepared");
         (
             easydroid_core::build_crosvm_launch_spec(
                 &launch_config,
@@ -2123,15 +2134,24 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     let mut emulator = state.emulator()?;
     let qmp_port = spec.qmp_port;
     let pid = emulator.start(spec).map_err(|error| error.to_string())?;
+    start_trace(state, &format!("start: spawned pid {pid}"));
+    // `confirm_still_running` reads the emulator status through this same
+    // mutex. Holding the guard across that call deadlocked the whole start and
+    // left the UI on "启动中…" forever, so drop it while confirming.
+    drop(emulator);
 
     // QEMU validates its command line *after* the process is spawned, so a bad
     // argument shows up as an immediate exit rather than a spawn error. Without
     // this check the UI reported "started" for a process that had already died
     // — which is what looked like a freeze.
     if let Err(message) = confirm_still_running(state, pid, &log_path, is_crosvm) {
-        let _ = emulator.stop();
+        if let Ok(mut emulator) = state.emulator() {
+            let _ = emulator.stop();
+        }
         return Err(message);
     }
+    start_trace(state, "start: confirmed still running");
+    let mut emulator = state.emulator()?;
 
     // Point input injection at this device and arm the global hooks. Both are
     // best-effort and — crucially — *optional*: with the adb channel off, or
