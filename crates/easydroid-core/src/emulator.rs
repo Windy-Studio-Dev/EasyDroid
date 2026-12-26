@@ -906,6 +906,14 @@ pub fn build_crosvm_launch_spec(
             "EASYDROID_NO_DIRECT_COMPOSITION".to_string(),
             "1".to_string(),
         ));
+        // EasyDroid: the host-ANGLE (guest GLES) path intermittently crashes the
+        // crosvm Main child inside TextureDraw's glDrawElements (0xC000001D /
+        // 0xC0000005, see hostcrash REPORT). gfxstream's
+        // EASYDROID_POST_MODE=blit presents through glBlitFramebuffer instead;
+        // F1/F2/F3 (1280 x2 + 1600 x1, 420 s each) all stayed alive and focused
+        // Lawnchair with Fatal signal 11 = 0. Requires the gfxstream backend DLL
+        // with the blit Y-flip fix (sha256 E19A512A…, 2026-12-26 13:33).
+        env.push(("EASYDROID_POST_MODE".to_string(), "blit".to_string()));
     }
     Ok(LaunchSpec {
         program: program.to_path_buf(),
