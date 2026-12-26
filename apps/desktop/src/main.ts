@@ -856,9 +856,6 @@ function renameModal(): string {
 
 /* ------------------------------- Plugins ------------------------------- */
 
-/** The two example plugins shipped in the repo's Plugins/ folder. */
-const SAMPLE_PLUGIN_IDS = new Set(["easydroid.adb-shell", "easydroid.screenshot"]);
-
 function pluginsPage(): string {
   const catalog = state.info!.plugins;
   const installed = catalog.plugins
@@ -871,7 +868,6 @@ function pluginsPage(): string {
             <div class="ed-plugin__head">
               <h3>${esc(plugin.manifest.name)}</h3>
               <span class="ed-chip ed-chip--quiet">v${esc(plugin.manifest.version)}</span>
-              ${SAMPLE_PLUGIN_IDS.has(plugin.manifest.id) ? `<span class="ed-chip ed-chip--quiet">${esc(t("plugins.sample"))}</span>` : ""}
               ${plugin.enabled ? "" : `<span class="ed-chip ed-chip--quiet">${esc(t("plugins.disabledShort"))}</span>`}
             </div>
             <p class="ed-plugin__desc">${esc(plugin.manifest.description ?? plugin.manifest.id)}</p>
