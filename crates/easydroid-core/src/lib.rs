@@ -21,7 +21,7 @@ pub use cpu::{detect_cpu_vendor, CpuVendor};
 pub use emulator::{
     adb_serial, build_crosvm_launch_spec, build_launch_spec, crosvm_binary, crosvm_images_dir,
     DisplayCaps, DisplayDevice, EmulatorProcess, EmulatorStatus, LaunchSpec, BOOT_CMDLINE,
-    EMULATOR_CONSOLE_PORT,
+    CROSVM_INIT_MEM_ENV, EMULATOR_CONSOLE_PORT,
 };
 pub use error::{CoreError, CoreResult};
 pub use input::{

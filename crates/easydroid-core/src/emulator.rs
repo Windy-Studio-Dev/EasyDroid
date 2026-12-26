@@ -16,7 +16,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-use crate::config::{AccelKind, AppConfig, RendererKind};
+use crate::config::{AccelKind, AppConfig, RendererKind, CROSVM_MIN_MEMORY_MB};
 use crate::error::{CoreError, CoreResult};
 use crate::paths::AppPaths;
 
@@ -698,6 +698,31 @@ fn crosvm_vulkan_icd() -> Option<PathBuf> {
     candidates.into_iter().next()
 }
 
+/// Environment switch for the experimental low-memory balloon mode.
+///
+/// Set it to the MiB of guest RAM that should be available at boot *outside*
+/// the virtio balloon, e.g. `2048` with `ramMb = 3072`. `-m` stays the ceiling;
+/// `crosvm --init-mem` pre-inflates the balloon by `ceiling - value`, and WHPX
+/// hands the inflated pages back to Windows (`WHvUnmapGpaRange` +
+/// `OfferVirtualMemory`) so they cost no host RAM until the guest asks for
+/// them again. crosvm always advertises `VIRTIO_BALLOON_F_DEFLATE_ON_OOM`, so
+/// a guest under pressure can deflate the balloon up to the `-m` ceiling.
+///
+/// Unset, non-numeric, or >= the ceiling keeps today's `-m`-only launch;
+/// values below [`CROSVM_MIN_MEMORY_MB`] clamp up to it. The knob is an env
+/// switch (not a config field / UI control) until a VM slot proves the balloon
+/// path; see D:\crosvm-exp\lowmem-REPORT-20261226.md.
+pub const CROSVM_INIT_MEM_ENV: &str = "EASYDROID_CROSVM_INIT_MEM_MB";
+
+/// Parse [`CROSVM_INIT_MEM_ENV`] against the `-m` ceiling. `None` means "do
+/// not pass `--init-mem`" (normal launch).
+fn crosvm_init_mem_mb(ram_mb: u32) -> Option<u32> {
+    let raw = std::env::var(CROSVM_INIT_MEM_ENV).ok()?;
+    let requested: u32 = raw.trim().parse().ok()?;
+    let init = requested.clamp(CROSVM_MIN_MEMORY_MB, ram_mb);
+    (init < ram_mb).then_some(init)
+}
+
 /// Build a crosvm launch spec with a unique instance id.
 ///
 /// `instance` must be unique per VM: it feeds the named pipes, serial files,
@@ -806,6 +831,12 @@ pub fn build_crosvm_launch_spec(
         "--battery".into(),
         "type=goldfish".into(),
     ];
+    // Experimental low-memory mode: keep `-m` as the ceiling and let the
+    // virtio balloon (already on by default) start pre-inflated.
+    if let Some(init_mem_mb) = crosvm_init_mem_mb(ram_mb) {
+        args.push("--init-mem".into());
+        args.push(init_mem_mb.to_string());
+    }
     for (name, ro) in [
         ("system.img", "true"),
         ("vendor.img", "true"),
@@ -1526,6 +1557,102 @@ mod tests {
         match previous_ramfs {
             Some(value) => std::env::set_var("EASYDROID_CROSVM_RAMFS", value),
             None => std::env::remove_var("EASYDROID_CROSVM_RAMFS"),
+        }
+    }
+
+    #[test]
+    fn crosvm_init_mem_switch_adds_only_the_balloon_headroom() {
+        let _env_guard = CROSVM_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("data");
+        let paths = AppPaths::from_root(&root);
+        paths.ensure_layout().expect("layout");
+        let images = paths.images_dir();
+        for name in [
+            "system.img",
+            "vendor.img",
+            "userdata.img",
+            "product.img",
+            "system_ext.img",
+            "kernel-ranchu",
+        ] {
+            std::fs::write(images.join(name), b"stub").expect("image stub");
+        }
+        std::fs::write(root.join("mini-init-ramfs.img"), b"ramfs").expect("ramfs stub");
+        let program = temp.path().join("crosvm.exe");
+        std::fs::write(&program, b"stub").expect("program stub");
+
+        let previous_images = std::env::var_os("EASYDROID_CROSVM_IMAGES");
+        let previous_ramfs = std::env::var_os("EASYDROID_CROSVM_RAMFS");
+        let previous_init = std::env::var_os(CROSVM_INIT_MEM_ENV);
+        std::env::set_var("EASYDROID_CROSVM_IMAGES", &images);
+        std::env::set_var("EASYDROID_CROSVM_RAMFS", root.join("mini-init-ramfs.img"));
+
+        // `-m` must stay the ceiling in every case; --init-mem is added only
+        // for a numeric value inside (1024..ceiling), i.e. when the balloon
+        // actually has pages to pre-inflate.
+        for (ram_mb, raw, expected) in [
+            (3072, "2048", Some("2048")),
+            (3072, "1536", Some("1536")),
+            (3072, "512", Some("1024")),
+            (3072, "3072", None),
+            (3072, "4096", None),
+            (3072, "abc", None),
+            (2048, "2048", None),
+            (2048, "1024", Some("1024")),
+        ] {
+            std::env::set_var(CROSVM_INIT_MEM_ENV, raw);
+            let mut config = AppConfig::default();
+            config.ram_mb = ram_mb;
+            let spec = build_crosvm_launch_spec(
+                &config,
+                &paths,
+                &program,
+                &format!("initmem-{ram_mb}-{raw}"),
+            )
+            .expect("crosvm spec");
+            let at = spec.args.iter().position(|arg| arg == "-m").expect("-m");
+            let want_m = ram_mb.to_string();
+            assert_eq!(
+                spec.args.get(at + 1).map(String::as_str),
+                Some(want_m.as_str()),
+                "ram_mb={ram_mb} env={raw}, args: {:?}",
+                spec.args
+            );
+            let got = spec
+                .args
+                .iter()
+                .position(|arg| arg == "--init-mem")
+                .map(|i| spec.args.get(i + 1).map(String::as_str));
+            assert_eq!(
+                got,
+                expected.map(Some),
+                "ram_mb={ram_mb} env={raw}, args: {:?}",
+                spec.args
+            );
+        }
+
+        // Unset keeps the normal `-m`-only launch.
+        std::env::remove_var(CROSVM_INIT_MEM_ENV);
+        let mut config = AppConfig::default();
+        config.ram_mb = 3072;
+        let spec = build_crosvm_launch_spec(&config, &paths, &program, "initmem-unset")
+            .expect("crosvm spec");
+        assert!(!spec.args.iter().any(|arg| arg == "--init-mem"));
+
+        match previous_images {
+            Some(value) => std::env::set_var("EASYDROID_CROSVM_IMAGES", value),
+            None => std::env::remove_var("EASYDROID_CROSVM_IMAGES"),
+        }
+        match previous_ramfs {
+            Some(value) => std::env::set_var("EASYDROID_CROSVM_RAMFS", value),
+            None => std::env::remove_var("EASYDROID_CROSVM_RAMFS"),
+        }
+        match previous_init {
+            Some(value) => std::env::set_var(CROSVM_INIT_MEM_ENV, value),
+            None => std::env::remove_var(CROSVM_INIT_MEM_ENV),
         }
     }
 

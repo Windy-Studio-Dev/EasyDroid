@@ -137,6 +137,21 @@ impl Resolution {
 /// load. Values between [`CROSVM_MIN_MEMORY_MB`] and the lightest preset
 /// (currently 1024 and 1536) are still accepted by the launch spec for
 /// experiments, but are deliberately not offered in the UI until validated.
+///
+/// Measured 2026-12-25 at 2048 MiB (hardware-Vulkan run, warm userdata): the
+/// guest reached Lawnchair focus and still had 1262 MiB available with
+/// swap_in = swap_out = 0, and no lmkd kill or kernel OOM was logged (see
+/// `D:\crosvm-exp\memtest-lowmem\REPORT-lowmem.md`). The RenderThread SEGVs in
+/// that run also occur at 4096: they are the guest-Vulkan ASG-ring bug, not
+/// memory pressure. 2048 has not been re-measured with the current default
+/// renderer (guest GLES + host ANGLE, `EASYDROID_POST_MODE=blit`), which does
+/// not use that ASG path.
+///
+/// Do not add zram as a low-memory safety net: enabling it panics the 5.10
+/// guest kernel in `do_swap_page` under crosvm (`docs/graphics-stack.md`), and
+/// the shared vendor init.rc already has `swapon_all` removed. For host-side
+/// relief, the experimental `EASYDROID_CROSVM_INIT_MEM_MB` balloon switch in
+/// `emulator.rs` boots with less usable RAM while keeping `-m` as the ceiling.
 pub const CROSVM_MEMORY_PRESETS_MB: [u32; 3] = [2048, 3072, 4096];
 
 /// Smallest and largest guest RAM (MiB) the crosvm launch spec will pass.
@@ -259,10 +274,12 @@ impl StorageConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            // 3072 MiB was verified twice on 2026-12-26 (hardware Vulkan, Launcher
-            // focus OK, 0 RenderThread SEGV); 4096 showed 8 SEGV_ACCERR in the
-            // same configuration. Keep the lower default until the ASG-ring bug
-            // is fixed.
+            // 3072 MiB is the lowest value verified end-to-end on a VM so far
+            // (2026-12-26, hardware Vulkan at the time: Launcher focus OK, 0
+            // RenderThread SEGV; 4096 showed 8 SEGV_ACCERR in that setup).
+            // 2048 also reached Launcher but has not been re-run with the
+            // current default renderer (guest GLES + host ANGLE), so the
+            // default stays at 3072 until that low-memory run lands.
             ram_mb: 3072,
             cpu_cores: 4,
             resolution: Resolution::default(),
