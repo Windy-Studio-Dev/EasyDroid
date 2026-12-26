@@ -4,6 +4,7 @@
 import "./styles.css";
 import "./design.css";
 import deviceScreen from "./assets/device-screen.png";
+import appIconUrl from "../src-tauri/icons/128x128@2x.png";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
@@ -118,10 +119,6 @@ function on(id: string, type: string, handler: (event: Event) => void): void {
   byId(id)?.addEventListener(type, handler);
 }
 
-/** EasyDroid mark: a rounded gradient tile with a stylised "E" + cyan dot. */
-function brandMark(extra = ""): string {
-  return `<span class="ed-mark ${extra}" aria-hidden="true"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="edMarkGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop stop-color="#6EA8FF"/><stop offset=".55" stop-color="#3B82F6"/><stop offset="1" stop-color="#22D3EE"/></linearGradient></defs><rect width="32" height="32" rx="9.5" fill="url(#edMarkGrad)"/><path d="M10 8.6h12M10 8.6v14.8M10 16h9.4M10 23.4h12" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/><circle cx="22.6" cy="23.4" r="1.8" fill="#8CF4FF"/></svg></span>`;
-}
 
 function topNavItem(id: Tab, label: string): string {
   const active = state.tab === id;
@@ -140,7 +137,7 @@ function shell(page: string): string {
     <header class="ed-topbar">
       <div class="ed-container ed-topbar__in">
         <div class="ed-brand" title="EasyDroid">
-          ${brandMark()}
+          <img class="ed-brand__icon" src="${appIconUrl}" alt="" width="32" height="32" />
           <span class="ed-brand__name">Easy<strong>Droid</strong></span>
         </div>
         <nav class="ed-topnav" aria-label="EasyDroid">
@@ -470,7 +467,7 @@ function bootScreen(): string {
   return `
   <div class="ed-boot" id="boot-screen">
     <div class="ed-boot__inner">
-      <div class="ed-boot__mark">${brandMark()}</div>
+      <div class="ed-boot__mark"><img src="${appIconUrl}" alt="" width="56" height="56" /></div>
       <h2 class="ed-boot__title">${esc(t("boot.title"))}</h2>
       <p class="ed-boot__stage" id="boot-stage">${esc(bootStageLabel(state.bootStage))}</p>
       <div class="ed-boot__bar" id="boot-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.bootPct}">
@@ -831,10 +828,6 @@ function configModal(): string {
   <div class="ed-scrim" id="modal-backdrop">
     <div class="ed-dialog ed-dialog--settings" role="dialog" aria-modal="true" aria-label="${esc(t("mgr.settingsTitle"))}">
       <aside class="ed-snav">
-        <div class="ed-snav__brand">
-          ${brandMark("ed-mark--sm")}
-          <div><b>EasyDroid</b><small>${esc(t("mgr.settingsTitle"))}</small></div>
-        </div>
         <nav class="ed-snav__list" aria-label="${esc(t("settings.title"))}">${tabs}</nav>
         <div class="ed-snav__foot">${icon("shield", 15)}<span>${esc(t("settings.summaryShort"))}</span></div>
       </aside>
@@ -866,7 +859,7 @@ function aboutModal(): string {
     <div class="ed-dialog ed-dialog--about" role="dialog" aria-modal="true" aria-label="${esc(t("about.title"))}">
       ${uiButton({ id: "about-close", icon: "close", iconOnly: true, variant: "subtle", title: t("common.close"), className: "ed-dialog__close ed-dialog__close--float" })}
       <div class="ed-about__hero">
-        ${brandMark("ed-mark--xl")}
+        <img class="ed-about__logo" src="${appIconUrl}" alt="EasyDroid" width="104" height="104" />
         <h2 class="ed-about__name">Easy<strong>Droid</strong></h2>
         <p class="ed-about__tagline">${esc(t("about.tagline"))}</p>
         <div class="ed-about__chips">

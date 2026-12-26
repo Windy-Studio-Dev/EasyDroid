@@ -2342,3 +2342,10 @@ md-outlined-segmented-button-set.ui-segments { flex-wrap: wrap; }
 .ed-controlstack { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .ed-rangehint { display: block; font-size: .75rem; line-height: 1.4; color: var(--md-sys-color-on-surface-variant); }
 .ed-storage-summary { color: var(--md-sys-color-primary); }
+
+/* Real application icon (the old blue "E" mark was not the EasyDroid logo). */
+.ed-brand__icon { width: 32px; height: 32px; border-radius: 7px; object-fit: contain; flex: none; }
+.ed-about__logo { width: 104px; height: 104px; border-radius: 24px; object-fit: contain; }
+.ed-boot__mark img { width: 56px; height: 56px; border-radius: 13px; object-fit: contain; }
+/* Settings dialog: no brand header any more, so let the nav start at the top. */
+.ed-snav { padding-top: 26px; }

@@ -326,7 +326,8 @@ const zh: Dict = {
   "settings.proxyHint": "下载走系统代理；如需手动代理请设置 EASYDROID_PROXY。",
 
   "about.title": "关于",
-  "about.tagline": "开源 Android 模拟器前端，让 LineageOS 在 Windows 上开箱即用。",
+  "about.version": "版本",
+  "about.tagline": "基于 crosvm + WHPX 的开源 Android 模拟器，AOSP 12 开箱即用。",
   "about.repo": "GitHub 仓库",
   "about.feedback": "反馈问题",
   "about.stack": "技术栈",
@@ -729,7 +730,8 @@ const en: Dict = {
   "settings.proxyHint": "Downloads use the system proxy; set EASYDROID_PROXY to override.",
 
   "about.title": "About",
-  "about.tagline": "An open-source Android emulator front end that makes LineageOS work on Windows.",
+  "about.version": "Version",
+  "about.tagline": "An open-source Android emulator built on crosvm + WHPX — AOSP 12 ready out of the box.",
   "about.repo": "GitHub repository",
   "about.feedback": "Report an issue",
   "about.stack": "Stack",

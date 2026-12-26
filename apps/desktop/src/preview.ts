@@ -136,6 +136,12 @@ export function installPreviewMock(): void {
   if ("__TAURI_INTERNALS__" in window) return;
   const info = previewInfo();
   const instances = previewInstances();
+  // Simulated boot: the preview's Start button goes through the exact same
+  // UI flow as the real app (boot progress screen → reveal), with the
+  // milestones produced on a timer instead of by the guest boot script.
+  let running = false;
+  let bootStartedAt = 0;
+  const previewLogPath = "D:\\EasyDroid\\logs\\crosvm.log";
 
   const invoke = async (cmd: string, args: Record<string, unknown> = {}): Promise<unknown> => {
     switch (cmd) {
@@ -160,7 +166,44 @@ export function installPreviewMock(): void {
           shrinkIgnored: false,
         };
       case "boot_progress":
-        return { running: false, done: false, percent: 0, stage: "" };
+        if (!running) return { running: false, done: false, percent: 0, stage: "" };
+        {
+          const elapsed = (Date.now() - bootStartedAt) / 1000;
+          const steps: Array<[number, string, number]> = [
+            [0, "vm", 5],
+            [0.8, "adb", 45],
+            [1.6, "services", 65],
+            [2.6, "launcher", 85],
+            [3.6, "desktop", 95],
+            [4.4, "done", 100],
+          ];
+          let step = steps[0];
+          for (const item of steps) if (elapsed >= item[0]) step = item;
+          return { running: true, done: step[1] === "done", percent: step[2], stage: step[1] };
+        }
+      case "start_emulator":
+        running = true;
+        bootStartedAt = Date.now();
+        info.emulator = { running: true, pid: 4242, logPath: previewLogPath, serialLogPath: previewLogPath };
+        return {
+          pid: 4242,
+          command: "crosvm.exe (preview)",
+          logPath: previewLogPath,
+          serialLogPath: previewLogPath,
+          status: structuredClone(info.emulator),
+          displayDevice: "virtio-gpu (preview)",
+          gpuAccelerated: true,
+        };
+      case "stop_emulator":
+        running = false;
+        info.emulator = { running: false, pid: null, logPath: null, serialLogPath: null };
+        return structuredClone(info.emulator);
+      case "embed_emulator_window":
+      case "resize_emulator_window":
+        return { attached: true, width: 1280, height: 720 };
+      case "emulator_embedded_state":
+        return false;
+      case "detach_emulator_window":
       case "set_emulator_visible":
         return undefined;
       case "save_config": {
