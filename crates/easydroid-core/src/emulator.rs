@@ -734,13 +734,22 @@ pub fn build_crosvm_launch_spec(
     let service_pipe = format!(r"\\.\pipe\easydroid-{instance}");
     let console_pipe = format!(r"\\.\pipe\easydroid-console-{instance}");
 
-    let width = config.resolution.width.max(320);
-    let height = config.resolution.height.max(240);
-    // GuestComposer consumes the last two ints as dpiX/dpiY for the HWC
-    // display mode. Follow the configured density instead of the old
-    // hard-coded 160 (which only mirrored the original vendor build.prop).
-    // The logical density still comes from the guest's ro.sf.lcd_density.
-    let dpi = config.resolution.dpi.clamp(120, 640);
+    // Clamp once with the same bounds as Resolution::validate. The clamped
+    // mode feeds all three crosvm consumers: --gpu displays, the multi-touch
+    // range, and the guest HWC mode passed on the kernel cmdline.
+    let mode = config.resolution.clamped();
+    let width = mode.width;
+    let height = mode.height;
+    // GuestComposer's getDisplayConfigsFromSystemProp parses the vendor
+    // property in groups of five ints: ints 1/2 are width/height and int 3 is
+    // copied into both dpiX and dpiY. Those are HWC mode metadata, not
+    // Android's logical UI density: SurfaceFlinger reads qemu.sf.lcd_density
+    // and falls back to the build-time ro.sf.lcd_density (320 in the vendor
+    // image). easydisplaydpi is the value a vendor early-init hook must map to
+    // qemu.sf.lcd_density before SurfaceFlinger starts; the current shared
+    // vendor.img does not consume it yet, so the desktop density is unchanged
+    // until that guest-side hook lands.
+    let dpi = mode.dpi;
     let ram_mb = config.crosvm_memory_mb();
     let cpu_cores = config.cpu_cores.clamp(2, 4);
     // EasyDroid: the default is ANGLE's Vulkan backend on a real hardware ICD
@@ -821,9 +830,11 @@ pub fn build_crosvm_launch_spec(
         // so pass the wanted mode here and let the vendor init rc
         // (/vendor/etc/init/zz-easydroid-reinput.rc, `on early-init`) set it from
         // ${ro.boot.easydisplay} before SurfaceFlinger loads the composer.
-        // Format is displayId,width,height,dpiX,dpiY.
+        // Five ints per display: the guest uses ints 1/2 as width/height and
+        // int 3 for both dpiX and dpiY; int 0 is unused, int 4 is ignored and
+        // the HWC refresh rate is hard-coded to 160 in the guest source.
         format!(
-            "panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:w androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0 androidboot.easydisplay=0,{width},{height},{dpi},{dpi}"
+            "panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:w androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0 androidboot.easydisplay=0,{width},{height},{dpi},{dpi} androidboot.easydisplaydpi={dpi}"
         ),
         "--serial".into(),
         format!("type=namedpipe,path={console_pipe},console,earlycon"),
@@ -1584,8 +1595,9 @@ mod tests {
                 .expect("crosvm spec");
             spec.args.join(" ")
         };
-        // Below the 320x240 minimum the same clamped mode feeds all three
-        // consumers; the configured dpi (not 160) is written into easydisplay.
+        // Below the 320x320 minimum the same clamped mode feeds all three
+        // consumers; the configured dpi (not 160) is written into easydisplay
+        // and exposed to the guest density hook as easydisplaydpi.
         let mut config = AppConfig::default();
         config.resolution = Resolution {
             width: 100,
@@ -1593,9 +1605,10 @@ mod tests {
             dpi: 200,
         };
         let joined = run(&config, "display-wiring-angle");
-        assert!(joined.contains("mode=windowed[320,240]"), "got: {joined}");
-        assert!(joined.contains("multi-touch[path=dummy,width=320,height=240]"));
-        assert!(joined.contains("androidboot.easydisplay=0,320,240,200,200"));
+        assert!(joined.contains("mode=windowed[320,320]"), "got: {joined}");
+        assert!(joined.contains("multi-touch[path=dummy,width=320,height=320]"));
+        assert!(joined.contains("androidboot.easydisplay=0,320,320,200,200"));
+        assert!(joined.contains("androidboot.easydisplaydpi=200"));
         // Default renderer (Angle) keeps the guest on GLES even with an ICD.
         assert!(joined.contains("vulkan=false,displays="), "got: {joined}");
         assert!(!joined.contains("wsi=vk"));
@@ -1604,9 +1617,23 @@ mod tests {
         config.renderer = RendererKind::Vulkan;
         let joined = run(&config, "display-wiring-vulkan");
         assert!(joined.contains("vulkan=true,wsi=vk,displays="), "got: {joined}");
-        assert!(joined.contains("mode=windowed[320,240]"));
-        assert!(joined.contains("multi-touch[path=dummy,width=320,height=240]"));
-        assert!(joined.contains("androidboot.easydisplay=0,320,240,200,200"));
+        assert!(joined.contains("mode=windowed[320,320]"));
+        assert!(joined.contains("multi-touch[path=dummy,width=320,height=320]"));
+        assert!(joined.contains("androidboot.easydisplay=0,320,320,200,200"));
+        assert!(joined.contains("androidboot.easydisplaydpi=200"));
+
+        // Above the maximum the same clamp applies to all three consumers.
+        config.renderer = RendererKind::Angle;
+        config.resolution = Resolution {
+            width: 5000,
+            height: 3000,
+            dpi: 999,
+        };
+        let joined = run(&config, "display-wiring-clamped-high");
+        assert!(joined.contains("mode=windowed[3840,2160]"), "got: {joined}");
+        assert!(joined.contains("multi-touch[path=dummy,width=3840,height=2160]"));
+        assert!(joined.contains("androidboot.easydisplay=0,3840,2160,640,640"));
+        assert!(joined.contains("androidboot.easydisplaydpi=640"));
 
         restore(&saved);
     }

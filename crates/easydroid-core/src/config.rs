@@ -62,6 +62,19 @@ pub enum AccelKind {
     Tcg,
 }
 
+/// Bounds enforced by [`Resolution::validate`].
+///
+/// The crosvm launch spec clamps to the same bounds because it can also be
+/// called directly (and in tests) with a config snapshot that has not been
+/// through the command layer's validation. Keeping one set of constants stops
+/// validation and launch-spec clamping from drifting apart.
+pub const RESOLUTION_MIN_WIDTH: u32 = 320;
+pub const RESOLUTION_MAX_WIDTH: u32 = 3840;
+pub const RESOLUTION_MIN_HEIGHT: u32 = 320;
+pub const RESOLUTION_MAX_HEIGHT: u32 = 2160;
+pub const RESOLUTION_MIN_DPI: u32 = 120;
+pub const RESOLUTION_MAX_DPI: u32 = 640;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Resolution {
@@ -82,22 +95,36 @@ impl Default for Resolution {
 
 impl Resolution {
     pub fn validate(&self) -> CoreResult<()> {
-        if !(320..=3840).contains(&self.width) {
-            return Err(CoreError::InvalidConfig(
-                "resolution width must be between 320 and 3840".into(),
-            ));
+        if !(RESOLUTION_MIN_WIDTH..=RESOLUTION_MAX_WIDTH).contains(&self.width) {
+            return Err(CoreError::InvalidConfig(format!(
+                "resolution width must be between {RESOLUTION_MIN_WIDTH} and {RESOLUTION_MAX_WIDTH}"
+            )));
         }
-        if !(320..=2160).contains(&self.height) {
-            return Err(CoreError::InvalidConfig(
-                "resolution height must be between 320 and 2160".into(),
-            ));
+        if !(RESOLUTION_MIN_HEIGHT..=RESOLUTION_MAX_HEIGHT).contains(&self.height) {
+            return Err(CoreError::InvalidConfig(format!(
+                "resolution height must be between {RESOLUTION_MIN_HEIGHT} and {RESOLUTION_MAX_HEIGHT}"
+            )));
         }
-        if !(120..=640).contains(&self.dpi) {
-            return Err(CoreError::InvalidConfig(
-                "resolution dpi must be between 120 and 640".into(),
-            ));
+        if !(RESOLUTION_MIN_DPI..=RESOLUTION_MAX_DPI).contains(&self.dpi) {
+            return Err(CoreError::InvalidConfig(format!(
+                "resolution dpi must be between {RESOLUTION_MIN_DPI} and {RESOLUTION_MAX_DPI}"
+            )));
         }
         Ok(())
+    }
+
+    /// Clamp width, height and dpi into the range accepted by [`Self::validate`].
+    ///
+    /// The crosvm backend uses this so the host window, the multi-touch range
+    /// and the guest HWC display mode always receive the same valid numbers.
+    pub fn clamped(&self) -> Self {
+        Self {
+            width: self.width.clamp(RESOLUTION_MIN_WIDTH, RESOLUTION_MAX_WIDTH),
+            height: self
+                .height
+                .clamp(RESOLUTION_MIN_HEIGHT, RESOLUTION_MAX_HEIGHT),
+            dpi: self.dpi.clamp(RESOLUTION_MIN_DPI, RESOLUTION_MAX_DPI),
+        }
     }
 }
 
@@ -512,5 +539,60 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn resolution_clamp_uses_the_same_bounds_as_validation() {
+        for ((width, height, dpi), (want_w, want_h, want_dpi)) in [
+            ((0, 0, 0), (320, 320, 120)),
+            ((100, 250, 119), (320, 320, 120)),
+            ((320, 320, 120), (320, 320, 120)),
+            ((1280, 720, 320), (1280, 720, 320)),
+            ((3840, 2160, 640), (3840, 2160, 640)),
+            ((3841, 2161, 641), (3840, 2160, 640)),
+            ((9999, 9999, 9999), (3840, 2160, 640)),
+        ] {
+            let raw = Resolution { width, height, dpi };
+            let clamped = raw.clamped();
+            assert_eq!(
+                (clamped.width, clamped.height, clamped.dpi),
+                (want_w, want_h, want_dpi),
+                "raw {raw:?}"
+            );
+            clamped.validate().expect("a clamped resolution is valid");
+        }
+    }
+
+    #[test]
+    fn resolution_validation_rejects_each_boundary_value() {
+        for resolution in [
+            Resolution {
+                width: RESOLUTION_MIN_WIDTH - 1,
+                ..Default::default()
+            },
+            Resolution {
+                width: RESOLUTION_MAX_WIDTH + 1,
+                ..Default::default()
+            },
+            Resolution {
+                height: RESOLUTION_MIN_HEIGHT - 1,
+                ..Default::default()
+            },
+            Resolution {
+                height: RESOLUTION_MAX_HEIGHT + 1,
+                ..Default::default()
+            },
+            Resolution {
+                dpi: RESOLUTION_MIN_DPI - 1,
+                ..Default::default()
+            },
+            Resolution {
+                dpi: RESOLUTION_MAX_DPI + 1,
+                ..Default::default()
+            },
+        ] {
+            assert!(resolution.validate().is_err(), "{resolution:?}");
+            resolution.clamped().validate().expect("clamped is valid");
+        }
     }
 }

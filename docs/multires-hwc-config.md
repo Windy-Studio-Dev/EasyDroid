@@ -1,5 +1,14 @@
 # Multi-resolution: guest HWC config is a vendor property
 
+> **Superseded 2026-12-26 evening.** This describes the earlier per-resolution
+> private `vendor.img` rewrite. The current path is
+> `androidboot.easydisplay=0,W,H,dpi,dpi` → the vendor early-init hook
+> `setprop hwservicemanager.external.displays ${ro.boot.easydisplay}`.
+> `scripts/run-crosvm-*.ps1`, `run-crosvm-multires.ps1` and
+> `verify-crosvm-multires.ps1` are obsolete (they copy a private vendor image
+> and launch an old debug crosvm); do not use them. See
+> `D:\crosvm-exp\multires-audit.md` for the current audit.
+
 Status 2026-12-26. Private-image experiment only; shared images untouched.
 
 ## Root cause
