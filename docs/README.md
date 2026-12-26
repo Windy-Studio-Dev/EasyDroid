@@ -11,6 +11,7 @@
 | [android12-crosvm-rendering-2026-12-19.md](android12-crosvm-rendering-2026-12-19.md) | 2026-12-19 晚渲染续篇：shader 名称空间、GL caps/上下文、每线程 guest 连接、窗口 post 崩溃与 GitHub 镜像中转 |
 | [licensing.md](licensing.md) | project license (GPL-3.0-or-later), brand assets (CC BY-SA 4.0), trademark, QEMU GPL, ANGLE, LineageOS, proprietary layers |
 | [packaging.md](packaging.md) | NSIS packaging, in-app translation installer, signing, legal flow |
+| [installer-design-20261227.md](installer-design-20261227.md) | MuMu-style installer design: bundled crosvm runtime, automatic windyaosp image download + SHA-256 verification, detection checklist, acceptance tests |
 | [roadmap.md](roadmap.md) | milestones, near-term work, risks |
 
 Entry points: [中文 README](../README.md) · [English README](../README.en.md) ·

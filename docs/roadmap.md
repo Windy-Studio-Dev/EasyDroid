@@ -2,6 +2,12 @@
 
 Status legend: ✅ done · 🚧 in progress · ⏳ planned · 🧪 experimental
 
+> **2026-12-27 现状（以此为准，下方较早的里程碑文字只作历史记录）**：crosvm + WHPX 已能启动到
+> AOSP 12 桌面并在窗口中显示真实画面；卡顿（rild/KFENCE/hwcomposer 日志）已处理；声卡能出声但延迟大；
+> userdata 默认 6 GiB、设置调大后下次启动自动扩容；内存 1–16 GiB 可调；键位映射改走 adb 注入并带
+> Esc→返回 / F1→主页 / F2→多任务。未解决：Cromite 打崩 crosvm（0xC0000409）、部分游戏白屏、竖屏不跟随、
+> 音频延迟、设置页 Material 3 重做、安装器下载器（设计见 [installer-design-20261227.md](installer-design-20261227.md)）。
+
 ## Milestones
 
 | # | Milestone | Status |

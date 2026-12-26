@@ -15,18 +15,15 @@ EasyDroid 的虚拟化后端是 crosvm；仓库里的 `qemu/` 目录只保留历
 
 [English](README.en.md) · [文档](docs/README.md) · [路线图](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md)
 
-> **状态：AOSP 12 镜像已发布，crosvm 后端已启动到 `BOOT_COMPLETED`。**
-> 桌面端、插件、错误报告、按键映射与安装器均已可用；AOSP 12 系统镜像
-> （libndk 与 libhoudini 两套转译层）已发布。crosvm + WHPX 的 GPU 栈
-> （gfxstream + ASG 共享内存、fence、capset、60Hz VSYNC）已验证可用，
-> Skia RenderEngine 也已能成功创建 `GrDirectContext` 并提交 `presentDisplay`；
-> **窗口现已显示真实 Android UI（SwiftShader/GuestComposer）**：修复了 GLSL blit
-> 版本、重复 ASG ring 消费者、GuestComposer 混合合成丢 client target、ColorBuffer
-> handle 与 res_handle 不一致、crosvm setup_window 传 0×0 尺寸等问题；验证截图见
-> `artifacts/android12-crosvm-2026-12-19/android-window-working.png`。
-> D3D11/D3D9 的窗口 `glDraw*` 崩溃与 Vulkan 硬件加速仍未处理；详见
-> [渲染调试续篇](docs/android12-crosvm-rendering-2026-12-19.md)。
-> 见 [镜像获取](#获取镜像) 与 [路线图](docs/roadmap.md)。
+> **状态（2026-12-27）：crosvm + WHPX 能启动到 AOSP 12 桌面，窗口中显示真实画面。**
+> 12 月 26 日修掉了 guest `RenderThread` 的 SEGV（glyph atlas 越界）与 SystemUI 的
+> `AssistManager` 崩溃（缺 12L 补丁）。随后把开机卡顿压下去（停 rild、关 KFENCE 采样、
+> hwcomposer 日志降级，4 核 389% idle），补上 virtio-snd 内核模块（能出声，延迟仍大），
+> userdata 默认 6 GiB 且设置调大后下次启动自动扩容（保留数据），内存 1–16 GiB 可调，
+> 键位映射改走 adb 注入并带默认 Esc→返回。
+> **仍未解决**：Cromite 会把 crosvm 打崩（0xC0000409）、部分游戏白屏、竖屏不跟随、音频延迟；
+> 设置页的 Material 3 重做与安装器下载器还没做完。详见
+> [路线图](docs/roadmap.md) 与 [安装器设计](docs/installer-design-20261227.md)。
 
 ## 快速开始
 
@@ -37,9 +34,14 @@ pnpm --dir apps/desktop install
 pnpm --dir apps/desktop tauri dev
 ```
 
-首次启动时应用会自动下载 Android Emulator、系统镜像与 ARM 兼容层，无需手动
-配置。需要 Windows 10/11 x64、WebView2，以及开启「Windows 虚拟机监控程序平台」
+需要 Windows 10/11 x64、WebView2，以及开启「Windows 虚拟机监控程序平台」
 （WHPX）并在固件中启用虚拟化。
+
+开发时 crosvm 运行时不入库：把它放到 `bin/crosvm/`（内容见该目录 README），
+安装后位于 `$INSTDIR\crosvm\`。AOSP 12 的 crosvm 镜像放到数据目录的 `images/`
+（`system.img`、`vendor.img`、`userdata.img`、`kernel-ranchu`、`product.img`、
+`system_ext.img` …），`mini-init-ramfs.img` 放在数据根目录；也可用
+`EASYDROID_CROSVM_IMAGES` 指定镜像目录。
 
 只想构建、不运行：
 
@@ -52,28 +54,29 @@ pnpm --dir apps/desktop build
 
 AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyDroid 设备树，发布在：
 
-> **WindyDroid 镜像仓库**：<https://github.com/Windy-Studio-Dev/WindyDroid/releases>
+镜像由 [WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP)（独立的 AOSP
+设备树仓库）构建打包，发布在
+[WindyAOSP releases](https://github.com/Windy-Studio-Dev/WindyAOSP/releases)。
+一套 crosvm 镜像约 8.17 GB，共 10 个文件：`kernel-ranchu`、`system.img`、
+`system_ext.img`、`product.img`、`vendor.img`、`userdata.img`（6 GiB 模板）、
+`ramdisk.img`、`vbmeta.img`、`vendor_boot.img`，以及放在数据根目录的
+`mini-init-ramfs.img`。
 
-> **AMD 用户下载 `libndk` 版；Intel 用户下载 `houdini` 版。**
-> 两个版本除 ARM 转译层外完全相同（都带 KernelSU、GApps 安装器与 crosvm 图形栈）。
-
-- `EasyDroid-aosp12-libndk.tar.xz` — libndk（Google）转译层镜像，**AMD CPU**；
-- `EasyDroid-aosp12-houdini.tar.xz` — libhoudini（Intel）转译层镜像，**Intel CPU**；
-- `SHA256SUMS` — 与上述 tar.xz 一同校验的哈希清单。
-
-镜像由 [WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid)（独立的 AOSP
-设备树仓库）构建打包；EasyDroid 仓库本体不携带任何系统镜像二进制。
-转译层（libndk / libhoudini）为专有组件，构建时需要你自备归档，见
-[`docs/translation-layer.md`](docs/translation-layer.md)。
+安装器会从 windyaosp 的 `manifest.json`（每个文件的 size + sha256）自动下载、校验，
+不需要手动找镜像；设计见
+[`docs/installer-design-20261227.md`](docs/installer-design-20261227.md)。
+EasyDroid 仓库本体不携带任何系统镜像二进制。
 
 ## 功能
 
 | 模块 | 实现 |
 | --- | --- |
-| 虚拟化 | crosvm + WHPX（`BOOT_COMPLETED` 已验证） |
-| 渲染 | gfxstream + ANGLE（OpenGL ES → Direct3D 11），Vulkan 走宿主 GPU |
-| 显示 | crosvm GPU 窗口（可移动、可缩放）；窗口呈现路径仍在修复 |
-| 按键映射 | 全局钩子捕获；adb 开启时经 `adb shell input` 注入，关闭时经 QMP 监视器注入；置顶浮层只做显示 |
+| 虚拟化 | crosvm + WHPX；crosvm 窗口可内嵌进独立的模拟器 Tauri 窗口 |
+| 渲染 | gfxstream + ANGLE；GuestComposer / blit 呈现路径已验证（硬件 Vulkan wsi=vk 仍不稳） |
+| 显示 | 分辨率可配置；独立模拟器窗口 + 开机进度条 |
+| 按键映射 | 全局钩子捕获；开 adb 时经 `adb shell input` 注入（自动 `adb connect`）；默认 Esc→返回、F1→主页、F2→多任务 |
+| 内存 / 存储 | 内存 1024–16384 MiB 可调（默认 4096）；userdata 默认 6 GiB，调大后下次启动自动扩容（保留数据） |
+| 声音 | virtio-snd + Audio HAL（48 kHz / 44.1 kHz 两版镜像），可出声，延迟仍偏大 |
 | 插件 | 本地目录 + 声明式权限，每次调用校验令牌 |
 | 错误报告 | 日志/墓碑解析、脱敏、分类 |
 | 界面 | Rust + Tauri 2，TypeScript，支持深/浅色与中/英文 |
@@ -86,7 +89,9 @@ AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyDroid 设备树，发�
 - 支持点击、连击、滑动、方向键、准星、视角移动、开火、右键行走、技能施法、
   滚动、缩放、观察、左/右摇杆、系统按键；
 - 支持多套「方案」，可新建、复制、重命名、删除，可调提示透明度与灵敏度；
-- 运行时由全局低级钩子捕获按键并注入，浮层完全点击穿透，不会挡住操作。
+- 运行时由全局低级钩子捕获按键并注入，浮层完全点击穿透，不会挡住操作；
+- 默认方案自带 **Esc→返回、F1→主页、F2→最近任务**；模拟器窗口工具条上也有
+  「返回 / 主页 / 多任务」三个按钮，不依赖键盘也能退出。
 
 ## 项目结构
 
@@ -105,8 +110,11 @@ crosvm 后端已在实验分支跑通到 `BOOT_COMPLETED`（见 [路线图](docs
 ## 数据目录
 
 默认位于 `%LOCALAPPDATA%\EasyDroid`。镜像体积较大，可在
-**设置 → 存储位置 → 迁移数据目录** 移到其他磁盘；C 盘只保留一个指针文件。
+**设置 → 存储 → 迁移数据目录** 移到其他磁盘；C 盘只保留一个指针文件。
 也可用 `EASYDROID_DATA_DIR` 指定。
+
+数据分区（userdata）默认 6 GiB；在**设置 → 存储**里调大后，下次启动前会自动
+`e2fsck + resize2fs` 原地扩容，原有数据保留（调小不会缩容）。
 
 ## 许可证
 
