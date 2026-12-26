@@ -118,68 +118,47 @@ function brandMark(extra = ""): string {
   return `<span class="ed-mark ${extra}" aria-hidden="true"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="edMarkGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop stop-color="#6EA8FF"/><stop offset=".55" stop-color="#3B82F6"/><stop offset="1" stop-color="#22D3EE"/></linearGradient></defs><rect width="32" height="32" rx="9.5" fill="url(#edMarkGrad)"/><path d="M10 8.6h12M10 8.6v14.8M10 16h9.4M10 23.4h12" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/><circle cx="22.6" cy="23.4" r="1.8" fill="#8CF4FF"/></svg></span>`;
 }
 
-function navItem(id: Tab, name: IconName, label: string): string {
+function topNavItem(id: Tab, label: string): string {
   const active = state.tab === id;
-  return `<md-list-item type="button" class="ed-nav__item ${active ? "is-active" : ""}" data-tab="${id}" aria-current="${active ? "page" : "false"}">
-      <span slot="start" class="ed-nav__ico">${icon(name, 19)}</span>
-      <span slot="headline">${esc(label)}</span>
-    </md-list-item>`;
-}
-
-function sideAction(id: string, name: IconName, label: string): string {
-  return `<md-list-item type="button" class="ed-nav__item" id="${esc(id)}">
-      <span slot="start" class="ed-nav__ico">${icon(name, 19)}</span>
-      <span slot="headline">${esc(label)}</span>
-    </md-list-item>`;
+  return `<button type="button" class="ed-topnav__link ${active ? "is-active" : ""}" data-tab="${id}" aria-current="${active ? "page" : "false"}">${esc(label)}</button>`;
 }
 
 /**
- * Shell + page. Key mapping is deliberately *not* a tab: like MuMu, it lives on
- * the emulator window (the floating panel and the overlay), not in the app's
- * navigation. The main window carries devices, instances, plugins, settings
- * and about.
- *
- * 2026-12 redesign: a flat app bar + icon+text side navigation (MuMu's rail,
- * simplified) + solid cards on a light-grey workspace.
+ * Shell + page. A 64px Material 3 top app bar (brand · text nav · icon actions)
+ * over a centered 1120px container — the same m3-* rules as windybbs.dpdns.org.
+ * Key mapping and the log panel live on the emulator window, not in this nav.
  */
 function shell(page: string): string {
-  const env = state.info?.environment;
-  const envOk = !!env?.qemuPresent && !!env?.systemImagePresent;
   const dark = document.documentElement.dataset.theme === "dark";
-  const whpx = env?.whpxLibraryPresent ?? false;
   return `
   <div class="ed-window">
-    <header class="ed-appbar">
-      <div class="ed-brand" title="EasyDroid">
-        ${brandMark()}
-        <span class="ed-brand__name">Easy<strong>Droid</strong></span>
+    <header class="ed-topbar">
+      <div class="ed-container ed-topbar__in">
+        <div class="ed-brand" title="EasyDroid">
+          ${brandMark()}
+          <span class="ed-brand__name">Easy<strong>Droid</strong></span>
+        </div>
+        <nav class="ed-topnav" aria-label="EasyDroid">
+          ${topNavItem("home", t("nav.devices"))}
+          ${topNavItem("instances", t("nav.instances"))}
+          ${topNavItem("plugins", t("nav.plugins"))}
+        </nav>
+        <div class="ed-topbar__actions">
+          ${uiButton({ id: "btn-key-panel", icon: "keymap", iconOnly: true, variant: "subtle", title: t("nav.keymap") })}
+          ${uiButton({ id: "btn-sidebar-log", icon: "terminal", iconOnly: true, variant: "subtle", title: t("nav.log") })}
+          ${uiButton({ id: "btn-sidebar-setup", icon: "download", iconOnly: true, variant: "subtle", title: t("about.setup") })}
+          ${uiButton({ id: "btn-sidebar-settings", icon: "settings", iconOnly: true, variant: "subtle", title: t("nav.settings") })}
+          ${uiButton({ id: "btn-sidebar-about", icon: "info", iconOnly: true, variant: "subtle", title: t("about.title") })}
+          ${uiButton({ id: "btn-quick-theme", icon: dark ? "sun" : "moon", iconOnly: true, variant: "subtle", title: t("settings.theme") })}
+        </div>
       </div>
-      <div class="ed-appbar__spacer"></div>
-      <span class="ed-stat ${envOk ? "is-ok" : "is-warn"}"><i></i>${esc(envOk ? t("devices.envReady") : t("devices.noImage"))}</span>
-      ${uiButton({ id: "btn-quick-theme", icon: dark ? "sun" : "moon", iconOnly: true, variant: "subtle", title: t("settings.theme"), className: "ed-appbar__icon" })}
     </header>
-    <div class="ed-body">
-      <aside class="ed-sidebar">
-        <md-list class="ed-nav" aria-label="EasyDroid">
-          ${navItem("home", "devices", t("nav.devices"))}
-          ${navItem("instances", "layers", t("nav.instances"))}
-          ${navItem("plugins", "plugins", t("nav.plugins"))}
-        </md-list>
-        <div class="ed-side__rule"></div>
-        <md-list class="ed-nav" aria-label="${esc(t("nav.groupSystem"))}">
-          ${sideAction("btn-key-panel", "keymap", t("nav.keymap"))}
-          ${sideAction("btn-sidebar-log", "terminal", t("nav.log"))}
-          ${sideAction("btn-sidebar-settings", "settings", t("nav.settings"))}
-          ${sideAction("btn-sidebar-about", "info", t("about.title"))}
-        </md-list>
-        <div class="ed-side__spacer"></div>
-        <div class="ed-side__status ${whpx ? "is-ok" : "is-warn"}"><i></i><span>crosvm · WHPX ${esc(whpx ? t("runtime.ready") : t("runtime.notReady"))}</span></div>
-      </aside>
-      <main class="ed-main page-scroll">
+    <main class="ed-main page-scroll">
+      <div class="ed-container ed-page">
         ${state.bootError ? `<div class="ed-banner ed-banner--warn">${icon("alert-triangle", 16)}<span>${esc(state.bootError)}</span></div>` : ""}
         ${page}
-      </main>
-    </div>
+      </div>
+    </main>
   </div>`;
 }
 
