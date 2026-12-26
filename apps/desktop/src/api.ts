@@ -19,6 +19,7 @@ import type {
   StartResult,
   MemoryLimits,
   BootProgress,
+  StorageInfo,
 } from "./types";
 
 export function isTauri(): boolean {
@@ -28,6 +29,8 @@ export function isTauri(): boolean {
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   memoryLimits: () => invoke<MemoryLimits>("memory_limits"),
+  /** Current userdata size vs. configured size (for the auto-expand hint). */
+  storageInfo: () => invoke<StorageInfo>("storage_info"),
   refreshEnvironment: () => invoke<AppInfo>("refresh_environment"),
   checkVirtualization: () => invoke<VirtualizationStatus>("check_virtualization"),
   enableVirtualization: () => invoke<VirtualizationStatus>("enable_virtualization"),

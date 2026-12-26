@@ -60,6 +60,7 @@ const state = {
   crashSeen: false,
   dataLocation: null as import("./api").DataLocation | null,
   memoryLimits: null as import("./types").MemoryLimits | null,
+  storageInfo: null as import("./types").StorageInfo | null,
   settingsSection: "performance",
   settingsTab: "performance" as SettingsTab,
   aboutOpen: false,
@@ -543,6 +544,27 @@ const SETTINGS_TABS: Array<{ id: SettingsTab; icon: IconName; key: MessageKey }>
   { id: "appearance", icon: "palette", key: "settings.secAppearance" },
 ];
 
+/** One-line summary of the current userdata filesystem vs. the configured size. */
+function storageSummary(): string {
+  const info = state.storageInfo;
+  if (!info || info.filesystemMb == null) return "";
+  const cur = formatGib(info.filesystemMb);
+  if (info.willGrow) {
+    return t("settings.storageWillGrow", { from: cur, to: formatGib(info.requestedMb) });
+  }
+  if (info.shrinkIgnored) return t("settings.storageNoShrink", { cur });
+  return t("settings.storageCurrent", { cur });
+}
+
+async function refreshStorageInfo(): Promise<void> {
+  try {
+    state.storageInfo = await api.storageInfo();
+    if (state.configOpen) renderShell();
+  } catch {
+    // Older backend has no storage_info; the hint simply stays hidden.
+  }
+}
+
 function settingsGroup(title: string, rows: string, hint = ""): string {
   return `<section class="ed-group">
       <header class="ed-group__head"><h3>${esc(title)}</h3>${hint ? `<span>${esc(hint)}</span>` : ""}</header>
@@ -696,6 +718,7 @@ function settingsTabContent(tab: SettingsTab): string {
             ${dashboardStepper("userdata_mb", userData, STORAGE_LIMITS.userDataMin, STORAGE_LIMITS.userDataMax, STORAGE_LIMITS.userDataStep, "MB", auto)}
             ${stepPresets("userdata_mb", STORAGE_LIMITS.userDataPresets, userData, (v) => `${v / 1024} GB`, !auto)}
             <span class="ed-rangehint">${esc(auto ? t("settings.userDataAutoHint") : t("settings.rangeHint", { min: STORAGE_LIMITS.userDataMin, max: STORAGE_LIMITS.userDataMax, step: STORAGE_LIMITS.userDataStep, unit: "MiB" }))}</span>
+            ${storageSummary() ? `<span class="ed-rangehint ed-storage-summary">${esc(storageSummary())}</span>` : ""}
           </div>`,
         ) +
           settingRow(
@@ -1700,6 +1723,7 @@ function attachSettingsPage(): void {
       try {
         state.info!.config = await api.saveConfig(config as unknown as AppConfig);
         toast(t("config.saved"), "success");
+        void refreshStorageInfo();
       } catch (error) {
         toast(errorText(error), "error");
       }
@@ -2163,6 +2187,14 @@ async function boot(): Promise<void> {
       .memoryLimits()
       .then((limits) => {
         state.memoryLimits = limits;
+        if (state.configOpen) renderShell();
+      })
+      .catch(() => undefined);
+    // Current userdata size vs. the configured size (auto-expand hint).
+    void api
+      .storageInfo()
+      .then((info) => {
+        state.storageInfo = info;
         if (state.configOpen) renderShell();
       })
       .catch(() => undefined);

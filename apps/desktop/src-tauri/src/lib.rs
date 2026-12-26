@@ -114,6 +114,7 @@ pub fn run() {
             commands::list_keymap_presets,
             commands::memory_presets,
             commands::memory_limits,
+            commands::storage_info,
             commands::list_launchable_apps,
             commands::launch_app_window,
             commands::analyze_report,

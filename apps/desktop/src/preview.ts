@@ -151,6 +151,18 @@ export function installPreviewMock(): void {
           presetsMb: [2048, 4096, 8192, 16384],
           hostPhysicalMb: 32768,
         };
+      case "storage_info":
+        return {
+          filesystemMb: 8192,
+          fileMb: 8192,
+          requestedMb: 8192,
+          willGrow: false,
+          shrinkIgnored: false,
+        };
+      case "boot_progress":
+        return { running: false, done: false, percent: 0, stage: "" };
+      case "set_emulator_visible":
+        return undefined;
       case "save_config": {
         info.config = args.config as typeof info.config;
         return structuredClone(info.config);

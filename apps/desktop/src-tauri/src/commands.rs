@@ -478,6 +478,49 @@ pub fn memory_presets() -> Vec<u32> {
     memory_limits().presets_mb
 }
 
+/// Current `userdata.img` layout vs. the configured `storage.userDataMb`.
+///
+/// The next start grows the ext4 filesystem in place when `willGrow` is true
+/// (all data is kept). `shrinkIgnored` means the configured size is below the
+/// current filesystem — EasyDroid never shrinks automatically.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    /// ext4 filesystem size inside userdata.img (MiB); null when unreadable.
+    pub filesystem_mb: Option<u32>,
+    /// length of userdata.img on disk (MiB); null when missing.
+    pub file_mb: Option<u32>,
+    /// MiB the current configuration asks for.
+    pub requested_mb: u32,
+    pub will_grow: bool,
+    pub shrink_ignored: bool,
+}
+
+#[tauri::command]
+pub fn storage_info(state: State<'_, AppState>) -> Result<StorageInfo, String> {
+    storage_info_impl(state.inner())
+}
+
+fn storage_info_impl(state: &AppState) -> Result<StorageInfo, String> {
+    let config = state.config()?;
+    let images_dir =
+        easydroid_core::crosvm_images_dir(&config, &state.paths).map_err(|e| e.to_string())?;
+    let path = images_dir.join(easydroid_core::CROSVM_USERDATA_FILE);
+    let filesystem_mb = easydroid_core::ext4_info(&path)
+        .map(|info| (info.bytes / (1024 * 1024)) as u32);
+    let file_mb = std::fs::metadata(&path)
+        .ok()
+        .map(|meta| (meta.len() / (1024 * 1024)) as u32);
+    let requested_mb = config.storage.resolved_user_data_mb(state.paths.free_space_mb());
+    Ok(StorageInfo {
+        filesystem_mb,
+        file_mb,
+        requested_mb,
+        will_grow: filesystem_mb.is_some_and(|filesystem| requested_mb > filesystem),
+        shrink_ignored: filesystem_mb.is_some_and(|filesystem| requested_mb < filesystem),
+    })
+}
+
 /// Native HWND of the Tauri window the command was invoked from.
 fn emulator_parent_hwnd(window: &tauri::Window) -> Result<isize, String> {
     #[cfg(windows)]

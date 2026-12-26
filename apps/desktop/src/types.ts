@@ -179,6 +179,15 @@ export interface BootProgress {
   stage: string;
 }
 
+/** userdata.img layout vs. the configured storage size. */
+export interface StorageInfo {
+  filesystemMb: number | null;
+  fileMb: number | null;
+  requestedMb: number;
+  willGrow: boolean;
+  shrinkIgnored: boolean;
+}
+
 export interface StartResult {
   pid: number;
   command: string;

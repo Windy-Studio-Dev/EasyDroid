@@ -2337,3 +2337,8 @@ md-outlined-segmented-button-set.ui-segments { flex-wrap: wrap; }
 .ed-boot__bar { width: 100%; height: 4px; margin-top: 6px; border-radius: 999px; background: var(--md-sys-color-surface-container-highest); overflow: hidden; }
 .ed-boot__bar i { display: block; height: 100%; border-radius: 999px; background: var(--md-sys-color-primary); transition: width .4s ease; }
 .ed-boot__meta { width: 100%; display: flex; justify-content: space-between; gap: 10px; font-size: .75rem; color: var(--md-sys-color-on-surface-variant); }
+
+/* Storage settings: stepper stack + the "will grow on next start" summary line. */
+.ed-controlstack { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ed-rangehint { display: block; font-size: .75rem; line-height: 1.4; color: var(--md-sys-color-on-surface-variant); }
+.ed-storage-summary { color: var(--md-sys-color-primary); }
