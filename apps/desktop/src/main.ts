@@ -147,9 +147,9 @@ function shell(page: string): string {
           ${topNavItem("home", t("nav.devices"))}
           ${topNavItem("instances", t("nav.instances"))}
           ${topNavItem("plugins", t("nav.plugins"))}
+          <button type="button" class="ed-topnav__link" id="btn-key-panel">${esc(t("nav.keymap"))}</button>
         </nav>
         <div class="ed-topbar__actions">
-          ${uiButton({ id: "btn-key-panel", icon: "keymap", iconOnly: true, variant: "subtle", title: t("nav.keymap") })}
           ${uiButton({ id: "btn-sidebar-log", icon: "terminal", iconOnly: true, variant: "subtle", title: t("nav.log") })}
           ${uiButton({ id: "btn-sidebar-setup", icon: "download", iconOnly: true, variant: "subtle", title: t("about.setup") })}
           ${uiButton({ id: "btn-sidebar-settings", icon: "settings", iconOnly: true, variant: "subtle", title: t("nav.settings") })}
