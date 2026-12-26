@@ -10,10 +10,13 @@
   `libGLESv2_enc.so` 的 `glTexSubImage2D_enc` 源像素**读越界**（UNPACK_ROW_LENGTH 下的 glyph atlas
   子矩形）。已重编该 .so 并打进 `images-mini160\vendor.img`。**asgfix-1280 run：S11=0**（600s，含用户点开
   Settings/彩蛋页）。证据：`D:\crosvm-exp\asgring\REPORT-20261226-pm.md`。
-- **但 SystemUI 还有一个独立的 Java 崩溃，仍高频复现**（约到桌面 1–3 分钟后）：
+- **SystemUI 的 Java 崩溃（第二个崩溃）已修 + 首次上机验证通过**（18:36）：
   `AssistManager.<init>` 在 `AsyncTask` 线程 new Handler → `Looper.prepare()` 异常，栈经
-  `StatusBar.lambda$startActivityDismissingKeyguard$20`。**这是当前第一 blocker**，`sysui-java` 智能体
-  在查（产物放 `D:\crosvm-exp\lead3\`，报告 `D:\crosvm-exp\sysui-java-REPORT-20261226.md`）。
+  `StatusBar.lambda$startActivityDismissingKeyguard$20`。根因是 AOSP 12 r34 缺上游 12L 修复
+  c1858ca（`@Main Handler` 注入，Bug 206105669）；另在 lambda 里把 `hideAssist()` post 回主线程。
+  新 `SystemUI.apk`（`65F513AA…`）已打进 `images-mini160\system_ext.img`（`A92AA6CB…`）。
+  `sysui-1280` run：5 次 `SysUIJavaFix` 记录的 `startActivityDismissingKeyguard`（QS 的
+  Internet 面板等用户点击）→ **FATAL EXCEPTION 0、S11 0**；日志停在 focus 后约 6 分钟
 - **缩放**：根因是 `WM_SIZE` 后没有把新的 client size 喂给 projection（整棵树没人发
   `WM_USER_HOST_VIEWPORT_CHANGE_INTERNAL`）→ 已修 + 重建，**已上机验证 letterbox 正确**。
   新 exe 已装进 artifacts（`EED1410D…`）。
@@ -40,6 +43,8 @@
 | --- | --- | --- |
 | `artifacts\android12-crosvm-2026-12-19\crosvm.exe` | `EED1410D…F20E7C`（viewport 修复版，= `scalebr\crosvm-viewport.exe`） | `crosvm.exe.bak-before-viewport-0126` = `D8B8FD29…` |
 | `images-mini160\vendor.img` | `31E098AA…55A6CD0`（新 lib + 新 reinput） | `vendor.img.bak-before-asgfix-0126` = `13FD098B…` |
+| `images-mini160\system_ext.img` | `A92AA6CB…F0447417`（SystemUI.apk 修好） | `system_ext.img.bak-before-sysui-0126` = `98B00191…` |
+| `/priv-app/SystemUI/SystemUI.apk`（system_ext.img 内） | `65F513AA…6F3F42B0`（新编译，17,562,173B） | 旧 `d52439bf…` |
 | `/vendor/lib64/libGLESv2_enc.so` | `c6afc955…351b1d63`（567,696B，build-id 0175d581…） | 旧 `ede495db…`（build-id 7f48b1ea…） |
 | `/vendor/bin/easydroid-reinput.sh` | `ae6c4f71…`（等 focus 再 Back；已聚焦跳过 restart） | 旧 `3caebaa0…` |
 | `gfxstream_backend.dll`（未变） | `E19A512A…` | — |
@@ -67,7 +72,7 @@
 - 副作用：`displayed_lawnchair=0` 但 focus 在 Lawnchair（summary 的 boot_state 判断因此写
   `not_booted_at_600s`）；这是标记口径问题，不是没起来（focus_line 已是 Lawnchair）。
 
-## 4. 当前第一 blocker：SystemUI Java 崩溃（未修）
+## 4. SystemUI Java 崩溃 —— 已修，首次上机验证通过
 
 ```
 FATAL EXCEPTION: AsyncTask #4（早一次 #2）
@@ -76,23 +81,41 @@ java.lang.RuntimeException: Can't create handler inside thread Thread[AsyncTask 
     that has not called Looper.prepare()
   at android.os.Handler.<init>(Handler.java:227 / :129)
   at com.android.systemui.assist.AssistManager.<init>(AssistManager.java:160)
-  … dagger.internal.DoubleCheck.get
   at com.android.systemui.statusbar.phone.StatusBar.lambda$startActivityDismissingKeyguard$20(StatusBar.java:2897)
   at android.os.AsyncTask$SerialExecutor$1.run(AsyncTask.java:305)
 ```
 
-- 3 次实例：16:14:03（1600，SEGV 重启后）、16:58:31（vp-1280）、17:20:56（asgfix-1280，无 SEGV）。
-- 后两次用户/测试点开过 app：Files（16:56:53）→ 96s 后崩；Settings→SubSettings→PlatLogoActivity（17:19:51–17:20:07）→ ~50s 后崩。
-- 直接原因：`StatusBar.startActivityDismissingKeyguard` 的 Runnable 在 **AsyncTask 线程**第一次
-  `mAssistManagerLazy.get()`（AssistManager 构造里 new Handler(Looper)）→ 崩。
-  待查：谁在 ~1–2 分钟后触发这个 startActivityDismissingKeyguard；怎么修/绕过（改 SystemUI Java，或设置级 workaround）。
-- 代码在服务器 `/root/easydroid-aosp/frameworks/base/packages/SystemUI/...`，可 `m SystemUI` 重编（服务器
-  load 高、有别人的 LineageOS 构建，先看 load；`m libGLESv2_enc -j4` 上次 7 分钟成功）。
-- 同一段源码：`StatusBar.java:2876-2900`、`assist/AssistManager.java:160`、`statusbar/ActivityLaunchAnimator`。
+- **根因（已证实）**：`StatusBar.startActivityDismissingKeyguard` 的 lambda 被
+  `executeRunnableDismissingKeyguard → AsyncTask.execute` 丢到无 Looper 线程，首行
+  `mAssistManagerLazy.get().hideAssist()` 首次 Dagger 构造 `AssistManager` → `new AssistDisclosure(context, new Handler())` 抛异常。
+- **上游修复**：AOSP `c1858ca90939388479d71078e2f6bfbe37f54614`（Bug 206105669，`@Main Handler` 注入），
+  `android12L-release` 有、`android-12.0.0_r34` 没有。
+- **为何“1–2 分钟后”**：不是定时器。编译后的 framework-res `config_showNavigationBar=false` →
+  `NavigationBar.java:555` 的主线程预热不执行 → AssistManager 一直没被构造；之后**第一次 SystemUI 代发
+  Activity 的用户点击**才触发（实测是 Quick Settings 的 Internet 面板：Intent
+  `android.settings.panel.action.INTERNET_CONNECTIVITY`，栈 `postStartActivityDismissingKeyguard → StatusBar.java:3378`）。
+- **补丁**（`D:\crosvm-exp\lead3\out\sysui-java.patch`，+16/−3）：① `AssistManager` 注入 `@Main Handler`；
+  ② lambda 里非主线程时 `mHandler.post(() -> mAssistManagerLazy.get().hideAssist())`；
+  ③ 诊断 `Log.w("SysUIJavaFix", ...)` 记 intent + 调用栈。
+- **产物**：`SystemUI.apk` sha `65F513AA…F42B0`（17,562,173B，旧 `d52439bf…`）→ 已装入
+  `images-mini160\system_ext.img`（现 `A92AA6CB…447417`；备份 `system_ext.img.bak-before-sysui-0126` = `98B00191…`）。
+  服务器 `m SystemUI -j8` 7:36 成功（18:10）。镜像内 `/priv-app/SystemUI/SystemUI.apk`，无 oat（走 JIT）。
+- **上机验证（sysui-1280，18:23:12 起 720s，空载，viewport crosvm + asgfix vendor + 新 system_ext）**：
+  focus 18:28:07；用户在 QS Internet 面板点击 → `SysUIJavaFix` 记到 **5 次** `startActivityDismissingKeyguard`
+  （都来自 `postStartActivityDismissingKeyguard`）→ **FATAL EXCEPTION 0、Fatal signal 11 0、SIGSEGV 0**；
+  SystemUI pid 2374 一直存活（日志到 18:34:36）。
+  ⚠ 这轮 vm-runner 子智能体 18:33 传输中断、harness 没写 summary（我手工清理了 10 个孤儿 crosvm 并核对计数）；
+  日志在 `crosvm-exp\lead\runs\20261226-182312-sysui-1280\logs\serial-hvc1.log`。
+- 之后仍建议再跑 1–2 轮（1280/1600）确认；报告 `sysui-java-REPORT-20261226.md`。
 
 ## 5. 其它仍然欠的
 
-1. **1024×576 空载验证**（HWC 配置已对：`GC:createDisplay id=0 1024x576`）。1600×900 空载到桌面也已证（+217.6s），但在 Java 崩溃修好前不能算“稳定”。
+0. **用户 18:36 新提（尚未做）**：
+   - **声音实现还不行**。此前结论：5.10.43 guest 内核无 `CONFIG_SND_VIRTIO`（`D:\crosvm-exp\private-audio-test-20261226\AUDIO3-REPORT.md`，blocked）；Windows 上**不要传 `--virtio-snd`**（直接报 snd device not supported；crosvm broker 会自动建 card）。6.1 回移可编但新内核启动极慢。下一步：内核 `CONFIG_SND_VIRTIO` 回移 / 6.1 内核启动优化 / 或换音频通路。
+   - **默认存储太小**：crosvm 路径的 userdata 就是 `images-mini160\userdata.img`（576,716,800 B = 550 MiB，且是已用过的热模板），`StorageConfig.userdata_size_mb`（config.rs:199 起）只在 QEMU AVD 路径用，crosvm 启动不 resize。要做：前端+后端可设 userdata 大小，启动前 resize2fs 或新建 ext4 userdata（注意 userdata 里已有状态）。
+   - **内存大小前后端可设**：前端已有 `memory_mb` stepper（1024..16384 step 512，main.ts:438→`config.ramMb`）；后端 `crosvm_memory_mb()` clamp **1024..4096**（前端上限 16384 与后端 4096 不一致 → 超 4096 不生效）；`CROSVM_MEMORY_PRESETS_MB=[2048,3072,4096]`；`-m` 用 `crosvm_memory_mb()`。需要统一上限/文案，并纳入低内存档位的验证。
+
+1. **1024×576 空载验证**（HWC 配置已对：`GC:createDisplay id=0 1024x576`）。1600×900 空载到桌面也已证（+217.6s），但在 Java 崩溃修好前不能算“稳定”。**现在两个崩溃都修了，需要重新在空载下确认三种分辨率 + 更长时间稳定性**。
 2. **dpi 不改 UI 密度**：host 已发 `androidboot.easydisplaydpi=<dpi>`；vendor 的 early-init 还没有
    `setprop qemu.sf.lcd_density ${ro.boot.easydisplaydpi}`。现行 vendor.img 未含，需下次改 vendor 时加。
    另：guest `hwservicemanager.external.displays` 第 5 个 int 被忽略、refresh 固定 160Hz（host 的 60 无效）。
