@@ -88,6 +88,10 @@ Desktop.ini
 /bin/qemu/*
 !/bin/qemu/README.md
 
+# crosvm runtime staged for the installer (same rule as qemu)
+/bin/crosvm/*
+!/bin/crosvm/README.md
+
 # AOSP 12 device tree: generated inputs
 #
 # Both are produced by scripts/easydroid_aosp.py from pictures/ (which IS

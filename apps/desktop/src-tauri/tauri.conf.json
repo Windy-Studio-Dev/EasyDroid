@@ -45,7 +45,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../../../bin/qemu/**/*": "qemu/"
+      "../../../bin/qemu/**/*": "qemu/",
+      "../../../bin/crosvm/**/*": "crosvm/"
     },
     "windows": {
       "nsis": {
