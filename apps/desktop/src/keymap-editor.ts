@@ -18,6 +18,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { icon } from "./icons";
 import { errorText } from "./api";
 import type {
   CastMode,
@@ -336,7 +337,7 @@ export function mountEditor(options: EditorOptions): () => void {
       const remove = document.createElement("button");
       remove.className = "chip-remove";
       remove.title = "删除按键";
-      remove.textContent = "✕";
+      remove.innerHTML = icon("x", 14);
       remove.addEventListener("click", async (event) => {
         event.stopPropagation();
         await deleteBinding(binding.id);
@@ -1138,8 +1139,21 @@ export function mountEditor(options: EditorOptions): () => void {
   };
   window.addEventListener("message", onMessage);
 
+  // Esc always leaves the editor, unless a key binding is being captured
+  // (Esc may be the key the user wants to assign there). Without this the
+  // only exit was the 完成 button, which can be clipped or disappear when
+  // the editor DOM is rebuilt.
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape" && !selection.listening) {
+      event.preventDefault();
+      options.exit();
+    }
+  };
+  window.addEventListener("keydown", onKeyDown);
+
   return () => {
     window.removeEventListener("message", onMessage);
+    window.removeEventListener("keydown", onKeyDown);
     container.innerHTML = "";
   };
 }
@@ -1154,7 +1168,7 @@ function layout(): string {
       <select id="km-scheme" class="editor-select"></select>
       <button id="km-scheme-new" class="mini" title="新建方案">＋</button>
       <button id="km-scheme-copy" class="mini" title="另存为副本">⧉</button>
-      <button id="km-scheme-del" class="mini danger" title="删除方案">🗑</button>
+      <button id="km-scheme-del" class="mini danger" title="删除方案">${icon("trash", 14)}</button>
       <button id="km-exit" class="mini primary">完成</button>
     </header>
     <div class="editor-body">

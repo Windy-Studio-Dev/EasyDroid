@@ -206,9 +206,11 @@ async function boot(): Promise<void> {
       } else if (mode === "play") {
         renderPlay();
       } else {
-        // Already editing: refresh the panels with the new map without
-        // remounting (remounting would lose the current selection).
-        renderPlay();
+        // Already editing: rebuild the editor with the new map. renderPlay()
+        // here replaced the editor with the hint layer while the window kept
+        // capturing the mouse, so the 完成 button vanished and the user was
+        // stuck in edit mode.
+        renderEdit();
       }
     },
   );

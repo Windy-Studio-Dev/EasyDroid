@@ -17,6 +17,11 @@ export type Locale = "zh" | "en";
 export type StylePref = "auto" | "material" | "fluent" | "liquid";
 export type ResolvedStyle = "material" | "fluent" | "liquid";
 
+// Official Fluent 2 theme tokens (Microsoft, MIT). `setTheme` installs the
+// token custom properties that the Fluent web components read internally.
+import { setTheme } from "@fluentui/web-components/theme/index.js";
+import { webDarkTheme, webLightTheme } from "@fluentui/tokens";
+
 const KEY = "easydroid.prefs";
 
 export interface Prefs {
@@ -75,6 +80,8 @@ export function applyTheme(theme: Theme): "light" | "dark" {
   root.dataset.themePreference = theme;
   // Native widgets (scrollbars, form controls, select popups) follow this.
   root.style.colorScheme = resolved;
+  // Fluent web components read Fluent 2 design tokens from adopted styles.
+  setTheme(resolved === "dark" ? webDarkTheme : webLightTheme);
   return resolved;
 }
 

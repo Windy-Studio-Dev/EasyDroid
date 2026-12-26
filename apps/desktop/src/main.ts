@@ -2,14 +2,14 @@
 // Copyright (c) 2026 EasyDroid contributors
 
 import "./styles.css";
-import windystudioPoster from "./assets/windystudio-poster.png";
-import windystudioLogo from "./assets/windystudio-logo.png";
+import "./design.css";
+import deviceArt from "./assets/device-art.svg";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, isTauri } from "./api";
 import { icon, type IconName } from "./icons";
 import { t, setLocale, type MessageKey } from "./i18n";
-import { uiButton, uiSegments, uiSelect, uiSelectOptions, uiTextInput } from "./ui-kit";
+import { uiButton, uiGlass, uiSegments, uiSelect, uiSelectOptions, uiTextInput } from "./ui-kit";
 import { logPanel, startLogPolling, stopLogPolling, setLogKind, copyLog } from "./log-panel";
 import type { VirtualizationStatus, UpdateInfo } from "./types";
 import {
@@ -26,9 +26,15 @@ import {
 } from "./prefs";
 import { escapeHtml as esc, toast } from "./toast";
 import type { AppConfig, AppInfo } from "./types";
+import { installPreviewMock, isPreview, previewParam } from "./preview";
+import { MEMORY_LIMITS, STORAGE_LIMITS, formatGib } from "./limits";
+
+// `?preview=1` in a plain browser: install the in-memory backend before any
+// component calls IPC. No-op inside Tauri and in normal browser visits.
+if (isPreview()) installPreviewMock();
 
 type Tab = "home" | "instances" | "plugins";
-type SettingsTab = "performance" | "display" | "other";
+type SettingsTab = "performance" | "display" | "storage" | "appearance";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("missing #app root element");
@@ -53,6 +59,7 @@ const state = {
   polling: 0,
   crashSeen: false,
   dataLocation: null as import("./api").DataLocation | null,
+  memoryLimits: null as import("./types").MemoryLimits | null,
   settingsSection: "performance",
   settingsTab: "performance" as SettingsTab,
   aboutOpen: false,
@@ -71,6 +78,31 @@ const state = {
   currentInstance: "default",
 };
 
+// Preview deep links, e.g. /?preview=1&tab=home&settings=display&theme=dark
+if (isPreview()) {
+  const pvTab = previewParam("tab");
+  if (pvTab === "instances" || pvTab === "plugins") state.tab = pvTab;
+  const pvSettings = previewParam("settings");
+  if (
+    pvSettings === "performance" ||
+    pvSettings === "display" ||
+    pvSettings === "storage" ||
+    pvSettings === "appearance" ||
+    pvSettings === "other"
+  ) {
+    state.settingsTab = pvSettings === "other" ? "appearance" : pvSettings;
+    state.configOpen = true;
+  }
+  if (previewParam("about") === "1") state.aboutOpen = true;
+  if (previewParam("log") === "1") state.logOpen = true;
+  const pvTheme = previewParam("theme");
+  if (pvTheme === "light" || pvTheme === "dark") applyTheme(pvTheme);
+  const pvStyle = previewParam("style");
+  if (pvStyle === "material" || pvStyle === "fluent" || pvStyle === "liquid") applyStyle(pvStyle);
+  const pvLocale = previewParam("locale");
+  if (pvLocale === "en" || pvLocale === "zh") setLocale(pvLocale);
+}
+
 /* ------------------------------- Helpers ------------------------------- */
 
 function byId<T extends HTMLElement>(id: string): T | null {
@@ -81,46 +113,96 @@ function on(id: string, type: string, handler: (event: Event) => void): void {
   byId(id)?.addEventListener(type, handler);
 }
 
-function navButton(id: Tab, name: IconName, labelKey: MessageKey): string {
+/** EasyDroid mark: a rounded gradient tile with a stylised "E" + cyan dot. */
+function brandMark(extra = ""): string {
+  return `<span class="ed-mark ${extra}" aria-hidden="true"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="edMarkGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop stop-color="#6EA8FF"/><stop offset=".55" stop-color="#3B82F6"/><stop offset="1" stop-color="#22D3EE"/></linearGradient></defs><rect width="32" height="32" rx="9.5" fill="url(#edMarkGrad)"/><path d="M10 8.6h12M10 8.6v14.8M10 16h9.4M10 23.4h12" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/><circle cx="22.6" cy="23.4" r="1.8" fill="#8CF4FF"/></svg></span>`;
+}
+
+function navItem(id: Tab, name: IconName, label: string, sub: string, count?: number): string {
   const active = state.tab === id;
-  return uiButton({
-    icon: name,
-    iconSize: 20,
-    variant: active ? "primary" : "subtle",
-    className: `nav-button ${active ? "is-active" : ""}`,
-    title: t(labelKey),
-    attrs: `data-tab="${id}"`,
-  });
+  return `<md-list-item type="button" class="ed-nav__item ${active ? "is-active" : ""}" data-tab="${id}" aria-current="${active ? "page" : "false"}">
+      <span slot="start" class="ed-nav__ico">${icon(name, 19)}</span>
+      <span slot="headline" class="ed-nav__label">${esc(label)}</span>
+      <span slot="supporting-text" class="ed-nav__sub">${esc(sub)}</span>
+      ${count !== undefined ? `<span slot="end" class="ed-nav__count">${count}</span>` : ""}
+    </md-list-item>`;
+}
+
+function sideAction(id: string, name: IconName, label: string, sub: string): string {
+  return `<md-list-item type="button" class="ed-nav__item" id="${esc(id)}">
+      <span slot="start" class="ed-nav__ico">${icon(name, 19)}</span>
+      <span slot="headline" class="ed-nav__label">${esc(label)}</span>
+      <span slot="supporting-text" class="ed-nav__sub">${esc(sub)}</span>
+    </md-list-item>`;
 }
 
 /**
  * Shell + page. Key mapping is deliberately *not* a tab: like MuMu, it lives on
  * the emulator window (the floating panel and the overlay), not in the app's
- * navigation. The main window only carries device management, plugins,
- * settings and about.
+ * navigation. The main window carries devices, instances, plugins, settings
+ * and about.
+ *
+ * 2026-12 redesign: a Fluent-style mica app bar + a labelled side navigation
+ * (MuMu's rail, upgraded with descriptions and counts) + a liquid-glass
+ * workspace. Navigation is real <button>s so focus and keyboard work.
  */
 function shell(page: string): string {
   const running = state.info?.emulator.running ?? false;
+  const env = state.info?.environment;
+  const envOk = !!env?.qemuPresent && !!env?.systemImagePresent;
+  const instances = managerInstances();
+  const activeInstances = instances.filter((i) => i.running).length;
+  const dark = document.documentElement.dataset.theme === "dark";
+  const pageTitle =
+    state.tab === "instances" ? t("instances.title") : state.tab === "plugins" ? t("plugins.title") : t("devices.title");
+  const whpx = env?.whpxLibraryPresent ?? false;
   return `
-  <div class="mumu-app flex h-full">
-    <aside class="app-rail w-[84px] shrink-0 flex flex-col items-center py-5 gap-1">
-      <div class="rail-brand" title="EasyDroid" aria-label="EasyDroid"><span class="rail-mark">E</span></div>
-      <nav class="flex flex-col items-center gap-2">
-        ${navButton("home", "devices", "nav.devices")}
-        ${navButton("instances", "grid", "nav.instances")}
-      </nav>
-      <div class="mt-auto flex flex-col items-center gap-2">
-        ${uiButton({ id: "btn-sidebar-setup", icon: "download", iconSize: 20, variant: "subtle", className: "nav-button", title: t("about.setup") })}
-        ${uiButton({ id: "btn-sidebar-settings", icon: "settings", iconSize: 20, variant: "subtle", className: "nav-button", title: t("mgr.settings") })}
-        ${uiButton({ id: "btn-sidebar-about", icon: "about", iconSize: 20, variant: "subtle", className: "nav-button", title: t("about.title") })}
-        <span class="rail-version" title="EasyDroid">v${esc(state.info?.appVersion ?? "")}</span>
+  <div class="ed-window">
+    <header class="ed-appbar">
+      <div class="ed-brand" title="EasyDroid">
+        ${brandMark()}
+        <span class="ed-brand__name">Easy<strong>Droid</strong></span>
+        <span class="ed-brand__ver">v${esc(state.info?.appVersion ?? "")}</span>
       </div>
-      <span class="mt-2 w-1.5 h-1.5 rounded-full ${running ? "bg-success" : "bg-content-faint"}"></span>
-    </aside>
-    <main class="app-main page-scroll">
-      ${state.bootError ? `<div class="mb-4 card border-warn/30 px-4 py-3 text-[13px] text-warn">${esc(state.bootError)}</div>` : ""}
-      ${page}
-    </main>
+      <span class="ed-appbar__rule" aria-hidden="true"></span>
+      <nav class="ed-crumb" aria-label="breadcrumb">
+        <span>${esc(t("nav.home"))}</span>${icon("chevron-right", 12)}<b>${esc(pageTitle)}</b>
+      </nav>
+      <div class="ed-appbar__spacer"></div>
+      <span class="ed-stat ${envOk ? "is-ok" : "is-warn"}"><i></i>${esc(envOk ? t("devices.envReady") : t("devices.noImage"))}</span>
+      ${uiButton({ id: "btn-quick-theme", icon: dark ? "sun" : "moon", iconOnly: true, variant: "subtle", title: t("settings.theme"), className: "ed-appbar__icon" })}
+    </header>
+    <div class="ed-body">
+      <aside class="ed-sidebar">
+        <div class="ed-side__label">${esc(t("nav.groupWorkspace"))}</div>
+        <md-list class="ed-nav" aria-label="${esc(t("nav.groupWorkspace"))}">
+          ${navItem("home", "devices", t("nav.devices"), t("nav.devicesSub"), instances.length)}
+          ${navItem("instances", "layers", t("nav.instances"), t("nav.instancesSub"), activeInstances || undefined)}
+          ${navItem("plugins", "plugins", t("nav.plugins"), t("nav.pluginsSub"), state.info?.plugins.plugins.length)}
+        </md-list>
+        <div class="ed-side__label">${esc(t("nav.groupSystem"))}</div>
+        <md-list class="ed-nav" aria-label="${esc(t("nav.groupSystem"))}">
+          ${sideAction("btn-sidebar-settings", "settings", t("nav.settings"), t("nav.settingsSub"))}
+          ${sideAction("btn-sidebar-setup", "download", t("about.setup"), t("nav.setupSub"))}
+          ${sideAction("btn-sidebar-about", "info", t("about.title"), t("nav.aboutSub"))}
+        </md-list>
+        <div class="ed-side__spacer"></div>
+        <div class="ed-runtime">
+          <div class="ed-runtime__top">
+            <span class="ed-runtime__pulse ${running ? "is-live" : ""}"></span>
+            <span>${esc(t("nav.runtime"))}</span>
+            <b>crosvm</b>
+          </div>
+          <div class="ed-runtime__row"><span>WHPX</span><span class="${whpx ? "is-ok" : "is-warn"}">${esc(whpx ? t("runtime.ready") : t("runtime.notReady"))}</span></div>
+          ${uiButton({ id: "btn-sidebar-log", icon: "terminal", iconSize: 15, label: t("nav.log"), variant: "subtle", className: "ed-runtime__log" })}
+        </div>
+        <div class="ed-side__foot">EasyDroid · WindyStudio</div>
+      </aside>
+      <main class="ed-main page-scroll">
+        ${state.bootError ? `<div class="ed-banner ed-banner--warn">${icon("alert-triangle", 16)}<span>${esc(state.bootError)}</span></div>` : ""}
+        ${page}
+      </main>
+    </div>
   </div>`;
 }
 
@@ -143,47 +225,37 @@ function uptime(): string {
  * One-click hardware-acceleration banner.
  *
  * Rendered above the device list so a first-time user sees "your PC is ready"
- * or a single button that fixes it, instead of a WHPX ✕ buried in a status
+ * or a single button that fixes it, instead of a WHPX × buried in a status
  * line. The banner stays invisible while the probe is still running, so a slow
  * PowerShell round-trip does not make the page flash.
  */
 function virtualizationBanner(): string {
   const v = state.virtualization;
-  if (!v) return "";
-  if (v.ready) {
-    return `
-  <div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center gap-3">
-    <span class="text-emerald-600">${icon("check-circle", 16)}</span>
-    <div class="text-[13px] text-emerald-800">
-      <span class="font-medium">${esc(t("virt.ready"))}</span>
-      <span class="text-emerald-700/80">${esc(t("virt.readyHint"))}</span>
-    </div>
-  </div>`;
-  }
+  if (!v || v.ready) return "";
   if (v.rebootRequired) {
     return `
-  <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-3">
-    <span class="text-amber-600 mt-0.5">${icon("alert-triangle", 16)}</span>
-    <div class="text-[13px] text-amber-900 flex-1">
-      <div class="font-medium">${esc(t("virt.rebootTitle"))}</div>
-      <div class="text-amber-800/80 mt-0.5">${esc(t("virt.rebootHint"))}</div>
+  <div class="ed-banner ed-banner--warn">
+    ${icon("alert-triangle", 17)}
+    <div class="ed-banner__body">
+      <div class="ed-banner__title">${esc(t("virt.rebootTitle"))}</div>
+      <div>${esc(t("virt.rebootHint"))}</div>
     </div>
-    ${uiButton({ id: "btn-reboot", label: t("virt.reboot"), variant: "primary", className: "virt-action-btn" })}
+    ${uiButton({ id: "btn-reboot", label: t("virt.reboot"), variant: "primary", className: "ed-btn--sm" })}
   </div>`;
   }
   const items = v.problems
-    .map((p) => `<li class="text-[12px] text-amber-800/90">${esc(describeVirtualizationProblem(p))}</li>`)
+    .map((p) => `<li>${esc(describeVirtualizationProblem(p))}</li>`)
     .join("");
   const canFix = !v.cpuVirtualization ? false : true;
   return `
-  <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex items-start gap-3">
-    <span class="text-amber-600 mt-0.5">${icon("alert-triangle", 16)}</span>
-    <div class="text-[13px] text-amber-900 flex-1">
-      <div class="font-medium">${esc(t("virt.notReady"))}</div>
-      <ul class="mt-1 space-y-0.5 list-disc list-inside">${items}</ul>
-      ${canFix ? "" : `<div class="text-amber-800/80 mt-1">${esc(t("virt.biosHint"))}</div>`}
+  <div class="ed-banner ed-banner--warn">
+    ${icon("alert-triangle", 17)}
+    <div class="ed-banner__body">
+      <div class="ed-banner__title">${esc(t("virt.notReady"))}</div>
+      <ul class="ed-banner__list">${items}</ul>
+      ${canFix ? "" : `<div>${esc(t("virt.biosHint"))}</div>`}
     </div>
-    ${canFix ? uiButton({ id: "btn-fix-virt", label: t("virt.fix"), variant: "primary", className: "virt-action-btn" }) : ""}
+    ${canFix ? uiButton({ id: "btn-fix-virt", label: t("virt.fix"), variant: "primary", className: "ed-btn--sm" }) : ""}
   </div>`;
 }
 
@@ -220,82 +292,189 @@ function deviceName(id: string, fallback: string): string {
   return fallback;
 }
 
-function deviceCard(inst: { id: string; label: string; running: boolean; active?: boolean }): string {
+type ManagerInstance = { id: string; label: string; running: boolean; active?: boolean };
+
+function specCell(iconName: IconName, label: string, value: string): string {
+  return `<div class="ed-spec">
+      <span class="ed-spec__ico">${icon(iconName, 16)}</span>
+      <span class="ed-spec__text"><span class="ed-spec__k">${esc(label)}</span><span class="ed-spec__v">${esc(value)}</span></span>
+    </div>`;
+}
+
+/**
+ * The main device hero. This is the one place where the design is allowed to
+ * be loud: a liquid-glass panel, a custom EasyDroid device illustration, big
+ * type and one primary action (Start). Everything else follows from it.
+ */
+function deviceHero(inst: ManagerInstance): string {
   const cfg = state.info!.config;
   const isDefault = inst.id === "default";
   const running = inst.running;
   const name = deviceName(inst.id, inst.label);
-  const gpu = cfg.renderer === "software" ? t("renderer.software") : t("settings.gpuHardware");
+  const res = `${cfg.resolution.width}×${cfg.resolution.height}`;
+  const gpu = cfg.renderer === "software" ? t("renderer.software") : "Vulkan";
   const power = running
     ? uiButton({
         id: isDefault ? "btn-stop" : undefined,
         attrs: isDefault ? undefined : `data-card-stop="${esc(inst.id)}"`,
         icon: "stop",
-        iconSize: 16,
+        iconSize: 15,
         label: t("devices.stop"),
         variant: "outline",
-        className: "device-start-btn is-running",
+        className: "ed-btn--lg ed-power-btn is-running",
       })
     : uiButton({
         id: isDefault ? "btn-start" : undefined,
         attrs: isDefault ? undefined : `data-card-start="${esc(inst.id)}" data-card-label="${esc(inst.label)}"`,
         icon: "play",
-        iconSize: 16,
+        iconSize: 15,
         label: state.busy && isDefault ? t("devices.starting") : t("devices.start"),
         variant: "primary",
-        className: "device-start-btn",
+        className: "ed-btn--lg ed-power-btn",
         disabled: state.busy && isDefault,
       });
+  // <liquid-glass> is the official simple-liquid-glass web component; it wraps
+  // the two-column layout and supplies the refraction surface.
+  return uiGlass(`
+    <div class="ed-hero__grid">
+    <div class="ed-hero__art">
+      <img src="${deviceArt}" alt="" draggable="false" />
+      <span class="ed-hero__artchip">${icon("smartphone", 12)} Android 12</span>
+      <span class="ed-hero__artchip ed-hero__artchip--right">API ${esc(String(cfg.androidApi ?? 31))}</span>
+    </div>
+    <div class="ed-hero__content">
+      <div class="ed-hero__head">
+        <div class="ed-hero__ident">
+          <span class="ed-status ${running ? "is-running" : ""}"><i></i>${running ? esc(t("mgr.running")) : esc(t("mgr.stopped"))}</span>
+          <h2 class="ed-hero__name">${esc(name)}</h2>
+          <p class="ed-hero__meta">${esc(t("devices.os"))}<span class="ed-dotsep">·</span>${esc(inst.id === "default" ? "default" : inst.id)}</p>
+        </div>
+        <div class="ed-hero__power">
+          ${running && state.startedAt && isDefault ? `<span class="ed-uptime">${icon("activity", 13)}<span id="uptime-timer">${uptime()}</span></span>` : ""}
+          ${power}
+        </div>
+      </div>
+      <div class="ed-specs">
+        ${specCell("cpu", "CPU", `${cfg.cpuCores} ${t("settings.cores")}`)}
+        ${specCell("layers", t("config.ram"), formatGib(cfg.ramMb))}
+        ${specCell("monitor", t("settings.display"), res)}
+        ${specCell("zap", t("home.specGpu"), gpu)}
+      </div>
+    </div>
+    </div>
+  `, `ed-hero ${running ? "is-running" : ""}`, `data-device-name="${esc(name.toLowerCase())}" data-device-id="${esc(inst.id)}"`);
+}
+
+/** A compact card for one instance in the multi-instance list. */
+function instanceTile(inst: ManagerInstance, big = false): string {
+  const running = inst.running;
+  const active = inst.id === state.currentInstance;
+  const name = deviceName(inst.id, inst.label);
+  const isDefault = inst.id === "default";
+  const actions: string[] = [];
+  if (!active) {
+    actions.push(
+      uiButton({
+        attrs: `data-instance-switch="${esc(inst.id)}"`,
+        label: t("instances.setCurrent"),
+        variant: "tonal",
+        className: "ed-btn--sm",
+      }),
+    );
+  }
+  if (!isDefault) {
+    actions.push(
+      running
+        ? uiButton({
+            attrs: `data-card-stop="${esc(inst.id)}"`,
+            icon: "stop",
+            iconSize: 13,
+            label: t("instances.stop"),
+            variant: "outline",
+            className: "ed-btn--sm",
+          })
+        : uiButton({
+            attrs: `data-card-start="${esc(inst.id)}" data-card-label="${esc(inst.label)}"`,
+            icon: "play",
+            iconSize: 13,
+            label: t("instances.start"),
+            variant: "primary",
+            className: "ed-btn--sm",
+          }),
+    );
+  }
   return `
-  <article class="home-device-card ${running ? "is-running" : ""}" data-device-name="${esc(name.toLowerCase())}" data-device-id="${esc(inst.id)}">
-    <div class="home-device-preview">
-      <img src="${windystudioPoster}" alt="" draggable="false" />
-    </div>
-    <div class="home-device-main">
-      <div class="home-device-head">
-        <h2 class="home-device-name">${esc(name)}</h2>
-        <span class="home-device-status ${running ? "is-running" : ""}"><span class="dot ${running ? "dot-running" : "dot-stopped"}"></span>${running ? esc(t("mgr.running")) : esc(t("mgr.stopped"))}</span>
-      </div>
-      <div class="home-device-specs">
-        <span class="home-spec">${esc(t("mgr.cpu", { n: cfg.cpuCores }))}</span>
-        <span class="home-spec">${esc(t("mgr.ram", { gb: cfg.ramMb / 1024 }))}</span>
-        <span class="home-spec">${esc(t("mgr.res", { res: `${cfg.resolution.width}×${cfg.resolution.height}`, dpi: cfg.resolution.dpi }))}</span>
-        <span class="home-spec">${esc(gpu)}</span>
-      </div>
-      <div class="home-device-actions">
-        <span class="home-device-uptime">${running && state.startedAt && isDefault ? uptime() : ""}</span>
-        ${power}
+  <md-outlined-card class="ed-instance ${active ? "is-current" : ""} ${running ? "is-running" : ""} ${big ? "ed-instance--lg" : ""}" data-device-name="${esc(name.toLowerCase())}" data-device-id="${esc(inst.id)}">
+    <div class="ed-instance__inner">
+      <span class="ed-instance__thumb"><img src="${deviceArt}" alt="" draggable="false" /></span>
+      <div class="ed-instance__body">
+        <div class="ed-instance__title">
+          <h3>${esc(name)}</h3>
+          ${active ? `<span class="ed-tag">${esc(t("instances.active"))}</span>` : ""}
+        </div>
+        <p class="ed-instance__meta">${esc(inst.id)} · ${esc(running ? t("instances.running") : t("instances.stopped"))}</p>
+        <div class="ed-instance__foot">
+          <span class="ed-status ed-status--sm ${running ? "is-running" : ""}"><i></i>${running ? esc(t("instances.running")) : esc(t("instances.stopped"))}</span>
+          <span class="ed-instance__actions">${actions.join("")}</span>
+        </div>
       </div>
     </div>
-  </article>`;
+  </md-outlined-card>`;
+}
+
+function quickTile(target: SettingsTab, iconName: IconName, label: string, value: string): string {
+  // Official Material 3 card + list item (type="button") instead of a
+  // hand-styled tile. The existing data-open-settings handler still works.
+  return `<md-outlined-card class="ed-qtile">
+      <md-list class="ed-qtile__list">
+        <md-list-item type="button" data-open-settings="${target}">
+          <span slot="start" class="ed-qtile__ico">${icon(iconName, 18)}</span>
+          <span slot="headline">${esc(label)}</span>
+          <span slot="supporting-text">${esc(value)}</span>
+          <span slot="end" class="ed-qtile__go" aria-hidden="true">${icon("chevron-right", 16)}</span>
+        </md-list-item>
+      </md-list>
+    </md-outlined-card>`;
 }
 
 function devicesPage(): string {
   const list = managerInstances();
   const current = list.find((item) => item.id === state.currentInstance) ?? list[0];
-  const options = list.map(
-    (item): [string, string] => [item.id, `${item.label}${item.running ? "" : ` · ${t("mgr.stopped")}`}`],
-  );
   const env = state.info!.environment;
   const envOk = env.qemuPresent && env.systemImagePresent;
+  const cfg = state.info!.config;
+  const userDataMb = cfg.storage?.userDataMb ?? 0;
   return `
   ${state.logOpen ? logPanel() : ""}
-  <header class="page-header home-header">
-    <div class="page-heading">
-      <h1 class="page-title">${esc(t("devices.title"))}</h1>
-      <p class="page-subtitle">${esc(envOk ? t("devices.envReady") : t("devices.noImage"))}</p>
+  <header class="ed-pagehead">
+    <div class="ed-pagehead__text">
+      <p class="ed-eyebrow"><span class="ed-eyebrow__dot"></span>${esc(t("nav.groupWorkspace"))}<span class="ed-eyebrow__sep">/</span>${esc(t("nav.devices"))}</p>
+      <h1 class="ed-title">${esc(t("devices.title"))}</h1>
+      <p class="ed-subtitle">${esc(envOk ? t("devices.envReady") : t("devices.noImage"))}<span class="ed-dotsep">·</span>${esc(t("devices.os"))}</p>
     </div>
-    <div class="page-actions">
-      ${uiButton({ id: "btn-configure", icon: "sliders", label: t("mgr.settings"), variant: "subtle", className: "home-action-btn" })}
-      ${uiButton({ id: "btn-add", icon: "plus", label: t("mgr.create"), variant: "primary", className: "home-action-btn" })}
+    <div class="ed-pagehead__actions">
+      ${uiButton({ id: "btn-configure", icon: "sliders", label: t("mgr.settings"), variant: "outline", className: "ed-pagehead__btn" })}
+      ${uiButton({ id: "btn-add", icon: "plus", label: t("mgr.create"), variant: "primary", className: "ed-pagehead__btn" })}
     </div>
   </header>
   ${state.virtualization && !state.virtualization.ready ? virtualizationBanner() : ""}
-  <div class="home-toolbar">
-    ${uiSelect({ attrs: 'id="home-instance-select"', value: state.currentInstance, options, label: t("dashboard.currentInstance"), className: "home-instance-select" })}
-    ${uiButton({ id: "home-new-instance", icon: "plus", label: t("instances.new"), variant: "subtle", className: "home-instance-new" })}
+  ${deviceHero(current)}
+  <section class="ed-quick" aria-label="${esc(t("home.quickTitle"))}">
+    ${quickTile("performance", "sliders", t("home.quickPerf"), t("home.quickPerfValue", { cores: cfg.cpuCores, ram: cfg.ramMb / 1024 }))}
+    ${quickTile("display", "monitor", t("home.quickDisplay"), `${cfg.resolution.width}×${cfg.resolution.height} · ${cfg.resolution.dpi} DPI`)}
+    ${quickTile("storage", "hard-drive", t("home.quickStorage"), userDataMb > 0 ? t("home.storageValue", { gb: formatGib(userDataMb).replace(" GB", "") }) : t("home.storageAutoValue"))}
+  </section>
+  <div class="ed-sectionhead">
+    <div>
+      <h2>${esc(t("home.instancesTitle"))}</h2>
+      <p>${esc(t("home.instancesMeta", { n: list.length }))}</p>
+    </div>
+    <div class="ed-sectionhead__actions">
+      ${uiButton({ id: "home-new-instance", icon: "plus", label: t("instances.new"), variant: "subtle", className: "ed-btn--sm" })}
+    </div>
   </div>
-  <div class="device-grid home-device-grid" id="device-grid">${deviceCard(current)}</div>`;
+  <div class="ed-instgrid" id="device-grid">${list.map((inst) => instanceTile(inst)).join("")}</div>
+  <div class="ed-empty-note" id="manager-empty" hidden>${esc(t("mgr.emptyHint"))}</div>`;
 }
 
 /**
@@ -318,7 +497,7 @@ function emulatorShell(): string {
     .join("");
   return `
   <div id="emulator-shell" class="emulator-shell">
-    <header id="emulator-toolbar" class="emulator-toolbar">
+    <header id="emulator-toolbar" class="emulator-toolbar ed-emulator-toolbar">
       <div class="flex items-center gap-3 min-w-0">
         <span class="w-8 h-8 rounded-lg bg-accent-soft text-accent grid place-items-center shrink-0">
           ${icon("smartphone", 18)}
@@ -340,7 +519,7 @@ function emulatorShell(): string {
         ${uiButton({ id: "btn-emulator-detach", icon: "close", iconSize: 14, label: t("emulator.detach"), variant: "subtle", className: "emulator-action-btn" })}
       </div>
     </header>
-    <div id="emulator-surface" class="emulator-surface">
+    <div id="emulator-surface" class="emulator-surface ed-emulator-surface">
       <div class="emulator-placeholder">
         ${icon("monitor", 34)}
         <span>${esc(t("emulator.title"))}</span>
@@ -350,67 +529,86 @@ function emulatorShell(): string {
 }
 
 function instancesPage(): string {
-  const list = state.instances.length
-    ? state.instances
-    : [{ id: "default", label: "Primary", running: !!state.info?.emulator.running, active: true }];
-  const cards = list
-    .map(
-      (inst) => `
-    <article class="card instance-card ${inst.id === state.currentInstance ? "is-active" : ""}">
-      <div class="instance-card-head">
-        <div>
-          <h3 class="instance-name">${esc(inst.label)}</h3>
-          <p class="instance-meta">${esc(inst.id)} · ${inst.running ? esc(t("instances.running")) : esc(t("instances.stopped"))}</p>
-        </div>
-        <span class="badge"><span class="dot ${inst.running ? "dot-running" : "dot-stopped"}"></span>${inst.running ? esc(t("instances.running")) : esc(t("instances.stopped"))}</span>
-      </div>
-      <div class="instance-actions">
-        ${uiButton({ attrs: `data-instance-switch="${esc(inst.id)}"`, label: t("instances.switch"), variant: "primary", className: "instance-action-btn" })}
-        ${uiButton({ attrs: `data-instance-stop="${esc(inst.id)}"`, label: t("instances.stop"), variant: "outline", className: "instance-action-btn" })}
-      </div>
-    </article>`,
-    )
-    .join("");
+  const list = managerInstances();
   return `
-  <header class="page-header">
-    <div class="page-heading">
-      <h1 class="page-title title-gradient">${esc(t("instances.title"))}</h1>
-      <p class="page-subtitle">${esc(t("instances.hint"))}</p>
+  <header class="ed-pagehead">
+    <div class="ed-pagehead__text">
+      <p class="ed-eyebrow"><span class="ed-eyebrow__dot"></span>${esc(t("nav.groupWorkspace"))}<span class="ed-eyebrow__sep">/</span>${esc(t("nav.instances"))}</p>
+      <h1 class="ed-title">${esc(t("instances.title"))}</h1>
+      <p class="ed-subtitle">${esc(t("instances.hint"))}</p>
     </div>
-    <div class="page-actions">
-      ${uiButton({ id: "instances-new", icon: "plus", iconSize: 14, label: t("instances.new"), variant: "primary" })}
+    <div class="ed-pagehead__actions">
+      ${uiButton({ id: "instances-new", icon: "plus", label: t("instances.new"), variant: "primary", className: "ed-pagehead__btn" })}
     </div>
   </header>
-  <div class="instance-grid">${cards}</div>`;
+  <div class="ed-instgrid ed-instgrid--page">${list.map((inst) => instanceTile(inst, true)).join("")}</div>
+  <div class="ed-hintcard ed-glass">${icon("layers", 18)}<p>${esc(t("instances.hint"))}</p></div>`;
 }
 
-function dashboardStepper(name: string, value: number, min: number, max: number, step: number, unit: string): string {
+function dashboardStepper(
+  name: string,
+  value: number,
+  min: number,
+  max: number,
+  step: number,
+  unit: string,
+  disabled = false,
+): string {
+  // Layout glue only: two official md-icon-buttons around an official
+  // md-outlined-text-field. Values are still persisted by commitStepper().
   return `
-    <div class="stepper">
-      <button class="stepper-btn" data-stepper="${esc(name)}" data-delta="${-step}">−</button>
-      <input class="stepper-input" data-stepper-input="${esc(name)}" type="number" min="${min}" max="${max}" step="${step}" value="${value}" />
-      <span class="stepper-unit">${esc(unit)}</span>
-      <button class="stepper-btn" data-stepper="${esc(name)}" data-delta="${step}">+</button>
-    </div>`;
+    <span class="ui-stepper ${disabled ? "is-disabled" : ""}">
+      <md-icon-button data-stepper="${esc(name)}" data-delta="${-step}" aria-label="${esc(name)} −${step}" ${disabled ? "disabled" : ""}><span class="ui-ico" aria-hidden="true">${icon("minus", 18)}</span></md-icon-button>
+      <md-outlined-text-field class="ui-stepper__field" data-stepper-input="${esc(name)}" type="number" min="${min}" max="${max}" step="${step}" value="${value}" label="${esc(unit)}" ${disabled ? "disabled" : ""}></md-outlined-text-field>
+      <md-icon-button data-stepper="${esc(name)}" data-delta="${step}" aria-label="${esc(name)} +${step}" ${disabled ? "disabled" : ""}><span class="ui-ico" aria-hidden="true">${icon("plus", 18)}</span></md-icon-button>
+    </span>`;
 }
 
+/** One-click values under a stepper (the stepper stays the source of truth). */
+function stepPresets(
+  name: string,
+  values: readonly number[],
+  current: number,
+  label: (value: number) => string,
+  active = true,
+): string {
+  const items = values
+    .map(
+      (value) =>
+        `<md-filter-chip label="${esc(label(value))}" data-step-preset="${esc(name)}" data-preset-value="${value}" ${active && value === current ? "selected" : ""}></md-filter-chip>`,
+    )
+    .join("");
+  return `<md-chip-set class="ui-chips">${items}</md-chip-set>`;
+}
 
-/** Inline emulator configuration lives on Home instead of a separate Settings page. */
+/**
+ * Settings are grouped like Material 3 "settings cards": each group is one
+ * rounded card, rows are title + supporting text + trailing control (MuMu's
+ * clearest idea, minus the chrome).
+ */
 const SETTINGS_TABS: Array<{ id: SettingsTab; icon: IconName; key: MessageKey }> = [
   { id: "performance", icon: "sliders", key: "settings.tabPerf" },
   { id: "display", icon: "monitor", key: "settings.tabDisplay" },
-  { id: "other", icon: "settings", key: "settings.tabOther" },
+  { id: "storage", icon: "hard-drive", key: "settings.secStorage" },
+  { id: "appearance", icon: "palette", key: "settings.secAppearance" },
 ];
+
+function settingsGroup(title: string, rows: string, hint = ""): string {
+  return `<section class="ed-group">
+      <header class="ed-group__head"><h3>${esc(title)}</h3>${hint ? `<span>${esc(hint)}</span>` : ""}</header>
+      <md-outlined-card class="ed-group__card">${rows}</md-outlined-card>
+    </section>`;
+}
 
 function settingRow(iconName: IconName, title: string, desc: string, control: string): string {
   return `
-  <div class="mumu-setting-row">
-    <span class="mumu-setting-icon">${icon(iconName, 16)}</span>
-    <div class="mumu-setting-text">
-      <div class="mumu-setting-title">${esc(title)}</div>
-      ${desc ? `<div class="mumu-setting-desc">${esc(desc)}</div>` : ""}
+  <div class="ed-row">
+    <span class="ed-row__icon">${icon(iconName, 17)}</span>
+    <div class="ed-row__text">
+      <div class="ed-row__title">${esc(title)}</div>
+      ${desc ? `<div class="ed-row__desc">${esc(desc)}</div>` : ""}
     </div>
-    <div class="mumu-setting-control">${control}</div>
+    <div class="ed-row__control">${control}</div>
   </div>`;
 }
 
@@ -423,66 +621,263 @@ function selectControl(
   return uiSelect({ attrs: `data-device-select="${esc(key)}"`, value, options, label });
 }
 
+function clampValue(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 function settingsTabContent(tab: SettingsTab): string {
   const cfg = state.info!.config;
   const dp = devicePrefs;
   const res = `${cfg.resolution.width}x${cfg.resolution.height}`;
   const hardware = cfg.renderer === "software" ? "software" : "vulkan";
   if (tab === "performance") {
+    const cores = cfg.cpuCores ?? 4;
+    // Host-aware range from the backend (75% of physical RAM, presets
+    // filtered); falls back to the static limits.ts constants until it loads.
+    const memMin = state.memoryLimits?.minMb ?? MEMORY_LIMITS.min;
+    const memMax = state.memoryLimits?.maxMb ?? MEMORY_LIMITS.max;
+    const memStep = state.memoryLimits?.stepMb ?? MEMORY_LIMITS.step;
+    const memPresets = state.memoryLimits?.presetsMb ?? MEMORY_LIMITS.presets;
+    const mem = clampValue(cfg.ramMb ?? MEMORY_LIMITS.fallback, memMin, memMax);
     return `
-      ${settingRow("monitor", t("settings.gpuRenderer"), t("settings.gpuRendererHint"), uiSegments("renderer", [
-        { value: "vulkan", label: t("settings.gpuHardware") },
-        { value: "software", label: t("renderer.software") },
-      ], hardware))}
-      ${settingRow("sliders", t("config.cores"), t("settings.cpuCoresHint"), dashboardStepper("cpu_cores", cfg.cpuCores ?? 4, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores")))}
-      ${settingRow("sliders", t("config.ram"), t("settings.memoryHint"), dashboardStepper("memory_mb", cfg.ramMb ?? 4096, 1024, 16384, 512, "MB"))}
-    `;
+      ${settingsGroup(
+        t("settings.groupGraphics"),
+        settingRow(
+          "monitor",
+          t("settings.gpuRenderer"),
+          t("settings.gpuRendererHint"),
+          uiSegments(
+            "renderer",
+            [
+              { value: "vulkan", label: "Vulkan" },
+              { value: "software", label: t("renderer.software") },
+            ],
+            hardware,
+          ),
+        ) +
+          settingRow(
+            "zap",
+            t("config.accel"),
+            t("settings.accelHint"),
+            uiSegments(
+              "accel",
+              [
+                { value: "whpx", label: "WHPX" },
+                { value: "tcg", label: "TCG" },
+              ],
+              cfg.accel ?? "whpx",
+            ),
+          ),
+      )}
+      ${settingsGroup(
+        t("settings.groupCompute"),
+        settingRow(
+          "cpu",
+          t("config.cores"),
+          t("settings.cpuCoresHint"),
+          dashboardStepper("cpu_cores", cores, 1, Math.max(8, navigator.hardwareConcurrency), 1, t("settings.cores")),
+        ) +
+          settingRow(
+            "layers",
+            t("config.ram"),
+            t("settings.memoryHint"),
+            `<div class="ed-controlstack">
+              ${dashboardStepper("memory_mb", mem, memMin, memMax, memStep, "MB")}
+              ${stepPresets("memory_mb", memPresets, mem, (v) => `${v / 1024} GB`)}
+              <span class="ed-rangehint">${esc(t("settings.rangeHint", { min: memMin, max: memMax, step: memStep, unit: "MiB" }))}</span>
+            </div>`,
+          ),
+        t("settings.applyNote"),
+      )}`;
   }
   if (tab === "display") {
     return `
-      ${settingRow("monitor", t("settings.resolution"), t("settings.resolutionHint"), uiSegments("resolution", [
-        { value: "1280x720", label: "1280×720" },
-        { value: "1024x576", label: "1024×576" },
-        { value: "1600x900", label: "1600×900" },
-        { value: "1920x1080", label: "1920×1080" },
-      ], res))}
-      ${settingRow("sliders", t("settings.density"), "", dashboardStepper("density", cfg.resolution.dpi ?? 320, 120, 640, 20, "dpi"))}
-    `;
+      ${settingsGroup(
+        t("settings.groupScreen"),
+        settingRow(
+          "monitor",
+          t("settings.resolution"),
+          t("settings.resolutionHint"),
+          uiSegments(
+            "resolution",
+            [
+              { value: "1280x720", label: "1280×720" },
+              { value: "1024x576", label: "1024×576" },
+              { value: "1600x900", label: "1600×900" },
+              { value: "1920x1080", label: "1920×1080" },
+            ],
+            res,
+          ),
+        ) +
+          settingRow(
+            "sliders",
+            t("settings.density"),
+            t("settings.densityHint"),
+            dashboardStepper("density", cfg.resolution.dpi ?? 320, 120, 640, 20, "dpi"),
+          ),
+        t("settings.applyNote"),
+      )}`;
+  }
+  if (tab === "storage") {
+    const rawUserData = cfg.storage?.userDataMb ?? 0;
+    const auto = rawUserData <= 0;
+    const userData = auto
+      ? STORAGE_LIMITS.userDataMin
+      : clampValue(rawUserData, STORAGE_LIMITS.userDataMin, STORAGE_LIMITS.userDataMax);
+    const cache = clampValue(cfg.storage?.cacheMb ?? STORAGE_LIMITS.cacheFallback, STORAGE_LIMITS.cacheMin, STORAGE_LIMITS.cacheMax);
+    const loc = state.dataLocation;
+    const path = loc?.root ?? state.info!.dirs.root;
+    const free =
+      loc?.freeMb != null
+        ? t("settings.freeSpace", { gb: Math.round((loc.freeMb / 1024) * 10) / 10 })
+        : "";
+    return `
+      ${settingsGroup(
+        t("settings.groupPartitions"),
+        settingRow(
+          "hard-drive",
+          t("settings.userData"),
+          t("settings.userDataHint"),
+          `<div class="ed-controlstack">
+            ${uiSegments("userdata_mode", [
+              { value: "auto", label: t("settings.modeAuto") },
+              { value: "custom", label: t("settings.modeCustom") },
+            ], auto ? "auto" : "custom")}
+            ${dashboardStepper("userdata_mb", userData, STORAGE_LIMITS.userDataMin, STORAGE_LIMITS.userDataMax, STORAGE_LIMITS.userDataStep, "MB", auto)}
+            ${stepPresets("userdata_mb", STORAGE_LIMITS.userDataPresets, userData, (v) => `${v / 1024} GB`, !auto)}
+            <span class="ed-rangehint">${esc(auto ? t("settings.userDataAutoHint") : t("settings.rangeHint", { min: STORAGE_LIMITS.userDataMin, max: STORAGE_LIMITS.userDataMax, step: STORAGE_LIMITS.userDataStep, unit: "MiB" }))}</span>
+          </div>`,
+        ) +
+          settingRow(
+            "folder",
+            t("settings.cachePart"),
+            t("settings.cachePartHint"),
+            dashboardStepper("cache_mb", cache, STORAGE_LIMITS.cacheMin, STORAGE_LIMITS.cacheMax, STORAGE_LIMITS.cacheStep, "MB"),
+          ),
+        t("settings.applyNote"),
+      )}
+      ${settingsGroup(
+        t("settings.groupDataDir"),
+        `<div class="ed-datapath">
+          <span class="ed-row__icon">${icon("folder", 17)}</span>
+          <div class="ed-datapath__text">
+            <span class="ed-row__title">${esc(t("settings.dataDir"))}</span>
+            <code title="${esc(path)}">${esc(path)}</code>
+            ${free ? `<span class="ed-row__desc">${esc(free)}</span>` : ""}
+          </div>
+        </div>
+        <div class="ed-diractions">
+          ${uiButton({ id: "btn-open-data", icon: "folder", iconSize: 14, label: t("settings.openDir"), variant: "outline", className: "ed-btn--sm" })}
+          ${uiButton({ id: "btn-move-data", icon: "move", iconSize: 14, label: t("settings.moveData"), variant: "outline", className: "ed-btn--sm" })}
+          ${loc?.relocated ? uiButton({ id: "btn-reset-data", icon: "rotate-ccw", iconSize: 14, label: t("settings.resetData"), variant: "subtle", className: "ed-btn--sm" }) : ""}
+        </div>`,
+        t("settings.dataLocationHint"),
+      )}`;
   }
   return `
-    ${settingRow("settings", t("settings.language"), "", uiSegments("locale", [{ value: "zh", label: "简体中文" }, { value: "en", label: "English" }], prefs.locale))}
-    ${settingRow("settings", t("settings.theme"), "", uiSegments("theme", [{ value: "system", label: t("settings.themeSystem") }, { value: "dark", label: t("settings.themeDark") }, { value: "light", label: t("settings.themeLight") }], prefs.theme))}
-    ${settingRow("settings", t("settings.style"), t("settings.styleHint"), uiSegments("style", [{ value: "auto", label: t("settings.styleAuto") }, { value: "material", label: "Material" }, { value: "fluent", label: "Fluent" }, { value: "liquid", label: t("settings.styleLiquid") }], prefs.style))}
-    ${settingRow("settings", t("settings.timezone"), "", selectControl("timezone", dp.timezone, [["Asia/Shanghai", t("settings.tzChina")], ["UTC", t("settings.tzUtc")]], t("settings.timezone")))}
-  `;
+    ${settingsGroup(
+      t("settings.groupLanguage"),
+      settingRow(
+        "globe",
+        t("settings.language"),
+        "",
+        uiSegments(
+          "locale",
+          [
+            { value: "zh", label: "简体中文" },
+            { value: "en", label: "English" },
+          ],
+          prefs.locale,
+        ),
+      ) +
+        settingRow(
+          "globe",
+          t("settings.timezone"),
+          "",
+          selectControl(
+            "timezone",
+            dp.timezone,
+            [
+              ["Asia/Shanghai", t("settings.tzChina")],
+              ["UTC", t("settings.tzUtc")],
+            ],
+            t("settings.timezone"),
+          ),
+        ),
+    )}
+    ${settingsGroup(
+      t("settings.groupAppearance"),
+      settingRow(
+        "sun",
+        t("settings.theme"),
+        "",
+        uiSegments(
+          "theme",
+          [
+            { value: "system", label: t("settings.themeSystem") },
+            { value: "dark", label: t("settings.themeDark") },
+            { value: "light", label: t("settings.themeLight") },
+          ],
+          prefs.theme,
+        ),
+      ) +
+        settingRow(
+          "palette",
+          t("settings.style"),
+          t("settings.styleHint"),
+          uiSegments(
+            "style",
+            [
+              { value: "auto", label: t("settings.styleAuto") },
+              { value: "fluent", label: "Fluent" },
+              { value: "material", label: "Material" },
+              { value: "liquid", label: t("settings.styleLiquid") },
+            ],
+            prefs.style,
+          ),
+        ),
+    )}`;
 }
+
 function configModal(): string {
   const active = SETTINGS_TABS.find((tab) => tab.id === state.settingsTab) ?? SETTINGS_TABS[0];
-  const tabs = SETTINGS_TABS.map((tab) =>
-    uiButton({
-      icon: tab.icon,
-      iconSize: 15,
-      label: t(tab.key),
-      variant: tab.id === active.id ? "primary" : "subtle",
-      className: `mumu-settings-tab ${tab.id === active.id ? "is-active" : ""}`,
-      attrs: `data-settings-tab="${esc(tab.id)}"`,
-    }),
+  const index = SETTINGS_TABS.indexOf(active) + 1;
+  const subtitles: Record<SettingsTab, string> = {
+    performance: t("settings.panePerformanceSub"),
+    display: t("settings.paneDisplaySub"),
+    storage: t("settings.paneStorageSub"),
+    appearance: t("settings.paneAppearanceSub"),
+  };
+  const tabs = SETTINGS_TABS.map(
+    (tab) =>
+      `<button type="button" class="ed-snav__item ${tab.id === active.id ? "is-active" : ""}" data-settings-tab="${esc(tab.id)}" aria-current="${tab.id === active.id ? "page" : "false"}">
+        <span class="ed-snav__ico">${icon(tab.icon, 17)}</span>
+        <span class="ed-snav__label">${esc(t(tab.key))}</span>
+        ${tab.id === active.id ? `<span class="ed-snav__dot"></span>` : ""}
+      </button>`,
   ).join("");
   return `
-  <div class="modal-backdrop mumu-modal-backdrop" id="modal-backdrop">
-    <div class="mumu-settings-modal" role="dialog" aria-label="${esc(t("mgr.settingsTitle"))}">
-      <header class="mumu-settings-header">
-        <span class="mumu-settings-title">${esc(t("mgr.settingsTitle"))}</span>
-        ${uiButton({ id: "cfg-close", icon: "close", iconSize: 16, variant: "subtle", title: t("common.close"), className: "ui-icon-btn" })}
-      </header>
-      <div class="mumu-settings-layout">
-        <nav class="mumu-settings-nav">${tabs}</nav>
-        <section class="mumu-settings-pane">
-          <h1 class="mumu-settings-heading">${esc(t(active.key))}</h1>
-          <div class="mumu-settings-list">${settingsTabContent(active.id)}</div>
-          <footer class="mumu-settings-foot">${esc(t("settings.summary"))}</footer>
-        </section>
-      </div>
+  <div class="ed-scrim" id="modal-backdrop">
+    <div class="ed-dialog ed-dialog--settings" role="dialog" aria-modal="true" aria-label="${esc(t("mgr.settingsTitle"))}">
+      <aside class="ed-snav">
+        <div class="ed-snav__brand">
+          ${brandMark("ed-mark--sm")}
+          <div><b>EasyDroid</b><small>${esc(t("mgr.settingsTitle"))}</small></div>
+        </div>
+        <nav class="ed-snav__list" aria-label="${esc(t("settings.title"))}">${tabs}</nav>
+        <div class="ed-snav__foot">${icon("shield", 15)}<span>${esc(t("settings.summaryShort"))}</span></div>
+      </aside>
+      <section class="ed-sbody">
+        <header class="ed-sbody__head">
+          <div>
+            <p class="ed-eyebrow"><span class="ed-eyebrow__dot"></span>${String(index).padStart(2, "0")}<span class="ed-eyebrow__sep">/</span>${String(SETTINGS_TABS.length).padStart(2, "0")}</p>
+            <h2 class="ed-dialog__title">${esc(t(active.key))}</h2>
+            <p class="ed-dialog__subtitle">${esc(subtitles[active.id])}</p>
+          </div>
+          ${uiButton({ id: "cfg-close", icon: "close", iconOnly: true, variant: "subtle", title: t("common.close"), className: "ed-dialog__close" })}
+        </header>
+        <div class="ed-sbody__scroll">${settingsTabContent(active.id)}</div>
+      </section>
     </div>
   </div>`;
 }
@@ -495,19 +890,24 @@ function aboutModal(): string {
       ? t("update.available", { version: u.latestVersion })
       : state.aboutChecked
         ? t("about.upToDate")
-        : "";
+        : `${state.info?.os ?? "windows"} · ${state.info?.arch ?? "x86_64"}`;
   return `
-  <div class="modal-backdrop mumu-modal-backdrop" id="about-backdrop">
-    <div class="mumu-about-modal" role="dialog" aria-label="${esc(t("about.title"))}">
-      <header class="mumu-settings-header">
-        <span class="mumu-settings-title">${esc(t("about.title"))}</span>
-        ${uiButton({ id: "about-close", icon: "close", iconSize: 16, variant: "subtle", title: t("common.close"), className: "ui-icon-btn" })}
-      </header>
-      <div class="mumu-about-body">
-        <img class="mumu-about-logo" src="${windystudioLogo}" alt="" />
-        <div class="mumu-about-name">Easy<span>Droid</span></div>
-        <div class="mumu-about-version">${esc(t("about.version"))} ${esc(state.info?.appVersion ?? "")}</div>
-        <div class="mumu-about-update-text">${esc(updateText)}</div>
+  <div class="ed-scrim" id="about-backdrop">
+    <div class="ed-dialog ed-dialog--about" role="dialog" aria-modal="true" aria-label="${esc(t("about.title"))}">
+      ${uiButton({ id: "about-close", icon: "close", iconOnly: true, variant: "subtle", title: t("common.close"), className: "ed-dialog__close ed-dialog__close--float" })}
+      <div class="ed-about__hero">
+        ${brandMark("ed-mark--xl")}
+        <h2 class="ed-about__name">Easy<strong>Droid</strong></h2>
+        <p class="ed-about__tagline">${esc(t("about.tagline"))}</p>
+        <div class="ed-about__chips">
+          <span class="ed-chip">${esc(t("about.version"))} ${esc(state.info?.appVersion ?? "")}</span>
+          <span class="ed-chip">Tauri 2</span>
+          <span class="ed-chip">crosvm</span>
+          <span class="ed-chip">GPL-3.0</span>
+        </div>
+      </div>
+      <div class="ed-about__update">${icon("sparkles", 15)}<span>${esc(updateText)}</span></div>
+      <div class="ed-about__actions">
         ${uiButton({
           id: "about-check-update",
           icon: "refresh",
@@ -518,14 +918,15 @@ function aboutModal(): string {
           disabled: state.aboutChecking,
         })}
         ${uiButton({ id: "about-setup", icon: "download", iconSize: 14, label: t("about.setup"), variant: "outline", className: "about-action-btn" })}
-        ${u?.available ? uiButton({ id: "btn-open-release", label: t("update.download"), variant: "outline", className: "about-action-btn" }) : ""}
-        <div class="mumu-about-links">
-          ${uiButton({ attrs: 'data-about-link="website"', label: t("about.website"), variant: "subtle", className: "about-link-btn" })}
-          ${uiButton({ attrs: 'data-about-link="repo"', label: t("about.repo"), variant: "subtle", className: "about-link-btn" })}
-          ${uiButton({ attrs: 'data-about-link="issue"', label: t("about.issue"), variant: "subtle", className: "about-link-btn" })}
-          ${uiButton({ id: "about-plugins", label: t("about.plugins"), variant: "subtle", className: "about-link-btn" })}
-        </div>
+        ${u?.available ? uiButton({ id: "btn-open-release", label: t("update.download"), variant: "tonal", className: "about-action-btn" }) : ""}
       </div>
+      <div class="ed-about__links">
+        ${uiButton({ attrs: 'data-about-link="website"', icon: "globe", iconSize: 14, label: t("about.website"), variant: "subtle", className: "about-link-btn" })}
+        ${uiButton({ attrs: 'data-about-link="repo"', icon: "external-link", iconSize: 14, label: t("about.repo"), variant: "subtle", className: "about-link-btn" })}
+        ${uiButton({ attrs: 'data-about-link="issue"', icon: "info", iconSize: 14, label: t("about.issue"), variant: "subtle", className: "about-link-btn" })}
+        ${uiButton({ id: "about-plugins", icon: "plugins", iconSize: 14, label: t("about.plugins"), variant: "subtle", className: "about-link-btn" })}
+      </div>
+      <footer class="ed-about__foot">${esc(t("about.studio"))}<span class="ed-dotsep">·</span>${esc(t("about.studioSlogan"))}</footer>
     </div>
   </div>`;
 }
@@ -533,14 +934,16 @@ function aboutModal(): string {
 function renameModal(): string {
   const target = state.renameTarget!;
   return `
-  <div class="modal-backdrop mumu-modal-backdrop" id="rename-backdrop">
-    <form class="mumu-rename-modal" id="rename-form">
-      <h2 class="mumu-settings-heading">${esc(t("mgr.rename"))}</h2>
-      <p class="mumu-rename-hint">${esc(t("mgr.renamePrompt"))}</p>
+  <div class="ed-scrim" id="rename-backdrop">
+    <form class="ed-dialog ed-dialog--rename" id="rename-form">
+      <div class="ed-rename__head">
+        <span class="ed-rename__ico">${icon("smartphone", 18)}</span>
+        <div><h2 class="ed-dialog__title">${esc(t("mgr.rename"))}</h2><p class="ed-dialog__subtitle">${esc(t("mgr.renamePrompt"))}</p></div>
+      </div>
       ${uiTextInput({ attrs: 'id="rename-input" autocomplete="off"', value: target.name })}
-      <div class="mumu-rename-actions">
-        <button type="button" class="btn-ghost" id="rename-cancel">${esc(t("config.cancel"))}</button>
-        <button type="submit" class="btn-primary" id="rename-save">${esc(t("config.save"))}</button>
+      <div class="ed-rename__actions">
+        <button type="button" class="ed-btn ed-btn--subtle" id="rename-cancel">${esc(t("config.cancel"))}</button>
+        <button type="submit" class="ed-btn ed-btn--primary" id="rename-save">${esc(t("config.save"))}</button>
       </div>
     </form>
   </div>`;
@@ -550,70 +953,67 @@ function renameModal(): string {
 
 function pluginsPage(): string {
   const catalog = state.info!.plugins;
-
   const installed = catalog.plugins
     .map(
-      (plugin) => `
-      <div class="card p-4 flex items-start gap-3">
-        <div class="w-9 h-9 shrink-0 grid place-items-center rounded-lg bg-accent-soft text-accent">
-          ${icon("plugins", 18)}
-        </div>
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-2">
-            <h3 class="text-[14px] font-semibold truncate">${esc(plugin.manifest.name)}</h3>
-            <span class="chip">v${esc(plugin.manifest.version)}</span>
-            <span class="chip !bg-success-soft !text-success">${esc(t("plugins.installed"))}</span>
+      (plugin, i) => `
+      <md-outlined-card class="ed-plugin ${plugin.enabled ? "" : "is-off"}">
+        <div class="ed-plugin__inner">
+          <span class="ed-plugin__icon ed-plugin__icon--${i % 3}">${icon("plugins", 20)}</span>
+          <div class="ed-plugin__body">
+            <div class="ed-plugin__head">
+              <h3>${esc(plugin.manifest.name)}</h3>
+              <span class="ed-chip ed-chip--quiet">v${esc(plugin.manifest.version)}</span>
+              ${plugin.enabled ? `<span class="ed-chip ed-chip--ok">${esc(t("plugins.installed"))}</span>` : `<span class="ed-chip ed-chip--quiet">${esc(t("plugins.disabledShort"))}</span>`}
+            </div>
+            <p class="ed-plugin__desc">${esc(plugin.manifest.description ?? plugin.manifest.id)}</p>
+            <div class="ed-plugin__tags">
+              ${plugin.manifest.permissions.map((p) => `<span class="ed-tagcode">${esc(p.replace(/_/g, " "))}</span>`).join("")}
+            </div>
           </div>
-          <p class="text-[12px] text-content-muted mt-1">${esc(plugin.manifest.description ?? plugin.manifest.id)}</p>
-          <div class="flex flex-wrap gap-1 mt-2">
-            ${plugin.manifest.permissions.map((p) => `<span class="chip">${esc(p.replace(/_/g, " "))}</span>`).join("")}
+          <div class="ed-plugin__actions">
+            ${uiButton({ attrs: `data-plugin-toggle="${esc(plugin.manifest.id)}"`, icon: plugin.enabled ? "plugOff" : "plug", iconSize: 14, label: plugin.enabled ? t("plugins.disable") : t("plugins.enable"), variant: plugin.enabled ? "outline" : "tonal", className: "ed-btn--sm" })}
+            ${uiButton({ attrs: `data-plugin-remove="${esc(plugin.manifest.id)}"`, icon: "trash", iconSize: 14, label: t("plugins.uninstall"), variant: "danger", className: "ed-btn--sm" })}
           </div>
         </div>
-        <div class="flex flex-col gap-1">
-          <button class="btn-ghost btn-sm" data-plugin-toggle="${esc(plugin.manifest.id)}">${esc(plugin.enabled ? t("plugins.disable") : t("plugins.enable"))}</button>
-          <button class="btn-danger btn-sm" data-plugin-remove="${esc(plugin.manifest.id)}">${esc(t("plugins.uninstall"))}</button>
-        </div>
-      </div>`,
+      </md-outlined-card>`,
     )
     .join("");
 
   const broken = catalog.broken
     .map(
       (entry) => `
-      <div class="card p-4 border-danger/30">
-        <p class="text-[13px] text-danger">${esc(entry.dir)}</p>
-        <p class="text-[12px] text-content-muted mt-1">${esc(entry.error)}</p>
-      </div>`,
+      <md-outlined-card class="ed-plugin ed-plugin--broken">
+        <div class="ed-plugin__inner">
+          <span class="ed-plugin__icon">${icon("alert-triangle", 20)}</span>
+          <div class="ed-plugin__body">
+            <p class="ed-plugin__path">${esc(entry.dir)}</p>
+            <p class="ed-plugin__desc">${esc(entry.error)}</p>
+          </div>
+        </div>
+      </md-outlined-card>`,
     )
     .join("");
 
-  const empty = !installed && !broken;
-
+  const empty = catalog.plugins.length === 0 && catalog.broken.length === 0;
   return `
-  <header class="page-header">
-    <div class="page-heading">
-      <h1 class="page-title">${esc(t("plugins.title"))}</h1>
-      <p class="page-subtitle">${esc(
-        t("plugins.hint", { dir: "Plugins/" }),
-      )}</p>
+  <header class="ed-pagehead">
+    <div class="ed-pagehead__text">
+      <p class="ed-eyebrow"><span class="ed-eyebrow__dot"></span>${esc(t("nav.groupWorkspace"))}<span class="ed-eyebrow__sep">/</span>${esc(t("nav.plugins"))}</p>
+      <h1 class="ed-title">${esc(t("plugins.title"))}</h1>
+      <p class="ed-subtitle">${esc(t("plugins.hint", { dir: "Plugins/" }))}</p>
     </div>
-    <div class="page-actions">
-      <button class="btn-ghost btn-sm" id="btn-install-local">${icon("import", 14)}${esc(t("plugins.installFromFolder"))}</button>
+    <div class="ed-pagehead__actions">
+      ${uiButton({ id: "btn-install-local", icon: "import", iconSize: 15, label: t("plugins.installFromFolder"), variant: "primary", className: "ed-pagehead__btn" })}
     </div>
   </header>
-
   ${
     empty
-      ? `<div class="card p-10 flex flex-col items-center justify-center text-center gap-3">
-           <div class="w-12 h-12 grid place-items-center rounded-xl bg-surface-hover text-content-faint">
-             ${icon("plugins", 24)}
-           </div>
-           <div>
-             <p class="text-[14px] font-medium text-content">${esc(t("plugins.empty"))}</p>
-             <p class="text-[12.5px] text-content-muted mt-1">${esc(t("plugins.emptyHint"))}</p>
-           </div>
+      ? `<div class="ed-emptycard ed-glass">
+           <span class="ed-emptycard__ico">${icon("plugins", 26)}</span>
+           <h3>${esc(t("plugins.empty"))}</h3>
+           <p>${esc(t("plugins.emptyHint"))}</p>
          </div>`
-      : `<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${installed}${broken}</div>`
+      : `<div class="ed-plugins">${installed}${broken}</div>`
   }`;
 }
 
@@ -709,7 +1109,7 @@ function attachDevices(): void {
   const applyManagerFilter = () => {
     const q = state.managerSearch.trim().toLowerCase();
     let shown = 0;
-    root.querySelectorAll<HTMLElement>(".mumu-device-card").forEach((card) => {
+    root.querySelectorAll<HTMLElement>(".ed-instance").forEach((card) => {
       const match = !q || (card.dataset.deviceName ?? "").includes(q);
       card.hidden = !match;
       if (match) shown++;
@@ -845,6 +1245,20 @@ function attachSidebar(): void {
   on("btn-sidebar-about", "click", () => {
     state.configOpen = false;
     state.aboutOpen = true;
+    renderShell();
+  });
+  on("btn-sidebar-log", "click", () => {
+    // The log panel lives on the device page; jump there and expand it.
+    state.tab = "home";
+    state.logOpen = true;
+    renderShell();
+    startLogPolling();
+  });
+  on("btn-quick-theme", "click", () => {
+    const next: Theme =
+      document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    savePrefs({ ...prefs, theme: next });
     renderShell();
   });
 }
@@ -1219,10 +1633,11 @@ function renderShell(): void {
   switch (state.tab) {
     case "home":
       attachDevices();
+      // The "all instances" list reuses the instance-page switch buttons.
+      attachInstances(false);
       attachEmbed();
       attachVirtualization();
       attachLogPanel();
-      attachSettings();
       break;
     case "instances":
       attachInstances();
@@ -1232,11 +1647,12 @@ function renderShell(): void {
     case "plugins":
       attachPlugins();
       attachLogPanel();
-      attachSettings();
       break;
   }
 
   attachSidebar();
+  // Data-directory buttons live in the settings dialog, reachable from every tab.
+  attachSettings();
   attachSettingsPage();
   if (state.configOpen) attachModal();
   if (state.aboutOpen) attachAbout();
@@ -1300,7 +1716,20 @@ function attachSettingsPage(): void {
         renderShell();
         return;
       }
-      if (group === "accel") config.accel = value;
+      if (group === "userdata_mode") {
+        const cur = (config.storage as { userDataMb: number; cacheMb: number } | undefined) ?? {
+          userDataMb: 0,
+          cacheMb: STORAGE_LIMITS.cacheFallback,
+        };
+        config.storage = {
+          ...cur,
+          userDataMb:
+            value === "auto"
+              ? 0
+              : Math.max(STORAGE_LIMITS.userDataMin, cur.userDataMb || STORAGE_LIMITS.userDataMin),
+        };
+      }
+      else if (group === "accel") config.accel = value;
       else if (group === "renderer") config.renderer = value;
       else if (group === "resolution") {
         const cur = config.resolution as { width: number; height: number; dpi?: number };
@@ -1328,8 +1757,10 @@ function attachSettingsPage(): void {
       const input = root.querySelector<HTMLInputElement>(`[data-stepper-input="${name}"]`);
       if (!input) return;
       const next = Number(input.value) + delta;
-      const min = Number(input.min || "0");
-      const max = Number(input.max || "999999");
+      // md-outlined-text-field has no `.min`/`.max` DOM properties; the
+      // attributes live on the host element.
+      const min = Number(input.getAttribute("min") || "0");
+      const max = Number(input.getAttribute("max") || "999999");
       input.value = String(Math.min(max, Math.max(min, next)));
       void commitStepper(name, Number(input.value));
     });
@@ -1340,6 +1771,31 @@ function attachSettingsPage(): void {
       void commitStepper(input.dataset.stepperInput!, Number(input.value));
     });
   });
+
+  // One-click presets under a stepper. Re-render afterwards so highlight
+  // states, the auto/manual segment and the disabled state stay in sync.
+  root.querySelectorAll<HTMLElement>("[data-step-preset]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      const name = el.dataset.stepPreset!;
+      const value = Number(el.dataset.presetValue ?? "0");
+      const input = root.querySelector<HTMLInputElement>(`[data-stepper-input="${name}"]`);
+      if (input) input.value = String(value);
+      await commitStepper(name, value);
+      renderShell();
+    });
+  });
+
+  // Quick tiles on the dashboard open the matching settings tab.
+  root.querySelectorAll<HTMLElement>("[data-open-settings]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const tab = el.dataset.openSettings as SettingsTab | undefined;
+      if (!tab) return;
+      state.aboutOpen = false;
+      state.settingsTab = tab;
+      state.configOpen = true;
+      renderShell();
+    });
+  });
 }
 
 /** Persist a stepper change; shared by the buttons and direct input. */
@@ -1347,9 +1803,37 @@ async function commitStepper(name: string, value: number): Promise<void> {
   if (!Number.isFinite(value)) return;
   const config = { ...state.info!.config } as Record<string, unknown>;
   if (name === "cpu_cores") config.cpuCores = value;
-  else if (name === "memory_mb") config.ramMb = value;
+  else if (name === "memory_mb")
+    config.ramMb = clampValue(
+      Math.round(value),
+      state.memoryLimits?.minMb ?? MEMORY_LIMITS.min,
+      state.memoryLimits?.maxMb ?? MEMORY_LIMITS.max,
+    );
   else if (name === "adb_port") config.adbPort = value;
   else if (name === "fps") config.frameRate = value;
+  else if (name === "userdata_mb") {
+    const cur = (config.storage as { userDataMb: number; cacheMb: number } | undefined) ?? {
+      userDataMb: 0,
+      cacheMb: STORAGE_LIMITS.cacheFallback,
+    };
+    config.storage = {
+      ...cur,
+      userDataMb: clampValue(
+        Math.round(value),
+        STORAGE_LIMITS.userDataMin,
+        STORAGE_LIMITS.userDataMax,
+      ),
+    };
+  } else if (name === "cache_mb") {
+    const cur = (config.storage as { userDataMb: number; cacheMb: number } | undefined) ?? {
+      userDataMb: 0,
+      cacheMb: STORAGE_LIMITS.cacheFallback,
+    };
+    config.storage = {
+      ...cur,
+      cacheMb: clampValue(Math.round(value), STORAGE_LIMITS.cacheMin, STORAGE_LIMITS.cacheMax),
+    };
+  }
   else if (name === "density") {
     const cur = config.resolution as { width: number; height: number; dpi?: number };
     config.resolution = { width: cur.width, height: cur.height, dpi: value };
@@ -1378,7 +1862,7 @@ async function commitStepper(name: string, value: number): Promise<void> {
  * Detaching on stop matters: a child window whose parent's message loop is
  * going away behaves badly.
  */
-function attachInstances(): void {
+function attachInstances(refresh = true): void {
   on("instances-new", "click", () => void startAnotherInstance());
   root.querySelectorAll<HTMLElement>("[data-instance-switch]").forEach((el) => {
     el.addEventListener("click", async () => {
@@ -1398,7 +1882,7 @@ function attachInstances(): void {
       }
     });
   });
-  void refreshInstanceList();
+  if (refresh) void refreshInstanceList();
 }
 
 function attachEmbed(): void {
@@ -1659,6 +2143,14 @@ async function boot(): Promise<void> {
       .then((location) => {
         state.dataLocation = location;
         if (state.tab === "home") renderShell();
+      })
+      .catch(() => undefined);
+    // Host-aware memory ceiling / presets (newer backend command; optional).
+    void api
+      .memoryLimits()
+      .then((limits) => {
+        state.memoryLimits = limits;
+        if (state.configOpen) renderShell();
       })
       .catch(() => undefined);
     renderShell();

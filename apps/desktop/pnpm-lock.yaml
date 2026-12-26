@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@fluentui/tokens':
+        specifier: 1.0.0-alpha.25
+        version: 1.0.0-alpha.25
       '@fluentui/web-components':
         specifier: 3.3.0
         version: 3.3.0(@microsoft/fast-element@3.1.4)(@microsoft/focusgroup-polyfill@1.6.0)

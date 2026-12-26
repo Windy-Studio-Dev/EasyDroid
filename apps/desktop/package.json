@@ -11,6 +11,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fluentui/tokens": "1.0.0-alpha.25",
     "@fluentui/web-components": "3.3.0",
     "@material/web": "2.5.0",
     "@tauri-apps/api": "^2.0.0",

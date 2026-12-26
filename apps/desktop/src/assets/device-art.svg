@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 500" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="600" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f7f9fc"/>
+      <stop offset="1" stop-color="#e9eef7"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="250" y1="70" x2="420" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#eaf1ff"/>
+      <stop offset="1" stop-color="#cfe1ff"/>
+    </linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4f8dff"/>
+      <stop offset=".55" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#1a7fd4"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#0d1627" fill-opacity=".07"/>
+    </pattern>
+  </defs>
+
+  <rect width="600" height="500" fill="url(#bg)"/>
+  <rect width="600" height="500" fill="url(#dots)" opacity=".55"/>
+  <circle cx="312" cy="244" r="192" stroke="#0d1627" stroke-opacity=".07" stroke-width="1.5"/>
+  <circle cx="312" cy="244" r="256" stroke="#0d1627" stroke-opacity=".04"/>
+
+  <!-- floating device, centred so any object-fit crop is safe -->
+  <g transform="rotate(-8 312 250)">
+    <rect x="214" y="54" width="206" height="392" rx="40" fill="#ffffff" stroke="#0d1627" stroke-opacity=".14" stroke-width="1.5"/>
+    <rect x="226" y="66" width="182" height="368" rx="31" fill="url(#screen)"/>
+    <rect x="226" y="66" width="182" height="368" rx="31" stroke="#0d1627" stroke-opacity=".08"/>
+    <rect x="279" y="80" width="76" height="18" rx="9" fill="#0d1627" fill-opacity=".12"/>
+    <g transform="translate(282 188)">
+      <rect width="72" height="72" rx="22" fill="#ffffff" stroke="#2563eb" stroke-opacity=".2"/>
+      <path d="M22 20h29M22 20v33M22 36h22M22 52h29" stroke="#2563eb" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="50" cy="52" r="4.2" fill="#2563eb"/>
+    </g>
+    <rect x="256" y="296" width="124" height="9" rx="4.5" fill="#0d1627" fill-opacity=".18"/>
+    <rect x="256" y="316" width="84" height="9" rx="4.5" fill="#0d1627" fill-opacity=".1"/>
+    <rect x="256" y="366" width="122" height="34" rx="17" fill="#ffffff" stroke="#0d1627" stroke-opacity=".1"/>
+    <rect x="270" y="379" width="94" height="8" rx="4" fill="#2563eb" fill-opacity=".5"/>
+  </g>
+</svg>

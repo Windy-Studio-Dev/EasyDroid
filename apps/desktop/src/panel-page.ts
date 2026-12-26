@@ -16,6 +16,7 @@
  */
 
 import { api, errorText } from "./api";
+import { icon } from "./icons";
 import { applyStyle, loadPrefs } from "./prefs";
 import { invoke } from "@tauri-apps/api/core";
 import type { AppInfo, KeyMapConfig, KeyMapScheme } from "./types";
@@ -97,6 +98,13 @@ async function setEditing(editing: boolean): Promise<void> {
       // The panel gets out of the way while the overlay is being edited.
       await invoke("hide_key_panel").catch(() => undefined);
     }
+    // set_overlay_mode only flips the window's click-through flag. The overlay
+    // page keeps its own mode ("play" at boot) and renders the editor only
+    // after an overlay-mode event, so notify it explicitly.
+    await invoke("notify_overlay", {
+      mode: editing ? "edit" : "play",
+      config: config() ?? null,
+    }).catch(() => undefined);
   } catch (error) {
     state.message = errorText(error);
   }
@@ -123,7 +131,7 @@ function render(): void {
     <span class="badge" title="${running ? (adbReady ? "运行中，按键已生效" : "设备未连接") : "模拟器未运行"}">
       <span class="dot ${running ? (adbReady ? "on" : "warn") : ""}"></span>
     </span>
-    <button class="icon" id="close" title="关闭">✕</button>
+    <button class="icon" id="close" title="关闭">${icon("x", 16)}</button>
   </div>
 
   <div class="panel-body">

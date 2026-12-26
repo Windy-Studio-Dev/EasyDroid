@@ -150,6 +150,19 @@ export interface AppConfig {
   androidApi: number;
 }
 
+/**
+ * Host-aware guest memory range from the `memory_limits` command. `maxMb` is
+ * capped at 75% of physical RAM by the backend; presets above it are removed.
+ */
+export interface MemoryLimits {
+  minMb: number;
+  maxMb: number;
+  stepMb: number;
+  defaultMb: number;
+  presetsMb: number[];
+  hostPhysicalMb: number | null;
+}
+
 export interface EmulatorStatus {
   running: boolean;
   pid: number | null;

@@ -17,6 +17,7 @@ import type {
   EmbedResult,
   ReportPayload,
   StartResult,
+  MemoryLimits,
 } from "./types";
 
 export function isTauri(): boolean {
@@ -25,6 +26,7 @@ export function isTauri(): boolean {
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
+  memoryLimits: () => invoke<MemoryLimits>("memory_limits"),
   refreshEnvironment: () => invoke<AppInfo>("refresh_environment"),
   checkVirtualization: () => invoke<VirtualizationStatus>("check_virtualization"),
   enableVirtualization: () => invoke<VirtualizationStatus>("enable_virtualization"),
