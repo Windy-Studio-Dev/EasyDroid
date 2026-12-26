@@ -865,7 +865,7 @@ pub fn build_crosvm_launch_spec(
         // int 3 for both dpiX and dpiY; int 0 is unused, int 4 is ignored and
         // the HWC refresh rate is hard-coded to 160 in the guest source.
         format!(
-            "panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:w androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0 androidboot.easydisplay=0,{width},{height},{dpi},{dpi} androidboot.easydisplaydpi={dpi}"
+            "kfence.sample_interval=0 panic=-1 console=ttyS0 earlycon=uart8250,io,0x3f8 console=ttyS0,115200n8 loglevel=3 androidboot.verbose=1 androidboot.hardware=ranchu androidboot.selinux=permissive androidboot.console=ttyS0 androidboot.logcat=*:w androidboot.hardwareegl=emulation androidboot.qemu.gltransport.name=virtio-gpu-asg virtio_gpu.virglhack=0 androidboot.easydisplay=0,{width},{height},{dpi},{dpi} androidboot.easydisplaydpi={dpi}"
         ),
         "--serial".into(),
         format!("type=namedpipe,path={console_pipe},console,earlycon"),
