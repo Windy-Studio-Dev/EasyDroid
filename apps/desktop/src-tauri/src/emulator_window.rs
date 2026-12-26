@@ -60,6 +60,15 @@ mod imp {
         fn SetParent(child: Hwnd, parent: Hwnd) -> Hwnd;
         fn MoveWindow(hwnd: Hwnd, x: i32, y: i32, w: i32, h: i32, repaint: Bool) -> Bool;
         fn ShowWindow(hwnd: Hwnd, cmd: i32) -> Bool;
+        fn SetWindowPos(
+            hwnd: Hwnd,
+            after: Hwnd,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            flags: u32,
+        ) -> Bool;
         fn GetWindowLongW(hwnd: Hwnd, index: i32) -> i32;
         fn SetWindowLongW(hwnd: Hwnd, index: i32, value: i32) -> i32;
         fn GetDesktopWindow() -> Hwnd;
@@ -87,6 +96,10 @@ mod imp {
     const WS_MAXIMIZEBOX: i32 = 0x0001_0000;
     const SW_SHOW: i32 = 5;
     const SW_HIDE: i32 = 0;
+    const HWND_TOP: Hwnd = 0;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
     /// The crosvm window currently reparented into the app, or 0.
@@ -309,6 +322,19 @@ mod imp {
         }
         unsafe {
             ShowWindow(child, if visible { SW_SHOW } else { SW_HIDE });
+            if visible {
+                // Put the guest pane above the WebView2 child window; otherwise
+                // it stays behind the page and the screen looks blank.
+                SetWindowPos(
+                    child,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
         }
         Ok(())
     }

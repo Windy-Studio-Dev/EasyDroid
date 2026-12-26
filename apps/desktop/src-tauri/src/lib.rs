@@ -123,6 +123,7 @@ pub fn run() {
             commands::inject_key,
             commands::inject_gesture,
             commands::adb_ready,
+            commands::adb_connect,
             commands::remove_plugin,
             commands::read_text_file,
             commands::open_path,

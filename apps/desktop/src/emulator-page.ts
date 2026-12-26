@@ -25,11 +25,6 @@ interface BootProgress {
   stage: string;
 }
 
-interface EmulatorStatus {
-  running: boolean;
-  pid: number | null;
-}
-
 const STAGES: Record<string, string> = {
   vm: "启动虚拟机…",
   adb: "ADB 已连接，系统服务启动中…",
@@ -82,6 +77,9 @@ function render(): void {
         <span>Android 12 · 模拟器</span>
       </div>
       <div class="em-actions">
+        <button type="button" class="em-btn" id="em-back" title="返回 (Esc)">返回</button>
+        <button type="button" class="em-btn" id="em-home" title="主页 (F1)">主页</button>
+        <button type="button" class="em-btn" id="em-recents" title="最近任务 (F2)">多任务</button>
         <button type="button" class="em-btn" id="em-keymap">按键映射</button>
         <button type="button" class="em-btn" id="em-fit">适配窗口</button>
         <button type="button" class="em-btn" id="em-detach">弹出到桌面</button>
@@ -108,6 +106,12 @@ function paint(): void {
 }
 
 function bind(): void {
+  const nav = (keycode: string) => {
+    void invoke("inject_key", { keycode }).catch((error) => toast(String(error)));
+  };
+  document.getElementById("em-back")?.addEventListener("click", () => nav("KEYCODE_BACK"));
+  document.getElementById("em-home")?.addEventListener("click", () => nav("KEYCODE_HOME"));
+  document.getElementById("em-recents")?.addEventListener("click", () => nav("KEYCODE_APP_SWITCH"));
   document.getElementById("em-keymap")?.addEventListener("click", () => {
     void invoke("show_key_panel").catch((error) => toast(String(error)));
   });
@@ -146,6 +150,7 @@ async function finishBoot(): Promise<void> {
   } catch {
     /* older backends always show the pane */
   }
+  window.setInterval(() => void invoke("adb_connect").catch(() => undefined), 10_000);
   const surface = document.getElementById("em-surface");
   if (surface) surface.innerHTML = "";
 }
@@ -154,6 +159,8 @@ async function pollBoot(): Promise<void> {
   const startedAt = Date.now();
   while (booting) {
     try {
+      // adb only sees the guest after `adb connect` on the slirp-forwarded port.
+      await invoke("adb_connect").catch(() => undefined);
       const progress = await invoke<BootProgress>("boot_progress");
       if (progress.percent > percent) percent = progress.percent;
       if (progress.stage) stage = progress.stage;
@@ -174,16 +181,11 @@ async function start(): Promise<void> {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
 
-  let pid: number | undefined;
+  // Do NOT pass the crosvm main pid: the visible CROSVM window belongs to
+  // crosvm's GPU child process, so a pid filter would never match it (that is
+  // why the guest window stayed a separate top-level window before).
   try {
-    const status = await invoke<EmulatorStatus>("emulator_status");
-    pid = status.pid ?? undefined;
-  } catch {
-    /* embed_emulator_window can still find the only crosvm window */
-  }
-
-  try {
-    await invoke("embed_emulator_window", { top: toolbarHeight(), pid, hidden: true });
+    await invoke("embed_emulator_window", { top: toolbarHeight(), hidden: true });
     embedded = true;
   } catch (error) {
     toast(`无法嵌入 crosvm 窗口：${String(error)}`);

@@ -227,6 +227,31 @@ pub struct AdbReady {
     pub message: String,
 }
 
+/// `adb connect 127.0.0.1:<adbPort>`. The crosvm guest's adbd listens on the
+/// slirp-forwarded port; without this adb never lists the device.
+#[tauri::command]
+pub fn adb_connect(state: State<'_, AppState>) -> Result<String, String> {
+    let config = state.config()?;
+    let adb = resolve_adb().ok_or_else(|| "adb was not found".to_string())?;
+    let serial = easydroid_core::adb_serial(&config, &adb);
+    let mut command = std::process::Command::new(&adb);
+    command.args(["connect", &serial]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command.output().map_err(|error| error.to_string())?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let text = if stdout.is_empty() {
+        String::from_utf8_lossy(&output.stderr).trim().to_string()
+    } else {
+        stdout
+    };
+    Ok(text)
+}
+
 #[tauri::command]
 pub fn adb_ready(state: State<'_, AppState>) -> AdbReady {
     let config = match state.config() {
@@ -2214,13 +2239,19 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
             state.hotkeys.set_adb_ready(false);
         }
         }
+    } else if config.adb_enabled && resolve_adb().is_some() {
+        // crosvm: adbd is reachable on the slirp-forwarded port once Android
+        // has booted. Input goes through adb (`input keyevent/tap …`); the
+        // guest console pipe never delivered input reliably.
+        let adb = resolve_adb().expect("resolve_adb was checked above");
+        let serial = easydroid_core::adb_serial(&config, &adb);
+        let mut injector = easydroid_core::AdbInput::new();
+        injector.set_target(adb, serial);
+        state.set_input(Box::new(injector))?;
+        state.hotkeys.set_adb_ready(true);
+        let _ = state.hotkeys.start(Arc::clone(&state.input));
     } else {
-        // crosvm: no adb/QMP.  On Windows `--input path=` is a Linux-only FIFO
-        // feature (platform_create_input_event_config ignores `path`), so the
-        // key-mapping overlay had no input path at all.  crosvm's console
-        // serial is a named pipe (`--serial type=namedpipe,...,console`) and
-        // Android runs a console shell on /dev/console: type `input ...` into
-        // it, the same way the harness console daemon does.
+        // adb disabled or adb.exe missing: fall back to the guest console pipe.
         let pipe = format!(r"\\.\pipe\easydroid-console-{instance}");
         state.set_input(Box::new(crate::crosvm_input::ConsoleInput::new(pipe)))?;
         state.hotkeys.set_adb_ready(true);

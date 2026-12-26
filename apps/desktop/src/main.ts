@@ -685,6 +685,29 @@ function settingsTabContent(tab: SettingsTab): string {
             dashboardStepper("density", cfg.resolution.dpi ?? 320, 120, 640, 20, "dpi"),
           ),
         t("settings.applyNote"),
+      )}
+      ${settingsGroup(
+        t("settings.adbGroup"),
+        settingRow(
+          "terminal",
+          t("config.adbEnabled"),
+          t("config.adbEnabledHint"),
+          uiSegments(
+            "adb_enabled",
+            [
+              { value: "on", label: t("settings.toggleOn") },
+              { value: "off", label: t("settings.toggleOff") },
+            ],
+            cfg.adbEnabled ? "on" : "off",
+          ),
+        ) +
+          settingRow(
+            "sliders",
+            t("config.adbPort"),
+            t("settings.adbHint"),
+            dashboardStepper("adb_port", cfg.adbPort ?? 5555, 5555, 5655, 1, "port"),
+          ),
+        t("settings.applyNote"),
       )}`;
   }
   if (tab === "storage") {

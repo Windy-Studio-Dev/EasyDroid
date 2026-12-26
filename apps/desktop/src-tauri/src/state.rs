@@ -119,6 +119,10 @@ impl AppState {
             )),
         }
 
+        // Old configs have an empty "default" key scheme: give it the
+        // Esc→Back / F1→Home / F2→Recents defaults so there is a way out.
+        config.key_map.ensure_nav_defaults();
+
         if !config_exists {
             if let Err(error) = write_config_file(&config_path, &config) {
                 warnings.push(format!(

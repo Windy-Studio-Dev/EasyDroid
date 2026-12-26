@@ -496,10 +496,27 @@ impl Default for KeyMapScheme {
         Self {
             id: "default".into(),
             name: "默认方案".into(),
-            bindings: Vec::new(),
+            bindings: default_nav_bindings(),
             custom: false,
         }
     }
+}
+
+/// The three Android navigation keys every default layout must offer —
+/// without them the emulator is a dead end (Esc is the MuMu default for Back).
+fn default_nav_bindings() -> Vec<KeyBinding> {
+    let make = |id: &str, key: &str, keycode: &str| KeyBinding {
+        id: id.into(),
+        key: key.into(),
+        kind: KeyKind::SystemKey,
+        keycode: keycode.into(),
+        ..Default::default()
+    };
+    vec![
+        make("default-esc-back", "Escape", "KEYCODE_BACK"),
+        make("default-f1-home", "F1", "KEYCODE_HOME"),
+        make("default-f2-recents", "F2", "KEYCODE_APP_SWITCH"),
+    ]
 }
 
 /// Which input device a scheme is edited for — MuMu has 键鼠 / 手柄 tabs.
@@ -546,6 +563,17 @@ impl Default for KeyMapConfig {
 }
 
 impl KeyMapConfig {
+    /// Fill the shipped default scheme with the navigation keys when it is
+    /// still empty. Configs written before the default layout existed have
+    /// `bindings: []`, which left no key able to send Back/Home/Recents.
+    pub fn ensure_nav_defaults(&mut self) {
+        for scheme in &mut self.schemes {
+            if scheme.id == "default" && !scheme.custom && scheme.bindings.is_empty() {
+                scheme.bindings = default_nav_bindings();
+            }
+        }
+    }
+
     pub fn active_scheme(&self) -> Option<&KeyMapScheme> {
         self.schemes
             .iter()
