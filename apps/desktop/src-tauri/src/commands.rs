@@ -516,14 +516,23 @@ pub async fn embed_emulator_window(
     window: tauri::Window,
     top: Option<i32>,
     pid: Option<u32>,
+    hidden: Option<bool>,
 ) -> Result<crate::emulator_window::EmbedResult, String> {
     let hwnd = emulator_parent_hwnd(&window)?;
     let top = top.unwrap_or(56).max(0);
+    let hidden = hidden.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
         let mut last = "no emulator window found; start the emulator first".to_string();
         for _ in 0..40 {
             match crate::emulator_window::attach_pid(hwnd, top, pid) {
-                Ok(result) => return Ok(result),
+                Ok(result) => {
+                    if hidden {
+                        // Keep the freshly embedded pane invisible while the
+                        // boot progress screen is on top of it.
+                        let _ = crate::emulator_window::set_visible(false);
+                    }
+                    return Ok(result);
+                }
                 Err(error) => {
                     if !error.contains("no emulator window") {
                         return Err(error);
@@ -671,6 +680,32 @@ pub fn stop_emulator(state: State<'_, AppState>) -> Result<EmulatorStatus, Strin
 #[tauri::command]
 pub fn emulator_status(state: State<'_, AppState>) -> Result<EmulatorStatus, String> {
     state.emulator_status()
+}
+
+/// Boot progress while the guest is still starting (for the boot screen).
+///
+/// `stage` is a stable code ("vm", "adb", "services", "launcher", "desktop",
+/// "done") that the UI turns into localised text. The boot script in the
+/// vendor image writes its milestones to /dev/kmsg, which the serial logcat
+/// log captures, so no adb round-trip is needed.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootProgress {
+    pub running: bool,
+    pub done: bool,
+    pub percent: u8,
+    pub stage: String,
+}
+
+#[tauri::command]
+pub fn boot_progress(state: State<'_, AppState>) -> BootProgress {
+    boot_progress_impl(state.inner())
+}
+
+/// Show or hide the embedded guest window (kept hidden until boot completes).
+#[tauri::command]
+pub fn set_emulator_visible(visible: bool) -> Result<(), String> {
+    crate::emulator_window::set_visible(visible)
 }
 
 /// Start a second (or later) emulator instance. The default instance keeps
@@ -2285,6 +2320,68 @@ fn stop_emulator_impl(state: &AppState) -> Result<EmulatorStatus, String> {
         Ok(()) => Ok(emulator.status()),
         Err(CoreError::NotRunning) => Ok(emulator.status()),
         Err(error) => Err(error.to_string()),
+    }
+}
+
+fn boot_progress_impl(state: &AppState) -> BootProgress {
+    let (running, path) = match state.emulator() {
+        Ok(mut emulator) => {
+            let status = emulator.status();
+            (status.running, status.serial_log_path)
+        }
+        Err(_) => (false, None),
+    };
+    if !running {
+        return BootProgress {
+            running: false,
+            done: false,
+            percent: 0,
+            stage: String::new(),
+        };
+    }
+    let path = path.or_else(|| latest_log_file(&state.paths.logs_dir(), "serial"));
+    let mut percent = 5u8;
+    let mut stage = "vm".to_string();
+    let mut done = false;
+    if let Some(path) = path {
+        if let Ok(mut file) = File::open(&path) {
+            let total = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+            let window = 1_500_000u64;
+            let start = total.saturating_sub(window);
+            if start > 0 {
+                let _ = file.seek(SeekFrom::Start(start));
+            }
+            let mut buffer = Vec::with_capacity(1_600_000);
+            let _ = file.read_to_end(&mut buffer);
+            let text = String::from_utf8_lossy(&buffer);
+            if text.contains("EASYDROID adbprop=") {
+                percent = 45;
+                stage = "adb".to_string();
+            }
+            if text.contains("EASYDROID hidden_api_policy=") {
+                percent = 65;
+                stage = "services".to_string();
+            }
+            if text.contains("EASYDROID launcher drawn") {
+                percent = 85;
+                stage = "launcher".to_string();
+            }
+            if text.contains("EASYDROID focus=") {
+                percent = 95;
+                stage = "desktop".to_string();
+            }
+            if text.contains("EASYDROID dnsok=") {
+                percent = 100;
+                stage = "done".to_string();
+                done = true;
+            }
+        }
+    }
+    BootProgress {
+        running: true,
+        done,
+        percent,
+        stage,
     }
 }
 

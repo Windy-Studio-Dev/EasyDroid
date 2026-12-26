@@ -106,6 +106,8 @@ pub fn run() {
             commands::open_url,
             commands::attach_emulator_window,
             commands::embed_emulator_window,
+            commands::set_emulator_visible,
+            commands::boot_progress,
             commands::resize_emulator_window,
             commands::emulator_embedded_state,
             commands::detach_emulator_window,

@@ -86,6 +86,7 @@ mod imp {
     const WS_MINIMIZEBOX: i32 = 0x0002_0000;
     const WS_MAXIMIZEBOX: i32 = 0x0001_0000;
     const SW_SHOW: i32 = 5;
+    const SW_HIDE: i32 = 0;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
     /// The crosvm window currently reparented into the app, or 0.
@@ -295,6 +296,22 @@ mod imp {
     pub fn is_embedded() -> bool {
         EMBEDDED_CHILD.load(Ordering::SeqCst) != 0
     }
+
+    /// Hide or show the embedded child window without detaching it.
+    ///
+    /// The app keeps the crosvm pane hidden while Android boots and shows a
+    /// progress screen in the webview; the pane is revealed once the guest
+    /// boot script reports the launcher is ready.
+    pub fn set_visible(visible: bool) -> Result<(), String> {
+        let child = EMBEDDED_CHILD.load(Ordering::SeqCst);
+        if child == 0 {
+            return Ok(());
+        }
+        unsafe {
+            ShowWindow(child, if visible { SW_SHOW } else { SW_HIDE });
+        }
+        Ok(())
+    }
 }
 
 #[cfg(not(windows))]
@@ -320,6 +337,9 @@ mod imp {
     }
     pub fn is_embedded() -> bool {
         false
+    }
+    pub fn set_visible(_visible: bool) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -351,4 +371,9 @@ pub fn resize(parent: isize, top: i32) -> Result<EmbedResult, String> {
 /// Whether an emulator window is currently embedded.
 pub fn is_embedded() -> bool {
     imp::is_embedded()
+}
+
+/// Show or hide the embedded emulator window without detaching it.
+pub fn set_visible(visible: bool) -> Result<(), String> {
+    imp::set_visible(visible)
 }

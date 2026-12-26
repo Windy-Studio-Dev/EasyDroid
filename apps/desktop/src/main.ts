@@ -74,6 +74,10 @@ const state = {
   update: null as UpdateInfo | null,
   embedded: false,
   embedBusy: false,
+  booting: false,
+  bootDone: false,
+  bootPct: 5,
+  bootStage: "vm",
   instances: [] as import("./types").InstanceInfo[],
   currentInstance: "default",
 };
@@ -430,10 +434,48 @@ function emulatorShell(): string {
       </div>
     </header>
     <div id="emulator-surface" class="emulator-surface ed-emulator-surface">
-      <div class="emulator-placeholder">
+      ${
+        state.booting && !state.bootDone
+          ? bootScreen()
+          : `<div class="emulator-placeholder">
         ${icon("monitor", 34)}
         <span>${esc(t("emulator.title"))}</span>
+      </div>`
+      }
+    </div>
+  </div>`;
+}
+
+/** Stage code (from the boot script) → localised label. */
+function bootStageLabel(stage: string): string {
+  switch (stage) {
+    case "adb":
+      return t("boot.stageAdb");
+    case "services":
+      return t("boot.stageServices");
+    case "launcher":
+      return t("boot.stageLauncher");
+    case "desktop":
+      return t("boot.stageDesktop");
+    case "done":
+      return t("boot.stageDone");
+    default:
+      return t("boot.stageVm");
+  }
+}
+
+/** Boot progress screen shown in the emulator surface until Android is up. */
+function bootScreen(): string {
+  return `
+  <div class="ed-boot" id="boot-screen">
+    <div class="ed-boot__inner">
+      <div class="ed-boot__mark">${brandMark()}</div>
+      <h2 class="ed-boot__title">${esc(t("boot.title"))}</h2>
+      <p class="ed-boot__stage" id="boot-stage">${esc(bootStageLabel(state.bootStage))}</p>
+      <div class="ed-boot__bar" id="boot-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.bootPct}">
+        <i id="boot-fill" style="width:${state.bootPct}%"></i>
       </div>
+      <div class="ed-boot__meta"><span id="boot-pct">${state.bootPct}%</span><span>${esc(t("boot.hint"))}</span></div>
     </div>
   </div>`;
 }
@@ -958,10 +1000,22 @@ function attachDevices(): void {
         );
       }
       toast(t("devices.started"), "success");
-      // crosvm first: put the guest straight into the app. Only the QEMU
-      // fallback (no crosvm window to embed) needs the legacy display overlay.
+      // Embed the crosvm window into the app right away, but keep it hidden
+      // behind the boot progress screen until the boot script says the
+      // launcher is drawn. Only the QEMU fallback (no crosvm window to embed)
+      // keeps using the legacy display overlay.
+      state.booting = true;
+      state.bootDone = false;
+      state.bootPct = 5;
+      state.bootStage = "vm";
       void (async () => {
-        if (!(await embedEmulator(false))) await openDisplay();
+        if (!(await embedEmulator(false, undefined, true))) {
+          state.booting = false;
+          renderShell();
+          await openDisplay();
+          return;
+        }
+        pollBootProgress();
       })();
     } catch (error) {
       // The host returns QEMU's own error text when it exits immediately.
@@ -979,6 +1033,8 @@ function attachDevices(): void {
     try {
       await api.detachEmulatorWindow().catch(() => undefined);
       state.embedded = false;
+      state.booting = false;
+      state.bootDone = false;
       await api.closeDisplay().catch(() => undefined);
       await api.stopEmulator();
       state.startedAt = null;
@@ -1440,6 +1496,8 @@ async function checkForCrash(): Promise<void> {
     // overlay covering the crash toast / device page.
     if (state.embedded) {
       state.embedded = false;
+      state.booting = false;
+      state.bootDone = false;
       await api.detachEmulatorWindow().catch(() => undefined);
       await api.closeDisplay().catch(() => undefined);
     }
@@ -1803,7 +1861,7 @@ function emulatorToolbarTop(): number {
  * `showError` is false for the automatic path after Start: a QEMU build (or a
  * slow window) should fall back to the ordinary UI without a scary toast.
  */
-async function embedEmulator(showError: boolean, targetPid?: number): Promise<boolean> {
+async function embedEmulator(showError: boolean, targetPid?: number, hidden = false): Promise<boolean> {
   if (state.embedBusy) return state.embedded;
   state.embedBusy = true;
   state.embedded = true;
@@ -1818,7 +1876,7 @@ async function embedEmulator(showError: boolean, targetPid?: number): Promise<bo
       : state.instances.find((instance) => instance.id === state.currentInstance)?.pid ??
         undefined);
   try {
-    const result = await api.embedEmulatorWindow(top, pid);
+    const result = await api.embedEmulatorWindow(top, pid, hidden);
     if (showError) {
       toast(t("devices.embedOk", { w: result.width, h: result.height }), "success");
     }
@@ -1831,6 +1889,60 @@ async function embedEmulator(showError: boolean, targetPid?: number): Promise<bo
   } finally {
     state.embedBusy = false;
   }
+}
+
+let bootTimer = 0;
+
+function paintBootProgress(): void {
+  const fill = byId<HTMLElement>("boot-fill");
+  if (fill) fill.style.width = `${state.bootPct}%`;
+  const pct = byId<HTMLElement>("boot-pct");
+  if (pct) pct.textContent = `${state.bootPct}%`;
+  const stage = byId<HTMLElement>("boot-stage");
+  if (stage) stage.textContent = bootStageLabel(state.bootStage);
+  const bar = byId<HTMLElement>("boot-bar");
+  if (bar) bar.setAttribute("aria-valuenow", String(state.bootPct));
+}
+
+/** Reveal the embedded guest window and remove the boot progress screen. */
+function finishBoot(): void {
+  window.clearTimeout(bootTimer);
+  if (!state.booting && state.bootDone) return;
+  state.booting = false;
+  state.bootDone = true;
+  state.bootPct = 100;
+  void api.setEmulatorVisible(true).catch(() => undefined);
+  renderShell();
+}
+
+/**
+ * Poll `boot_progress` (guest boot-script milestones in the serial log) and
+ * repaint the progress bar until Android reports the launcher is ready.
+ * Times out (and reveals the screen anyway) after 4 minutes.
+ */
+async function pollBootProgress(): Promise<void> {
+  const startedAt = Date.now();
+  const tick = async (): Promise<void> => {
+    if (!state.embedded || !state.booting) return;
+    try {
+      const progress = await api.bootProgress();
+      if (progress.percent > state.bootPct) state.bootPct = progress.percent;
+      if (progress.stage) state.bootStage = progress.stage;
+      paintBootProgress();
+      if (progress.done) {
+        finishBoot();
+        return;
+      }
+    } catch {
+      // Older backends have no boot_progress command; fall through to timeout.
+    }
+    if (Date.now() - startedAt > 240_000) {
+      finishBoot();
+      return;
+    }
+    bootTimer = window.setTimeout(() => void tick(), 800);
+  };
+  void tick();
 }
 
 function ensureEmbedResizeListener(): void {
@@ -1877,6 +1989,8 @@ function attachEmulatorShell(): void {
       toast(errorText(error), "error");
     } finally {
       state.embedded = false;
+      state.booting = false;
+      state.bootDone = false;
       renderShell();
     }
   });

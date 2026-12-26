@@ -170,6 +170,15 @@ export interface EmulatorStatus {
   serialLogPath: string | null;
 }
 
+/** Progress reported by the guest boot script while Android is starting. */
+export interface BootProgress {
+  running: boolean;
+  done: boolean;
+  percent: number;
+  /** vm | adb | services | launcher | desktop | done */
+  stage: string;
+}
+
 export interface StartResult {
   pid: number;
   command: string;

@@ -18,6 +18,7 @@ import type {
   ReportPayload,
   StartResult,
   MemoryLimits,
+  BootProgress,
 } from "./types";
 
 export function isTauri(): boolean {
@@ -35,8 +36,13 @@ export const api = {
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   attachEmulatorWindow: (pid?: number) =>
     invoke<EmbedResult>("attach_emulator_window", { pid }),
-  embedEmulatorWindow: (top = 56, pid?: number) =>
-    invoke<EmbedResult>("embed_emulator_window", { top, pid }),
+  embedEmulatorWindow: (top = 56, pid?: number, hidden = false) =>
+    invoke<EmbedResult>("embed_emulator_window", { top, pid, hidden }),
+  /** Show or hide the embedded guest window without detaching it. */
+  setEmulatorVisible: (visible: boolean) =>
+    invoke<void>("set_emulator_visible", { visible }),
+  /** Boot progress from the guest boot-script milestones. */
+  bootProgress: () => invoke<BootProgress>("boot_progress"),
   resizeEmulatorWindow: (top = 56) =>
     invoke<EmbedResult>("resize_emulator_window", { top }),
   emulatorEmbeddedState: () => invoke<boolean>("emulator_embedded_state"),
