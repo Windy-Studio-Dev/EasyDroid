@@ -110,6 +110,7 @@ pub fn run() {
             commands::detach_emulator_window,
             commands::list_keymap_presets,
             commands::memory_presets,
+            commands::memory_limits,
             commands::list_launchable_apps,
             commands::launch_app_window,
             commands::analyze_report,

@@ -130,33 +130,126 @@ impl Resolution {
 
 /// Guest RAM presets (MiB) offered by the crosvm backend, lightest first.
 ///
-/// crosvm's guest memory is host-backed, so on a 16 GB Windows host a 4 GB
-/// guest leaves little headroom once gfxstream/GPU buffers and the desktop app
-/// are accounted for. The UI should offer exactly these values; the existing
-/// `ramMb` setting stays the single stored value so old config files still
-/// load. Values between [`CROSVM_MIN_MEMORY_MB`] and the lightest preset
-/// (currently 1024 and 1536) are still accepted by the launch spec for
-/// experiments, but are deliberately not offered in the UI until validated.
+/// `ramMb` stays the single stored value. The settings stepper offers any
+/// value in [`CROSVM_MIN_MEMORY_MB`]..=[`CROSVM_MAX_MEMORY_MB`] in
+/// [`CROSVM_MEMORY_STEP_MB`] steps (1024..16384, step 512); this list is the
+/// convenience preset row and matches `apps/desktop/src/limits.ts`
+/// (`[2048, 4096, 8192, 16384]`). The `memory_limits` / `memory_presets`
+/// commands filter it against the host ceiling.
 ///
-/// Measured 2026-12-25 at 2048 MiB (hardware-Vulkan run, warm userdata): the
-/// guest reached Lawnchair focus and still had 1262 MiB available with
-/// swap_in = swap_out = 0, and no lmkd kill or kernel OOM was logged (see
-/// `D:\crosvm-exp\memtest-lowmem\REPORT-lowmem.md`). The RenderThread SEGVs in
-/// that run also occur at 4096: they are the guest-Vulkan ASG-ring bug, not
-/// memory pressure. 2048 has not been re-measured with the current default
-/// renderer (guest GLES + host ANGLE, `EASYDROID_POST_MODE=blit`), which does
-/// not use that ASG path.
+/// History (why the old ceiling was 4096): until 2026-12-26 the crosvm path
+/// clamped `-m` to 1024..4096 while the UI stepper offered up to 16384, so
+/// "4096+" silently did nothing. The 4096 ceiling came from the 12-25
+/// guest-Vulkan experiments, where 4096 showed RenderThread `SEGV_ACCERR`.
+/// That was the gfxstream ASG-ring bug, fixed on 12-26 and no longer on the
+/// default path: the default renderer is guest GLES + host ANGLE with
+/// `EASYDROID_POST_MODE=blit`, where all 12-26 harness runs used `-m 3072`
+/// and reached Lawnchair (3072 is the largest amount booted end-to-end with
+/// that default so far). 2048 reached Launcher on 12-25 with no lmkd kill or
+/// kernel OOM, but has not been re-measured with the current renderer, and
+/// 4096..16384 has not been re-validated on a VM yet. The default is 4096
+/// because the old reason to stay at 3072 was the guest-Vulkan crash, which
+/// is fixed and off by default; a 4096 boot on the current renderer is the
+/// first thing the next VM slot should confirm.
+///
+/// crosvm guest memory is host-backed, so the host gets a say: the commands
+/// layer caps `ramMb` at [`crosvm_memory_limit_mb`] = 75% of physical RAM
+/// (rounded down to the 512 MiB step, never above 16384). On the 16 GB
+/// development host that is 11776 MiB. `build_crosvm_launch_spec` keeps only
+/// the static clamp so its unit tests do not depend on the test machine.
 ///
 /// Do not add zram as a low-memory safety net: enabling it panics the 5.10
 /// guest kernel in `do_swap_page` under crosvm (`docs/graphics-stack.md`), and
 /// the shared vendor init.rc already has `swapon_all` removed. For host-side
 /// relief, the experimental `EASYDROID_CROSVM_INIT_MEM_MB` balloon switch in
 /// `emulator.rs` boots with less usable RAM while keeping `-m` as the ceiling.
-pub const CROSVM_MEMORY_PRESETS_MB: [u32; 3] = [2048, 3072, 4096];
+pub const CROSVM_MEMORY_PRESETS_MB: [u32; 4] = [2048, 4096, 8192, 16384];
 
-/// Smallest and largest guest RAM (MiB) the crosvm launch spec will pass.
+/// Smallest and largest guest RAM (MiB) the crosvm backend accepts.
 pub const CROSVM_MIN_MEMORY_MB: u32 = 1024;
-pub const CROSVM_MAX_MEMORY_MB: u32 = CROSVM_MEMORY_PRESETS_MB[CROSVM_MEMORY_PRESETS_MB.len() - 1];
+pub const CROSVM_MAX_MEMORY_MB: u32 = 16384;
+/// Step of the settings stepper; also the granularity of the host ceiling.
+pub const CROSVM_MEMORY_STEP_MB: u32 = 512;
+/// Default guest RAM (MiB) for a fresh configuration.
+pub const CROSVM_DEFAULT_MEMORY_MB: u32 = 4096;
+
+/// Largest guest RAM (MiB) this host should give crosvm, from physical RAM.
+///
+/// crosvm's guest RAM is host-backed, so the guest's touched pages are host
+/// pages: handing 16 GiB to a 16 GiB laptop would swap immediately. Cap at
+/// 75% of physical RAM, rounded down to [`CROSVM_MEMORY_STEP_MB`], and never
+/// below [`CROSVM_MIN_MEMORY_MB`]. `None` (probe failed) falls back to the
+/// static [`CROSVM_MAX_MEMORY_MB`] ceiling.
+pub fn crosvm_memory_limit_mb(host_physical_mb: Option<u64>) -> u32 {
+    match host_physical_mb {
+        Some(host) if host > 0 => {
+            let budget = host.saturating_mul(3) / 4;
+            let stepped = (budget / u64::from(CROSVM_MEMORY_STEP_MB)).saturating_mul(u64::from(CROSVM_MEMORY_STEP_MB));
+            (stepped as u32).clamp(CROSVM_MIN_MEMORY_MB, CROSVM_MAX_MEMORY_MB)
+        }
+        _ => CROSVM_MAX_MEMORY_MB,
+    }
+}
+
+/// Default guest RAM for this host: [`CROSVM_DEFAULT_MEMORY_MB`] unless the
+/// host ceiling is lower.
+pub fn crosvm_default_memory_mb(host_physical_mb: Option<u64>) -> u32 {
+    CROSVM_DEFAULT_MEMORY_MB
+        .min(crosvm_memory_limit_mb(host_physical_mb))
+        .max(CROSVM_MIN_MEMORY_MB)
+}
+
+/// Total physical RAM in MiB, or `None` when it cannot be probed.
+///
+/// Windows: `GlobalMemoryStatusEx` via kernel32 (no extra crate). Other
+/// platforms: `/proc/meminfo` when present.
+#[cfg(windows)]
+pub fn host_physical_memory_mb() -> Option<u64> {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        memory_load: 0,
+        total_phys: 0,
+        avail_phys: 0,
+        total_page_file: 0,
+        avail_page_file: 0,
+        total_virtual: 0,
+        avail_virtual: 0,
+        avail_extended_virtual: 0,
+    };
+    // SAFETY: `status` is a live, correctly sized MEMORYSTATUSEX; the API only
+    // writes into it and does not retain the pointer.
+    let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+    (ok != 0 && status.total_phys > 0).then(|| status.total_phys / (1024 * 1024))
+}
+
+#[cfg(not(windows))]
+pub fn host_physical_memory_mb() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb: u64 = text
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    Some(kb / 1024)
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
@@ -274,13 +367,15 @@ impl StorageConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            // 3072 MiB is the lowest value verified end-to-end on a VM so far
-            // (2026-12-26, hardware Vulkan at the time: Launcher focus OK, 0
-            // RenderThread SEGV; 4096 showed 8 SEGV_ACCERR in that setup).
-            // 2048 also reached Launcher but has not been re-run with the
-            // current default renderer (guest GLES + host ANGLE), so the
-            // default stays at 3072 until that low-memory run lands.
-            ram_mb: 3072,
+            // 4096 MiB. The previous 3072 default was kept only because 4096
+            // had shown RenderThread SEGV_ACCERR back when guest Vulkan was
+            // the default; that was the gfxstream ASG-ring bug, fixed on
+            // 2026-12-26, and guest Vulkan is now opt-in. The current default
+            // (guest GLES + host ANGLE + blit) has been booted end-to-end at
+            // 3072 (all 12-26 harness runs), not yet at 4096 — see the
+            // CROSVM_MEMORY_PRESETS_MB comment. The commands layer caps this
+            // at 75% of host physical RAM.
+            ram_mb: CROSVM_DEFAULT_MEMORY_MB,
             cpu_cores: 4,
             resolution: Resolution::default(),
             renderer: RendererKind::default(),
@@ -299,21 +394,32 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
-    /// Guest RAM (MiB) to pass to crosvm as `-m`.
+    /// Guest RAM (MiB) to pass to crosvm as `-m`, statically clamped to
+    /// [`CROSVM_MIN_MEMORY_MB`]..=[`CROSVM_MAX_MEMORY_MB`] (1024..16384).
     ///
-    /// The crosvm backend supports 1024..4096 MiB; values outside it (the
-    /// shared config still accepts up to 64 GiB for QEMU) are clamped instead
-    /// of rejected, matching the previous behaviour for values above 4096.
-    /// The settings UI offers [`CROSVM_MEMORY_PRESETS_MB`] (2048/3072/4096).
+    /// `build_crosvm_launch_spec` uses this. It deliberately does NOT probe
+    /// host RAM: the launch-spec unit tests must not depend on the machine
+    /// running them. The Tauri commands apply the host ceiling with
+    /// [`Self::crosvm_memory_mb_for_host`] before building the spec.
     pub fn crosvm_memory_mb(&self) -> u32 {
         self.ram_mb
             .clamp(CROSVM_MIN_MEMORY_MB, CROSVM_MAX_MEMORY_MB)
     }
 
+    /// Guest RAM (MiB) after also honouring the host's physical-memory budget
+    /// (75% of total, rounded down to the 512 MiB step, max 16384).
+    pub fn crosvm_memory_mb_for_host(&self, host_physical_mb: Option<u64>) -> u32 {
+        self.ram_mb
+            .clamp(CROSVM_MIN_MEMORY_MB, crosvm_memory_limit_mb(host_physical_mb))
+    }
+
     pub fn validate(&self) -> CoreResult<()> {
-        if !(1024..=65536).contains(&self.ram_mb) {
+        if !(CROSVM_MIN_MEMORY_MB..=CROSVM_MAX_MEMORY_MB).contains(&self.ram_mb) {
             return Err(CoreError::InvalidConfig(
-                "RAM must be between 1024 and 65536 MB".into(),
+                format!(
+                    "RAM must be between {} and {} MB (the UI stepper range; values above the host's 75% physical-memory ceiling are lowered at launch)",
+                    CROSVM_MIN_MEMORY_MB, CROSVM_MAX_MEMORY_MB
+                ),
             ));
         }
         if !(1..=64).contains(&self.cpu_cores) {
@@ -499,9 +605,11 @@ mod tests {
 
     #[test]
     fn crosvm_memory_is_clamped_to_the_preset_range() {
-        assert_eq!(CROSVM_MEMORY_PRESETS_MB, [2048, 3072, 4096]);
+        assert_eq!(CROSVM_MEMORY_PRESETS_MB, [2048, 4096, 8192, 16384]);
         assert_eq!(CROSVM_MIN_MEMORY_MB, 1024);
-        assert_eq!(CROSVM_MAX_MEMORY_MB, 4096);
+        assert_eq!(CROSVM_MAX_MEMORY_MB, 16384);
+        assert_eq!(CROSVM_MEMORY_STEP_MB, 512);
+        assert_eq!(CROSVM_DEFAULT_MEMORY_MB, 4096);
         let mut config = AppConfig::default();
         for (requested, expected) in [
             (256, 1024),
@@ -509,8 +617,12 @@ mod tests {
             (2048, 2048),
             (3072, 3072),
             (4096, 4096),
-            (6144, 4096),
-            (16384, 4096),
+            (6144, 6144),
+            (8192, 8192),
+            (12288, 12288),
+            (16384, 16384),
+            (32768, 16384),
+            (65536, 16384),
         ] {
             config.ram_mb = requested;
             assert_eq!(
@@ -519,6 +631,39 @@ mod tests {
                 "requested {requested} MiB"
             );
         }
+    }
+
+    #[test]
+    fn crosvm_memory_is_capped_at_75_percent_of_host_ram() {
+        // 16 GiB host: 75% = 12288, already on the 512 MiB step.
+        assert_eq!(crosvm_memory_limit_mb(Some(16_384)), 12_288);
+        // The dev laptop reports 16306 MiB: 75% = 12229.5 -> 11776 after step.
+        assert_eq!(crosvm_memory_limit_mb(Some(16_306)), 11_776);
+        // Small hosts drop below the static ceiling.
+        assert_eq!(crosvm_memory_limit_mb(Some(8192)), 6144);
+        assert_eq!(crosvm_memory_limit_mb(Some(4096)), 3072);
+        // Absurdly small hosts still get the 1024 floor, never zero.
+        assert_eq!(crosvm_memory_limit_mb(Some(1024)), 1024);
+        // Unknown physical RAM: keep the static ceiling.
+        assert_eq!(crosvm_memory_limit_mb(None), 16_384);
+        assert_eq!(crosvm_memory_limit_mb(Some(0)), 16_384);
+        // Default is clamped too, so a tiny host never defaults above it.
+        assert_eq!(crosvm_default_memory_mb(Some(4096)), 3072);
+        assert_eq!(crosvm_default_memory_mb(Some(16_306)), 4096);
+        assert_eq!(crosvm_default_memory_mb(None), 4096);
+
+        let mut config = AppConfig::default();
+        config.ram_mb = 16_384;
+        assert_eq!(config.crosvm_memory_mb_for_host(Some(16_306)), 11_776);
+        assert_eq!(config.crosvm_memory_mb_for_host(Some(16_384)), 12_288);
+        assert_eq!(config.crosvm_memory_mb_for_host(None), 16_384);
+        config.ram_mb = 512;
+        assert_eq!(config.crosvm_memory_mb_for_host(Some(16_306)), 1024);
+        // Probe on the test host, if any, must stay inside the static range.
+        let probed = host_physical_memory_mb();
+        assert!(probed.is_none_or(|mb| mb > 0));
+        assert!((CROSVM_MIN_MEMORY_MB..=CROSVM_MAX_MEMORY_MB)
+            .contains(&config.crosvm_memory_mb_for_host(probed)));
     }
 
     #[test]

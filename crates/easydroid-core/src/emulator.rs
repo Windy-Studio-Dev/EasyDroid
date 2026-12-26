@@ -1520,9 +1520,11 @@ mod tests {
         std::env::set_var("EASYDROID_CROSVM_IMAGES", &images);
         std::env::set_var("EASYDROID_CROSVM_RAMFS", root.join("mini-init-ramfs.img"));
 
-        // Offered presets (2048/3072/4096) pass through untouched; the
-        // experimental low values (1024/1536) are accepted too, and anything
-        // outside the crosvm window (1024..4096) is clamped, never above 4096.
+        // Offered presets pass through untouched; the experimental low
+        // values (1024/1536) are accepted too, and anything outside the
+        // static crosvm window (1024..16384) is clamped. The host physical
+        // memory ceiling is applied by the Tauri commands layer before the
+        // spec is built, not here (the spec builder stays host-independent).
         for (requested, expected) in [
             (512, "1024"),
             (1024, "1024"),
@@ -1530,7 +1532,9 @@ mod tests {
             (2048, "2048"),
             (3072, "3072"),
             (4096, "4096"),
-            (16384, "4096"),
+            (8192, "8192"),
+            (16384, "16384"),
+            (24576, "16384"),
         ] {
             let mut config = AppConfig::default();
             config.ram_mb = requested;

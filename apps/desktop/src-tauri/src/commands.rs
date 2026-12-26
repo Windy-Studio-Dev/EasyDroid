@@ -414,13 +414,52 @@ pub fn list_keymap_presets() -> Vec<crate::keymap_presets::KeymapPreset> {
     crate::keymap_presets::presets()
 }
 
+/// Guest memory range the crosvm backend will honour on this host.
+///
+/// Static range (matches `apps/desktop/src/limits.ts`): 1024..16384 MiB in
+/// 512 MiB steps. `maxMb` is lower when the host has little physical RAM:
+/// crosvm guest memory is host-backed, so the backend caps it at 75% of
+/// physical RAM (rounded down to the 512 step). Values above `maxMb` are
+/// lowered at launch; the UI should clamp its stepper to `maxMb` when it can.
+/// `presetsMb` is the static preset list filtered to <= `maxMb`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryLimits {
+    pub min_mb: u32,
+    pub max_mb: u32,
+    pub step_mb: u32,
+    pub default_mb: u32,
+    pub presets_mb: Vec<u32>,
+    /// Total physical RAM (MiB) as probed, or null when probing failed
+    /// (`maxMb` is then the static 16384 ceiling).
+    pub host_physical_mb: Option<u64>,
+}
+
+#[tauri::command]
+pub fn memory_limits() -> MemoryLimits {
+    let host = easydroid_core::host_physical_memory_mb();
+    let max_mb = easydroid_core::crosvm_memory_limit_mb(host);
+    MemoryLimits {
+        min_mb: easydroid_core::CROSVM_MIN_MEMORY_MB,
+        max_mb,
+        step_mb: easydroid_core::CROSVM_MEMORY_STEP_MB,
+        default_mb: easydroid_core::crosvm_default_memory_mb(host),
+        presets_mb: easydroid_core::CROSVM_MEMORY_PRESETS_MB
+            .iter()
+            .copied()
+            .filter(|mb| *mb <= max_mb)
+            .collect(),
+        host_physical_mb: host,
+    }
+}
+
 /// Guest memory presets (MiB) offered for the crosvm backend, lightest first.
 ///
-/// The settings UI should offer exactly these choices and save the selected
-/// value into `ramMb`; the crosvm launch spec passes it to `-m`.
+/// Kept for older frontends; `memory_limits` returns the same list plus the
+/// host ceiling. Presets above the host ceiling are filtered out.
 #[tauri::command]
 pub fn memory_presets() -> Vec<u32> {
-    easydroid_core::CROSVM_MEMORY_PRESETS_MB.to_vec()
+    memory_limits().presets_mb
 }
 
 /// Native HWND of the Tauri window the command was invoked from.
@@ -1676,6 +1715,61 @@ fn probe_environment(state: &AppState, config: &AppConfig) -> Result<Environment
     })
 }
 
+/// True while any emulator (the default one or an extra instance) is running.
+fn any_emulator_running(state: &AppState) -> bool {
+    if state
+        .emulator_status()
+        .map(|status| status.running)
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    if let Ok(slots) = state.extras.lock() {
+        for slot in slots.values() {
+            if let Ok(mut emulator) = slot.emulator.lock() {
+                if emulator.status().running {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// crosvm only: apply the host RAM ceiling and grow `userdata.img` when the
+/// configured `storage.userDataMb` is bigger than the ext4 filesystem inside.
+///
+/// Growing is done before the launch spec is built, so "change the storage
+/// size, restart" takes effect on the very next start. It is refused while
+/// any emulator instance runs (the image is still open by crosvm). Shrinking
+/// is never automatic: a requested size below the current filesystem is left
+/// alone (no data loss) and simply has no effect.
+fn prepare_crosvm_launch(state: &AppState, config: &mut AppConfig) -> Result<(), String> {
+    config.ram_mb = config.crosvm_memory_mb_for_host(easydroid_core::host_physical_memory_mb());
+    let images_dir = easydroid_core::crosvm_images_dir(config, &state.paths)
+        .map_err(|error| error.to_string())?;
+    let free_mb = state.paths.free_space_mb();
+    let action = easydroid_core::crosvm_userdata_action(config, &images_dir, free_mb)
+        .map_err(|error| error.to_string())?;
+    if let easydroid_core::UserdataAction::Grow { from_mb, to_mb, .. } = &action {
+        if any_emulator_running(state) {
+            return Err(format!(
+                "正在运行的模拟器实例占用着 userdata；请先全部停止，再启动以应用新的 \
+                 storage.userDataMb（{from_mb} → {to_mb} MiB）"
+            ));
+        }
+        let dirs = easydroid_core::e2fsprogs_dirs(&state.paths);
+        let userdata = images_dir.join(easydroid_core::CROSVM_USERDATA_FILE);
+        let growth = easydroid_core::grow_crosvm_userdata(&userdata, &action, &dirs, true)
+            .map_err(|error| error.to_string())?;
+        eprintln!(
+            "[easydroid] userdata grown {} -> {} MiB ({}; filesystem {})",
+            growth.from_mb, growth.to_mb, growth.method, growth.filesystem_mb
+        );
+    }
+    Ok(())
+}
+
 fn start_emulator_instance_impl(
     state: &AppState,
     instance_id: Option<String>,
@@ -1722,6 +1816,8 @@ fn start_emulator_instance_impl(
 
     let config = state.config()?;
     let (spec, backend) = if let Some(crosvm) = easydroid_core::crosvm_binary() {
+        let mut config = config.clone();
+        prepare_crosvm_launch(state, &mut config)?;
         (
             easydroid_core::build_crosvm_launch_spec(&config, &state.paths, &crosvm, &id)
                 .map_err(|error| error.to_string())?,
@@ -1889,8 +1985,15 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
     // crosvm is the primary backend. QEMU is only a compatibility fallback when
     // the crosvm executable cannot be found.
     let (spec, is_crosvm) = if let Some(crosvm) = easydroid_core::crosvm_binary() {
+        let mut launch_config = config.clone();
+        prepare_crosvm_launch(state, &mut launch_config)?;
         (
-            easydroid_core::build_crosvm_launch_spec(&config, &state.paths, &crosvm, &instance)
+            easydroid_core::build_crosvm_launch_spec(
+                &launch_config,
+                &state.paths,
+                &crosvm,
+                &instance,
+            )
                 .map_err(|error| error.to_string())?,
             true,
         )

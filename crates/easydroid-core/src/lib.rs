@@ -12,10 +12,13 @@ mod error;
 mod input;
 mod keymap;
 mod paths;
+mod userdata;
 
 pub use config::{
-    AccelKind, AppConfig, RendererKind, Resolution, StorageConfig, CROSVM_MAX_MEMORY_MB,
-    CROSVM_MEMORY_PRESETS_MB, CROSVM_MIN_MEMORY_MB, DEFAULT_ADB_PORT,
+    crosvm_default_memory_mb, crosvm_memory_limit_mb, host_physical_memory_mb, AccelKind,
+    AppConfig, RendererKind, Resolution, StorageConfig, CROSVM_DEFAULT_MEMORY_MB,
+    CROSVM_MAX_MEMORY_MB, CROSVM_MEMORY_PRESETS_MB, CROSVM_MEMORY_STEP_MB, CROSVM_MIN_MEMORY_MB,
+    DEFAULT_ADB_PORT,
 };
 pub use cpu::{detect_cpu_vendor, CpuVendor};
 pub use emulator::{
@@ -33,3 +36,7 @@ pub use keymap::{
     KeyMapScheme, SwipeDirection, TriggerMode, TwoKeys,
 };
 pub use paths::AppPaths;
+pub use userdata::{
+    crosvm_userdata_action, e2fsprogs_dirs, ext4_info, grow_crosvm_userdata, Ext4Info,
+    UserdataAction, UserdataGrowth, CROSVM_USERDATA_FILE,
+};
