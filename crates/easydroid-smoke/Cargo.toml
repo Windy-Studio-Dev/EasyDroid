@@ -1,0 +1,18 @@
+[package]
+name = "easydroid-smoke"
+description = "Automated smoke test for the EasyDroid crosvm backend: boot, adb input/launcher checks, kernel & stability soak"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "easydroid-smoke"
+path = "src/main.rs"
+
+[dependencies]
+easydroid-core = { path = "../easydroid-core" }
+serde.workspace = true
+serde_json.workspace = true

@@ -877,6 +877,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "easydroid-smoke"
+version = "0.2.0-alpha"
+dependencies = [
+ "easydroid-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "easydroid-translation"
 version = "0.2.0-alpha"
 dependencies = [
