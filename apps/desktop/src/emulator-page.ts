@@ -81,7 +81,6 @@ function render(): void {
         <button type="button" class="em-btn" id="em-home" title="主页 (F1)">主页</button>
         <button type="button" class="em-btn" id="em-recents" title="最近任务 (F2)">多任务</button>
         <button type="button" class="em-btn" id="em-keymap">按键映射</button>
-        <button type="button" class="em-btn" id="em-rotate" title="横屏/竖屏切换">旋转</button>
         <button type="button" class="em-btn" id="em-fit">适配窗口</button>
         <button type="button" class="em-btn" id="em-detach">弹出到桌面</button>
         <button type="button" class="em-btn em-btn--stop" id="em-stop">停止</button>
@@ -113,18 +112,6 @@ function bind(): void {
   document.getElementById("em-back")?.addEventListener("click", () => nav("KEYCODE_BACK"));
   document.getElementById("em-home")?.addEventListener("click", () => nav("KEYCODE_HOME"));
   document.getElementById("em-recents")?.addEventListener("click", () => nav("KEYCODE_APP_SWITCH"));
-  // No accelerometer in the guest: Android cannot auto-rotate, so the host
-  // flips user_rotation over adb (0 = landscape/natural, 1 = portrait).
-  let portrait = false;
-  document.getElementById("em-rotate")?.addEventListener("click", async () => {
-    portrait = !portrait;
-    try {
-      await invoke("rotate_screen", { orientation: portrait ? "portrait" : "landscape" });
-      toast(portrait ? "已切换为竖屏" : "已切换为横屏");
-    } catch (error) {
-      toast(String(error));
-    }
-  });
   document.getElementById("em-keymap")?.addEventListener("click", () => {
     void invoke("show_key_panel").catch((error) => toast(String(error)));
   });
@@ -219,7 +206,7 @@ function bindKeyboard(): void {
     if (target?.closest?.("#em-surface, #em-bar button")) return;
     takeFocus();
   });
-  for (const id of ["em-back", "em-home", "em-recents", "em-rotate"]) {
+  for (const id of ["em-back", "em-home", "em-recents"]) {
     document.getElementById(id)?.addEventListener("click", takeFocus);
   }
   let lastKeyAt = 0;
@@ -305,9 +292,6 @@ async function finishBoot(): Promise<void> {
     /* older backends always show the pane */
   }
   window.setInterval(() => void invoke("adb_connect").catch(() => undefined), 10_000);
-  // No accelerometer in the guest: follow the focused app's requested
-  // orientation ourselves (rotation_tick reads mCurrentAppOrientation).
-  window.setInterval(() => void invoke("rotation_tick").catch(() => undefined), 2500);
   const surface = document.getElementById("em-surface");
   if (surface) surface.innerHTML = "";
 }
