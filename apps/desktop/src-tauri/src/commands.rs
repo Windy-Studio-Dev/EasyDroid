@@ -2393,7 +2393,7 @@ fn start_emulator_impl(state: &AppState) -> Result<StartResult, String> {
         .hotkeys
         .update_scheme(crate::hotkeys::CompiledScheme::from_config(
             &config.key_map,
-            true,
+            false,
             surface,
         ));
 
