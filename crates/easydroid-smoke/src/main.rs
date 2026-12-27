@@ -39,6 +39,7 @@ struct Options {
     timeout_s: u64,
     soak_s: u64,
     apk: Option<PathBuf>,
+    apk_package: Option<String>,
     report: Option<PathBuf>,
     crosvm: Option<PathBuf>,
     data_dir: Option<PathBuf>,
@@ -53,6 +54,7 @@ impl Default for Options {
             timeout_s: 420,
             soak_s: 0,
             apk: None,
+            apk_package: None,
             report: None,
             crosvm: None,
             data_dir: None,
@@ -71,6 +73,7 @@ fn print_help() {
            --timeout <sec>   boot timeout (default 420)\n  \
            --soak <sec>      after boot, keep sampling for this many seconds (default 0)\n  \
            --apk <path>      also `adb install` this APK and try to start its package\n  \
+           --package <name>  package to launch after --apk when it was already installed\n  \
            --report <path>   JSON report path (default <data>/reports/smoke-<stamp>.json)\n  \
            --crosvm <exe>    override the crosvm binary (default: crosvm_binary())\n  \
            --data-dir <dir>  data root (default: AppPaths::discover())\n  \
@@ -105,6 +108,9 @@ fn parse_options() -> Result<Options, String> {
                     .map_err(|_| "bad --soak".to_string())?
             }
             "--apk" => opts.apk = Some(PathBuf::from(take_value(&args, &mut i, "--apk")?)),
+            "--package" | "--apk-package" => {
+                opts.apk_package = Some(take_value(&args, &mut i, "--package")?)
+            }
             "--report" => opts.report = Some(PathBuf::from(take_value(&args, &mut i, "--report")?)),
             "--crosvm" => opts.crosvm = Some(PathBuf::from(take_value(&args, &mut i, "--crosvm")?)),
             "--data-dir" => opts.data_dir = Some(PathBuf::from(take_value(&args, &mut i, "--data-dir")?)),
@@ -500,6 +506,16 @@ fn run(opts: Options) -> i32 {
 
     let (_, power) = adb_shell(&adb, &serial, &["dumpsys", "power"], Duration::from_secs(20));
     checks.push(check("screen_awake", power.contains("mWakefulness=Awake"), "mWakefulness=Awake"));
+    // Audio: the vendor policy was switched to a 48000 Hz primary output
+    // (docs/audio-REPORT-20261227.md) so 48k system/notification tracks are
+    // not resampled by a 44.1k output. Record what AudioFlinger actually uses.
+    let (_, flinger) = adb_shell(&adb, &serial, &["dumpsys", "media.audio_flinger"], Duration::from_secs(25));
+    let has_48k = flinger.contains("Sample rate: 48000 Hz");
+    checks.push(check(
+        "audio_output_48000",
+        has_48k,
+        format!("AudioOut sample rate 48000={has_48k}"),
+    ));
 
     let (_, started_settings) = adb_shell(
         &adb,
@@ -564,7 +580,8 @@ fn run(opts: Options) -> i32 {
                 .lines()
                 .filter_map(|l| l.strip_prefix("package:"))
                 .map(|s| s.trim().to_string())
-                .find(|p| !before.contains(p));
+                .find(|p| !before.contains(p))
+                .or_else(|| opts.apk_package.clone());
             if let Some(pkg) = new_pkg {
                 let _ = adb_shell(
                     &adb,

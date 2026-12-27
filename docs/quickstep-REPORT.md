@@ -74,15 +74,20 @@
 
 ### 2. 镜像写入
 
-- 两个目录的 `system.img` 里 Lawnchair 都位于 `/system/priv-app/Lawnchair/Lawnchair.apk`（inode 2252，root:root 0644，
+- 两个目录的 `system.img` 里 Lawnchair 都位于 `/system/priv-app/Lawnchair/Lawnchair.apk`（root:root 0644，
   原 12,094,194 B = `D:\crosvm-exp\Lawnchair.12.1.0.Alpha.4.apk`），**没有 oat 目录**（原包未预编译，deodex；ART 在 /data 生成 oat，
   换 dex 后 ART 按签名/校验和重新编译，无需清 oat）。
-- 每个目录先备份 `system.img.bak-before-quickstep`（`cp -p`），再 `debugfs -w` 执行
-  `write <apk> /system/priv-app/Lawnchair/Lawnchair.apk`（**保留 inode 2252**，不 `rm`+`write`，避免在近满的 system.img 里新增 inode/碎片；
-  WSL 命令脚本见 `qs-work\apply_quickstep.sh`）。
-- 回读校验：`debugfs -R "dump /system/priv-app/Lawnchair/Lawnchair.apk /tmp/x.apk"` 后 sha256 应等于上面的 APK sha256。
+- 实际写回（10:52 / 10:53，WSL 内先把镜像 `cp` 到 `/tmp`，`debugfs -w` 执行
+  `rm /system/priv-app/Lawnchair/Lawnchair.apk` + `write <apk> /system/priv-app/Lawnchair/Lawnchair.apk` + `sif mode 0100644/uid 0/gid 0`，
+  再 `dd conv=notrunc` 写回 `/mnt/d/...`；脚本 `qs-work\apply_fast.sh <dir>`）：
+  - `D:\crosvm-exp\images-mini160\system.img`：新 inode **2241**，19,776,292 B，整图 sha256 前缀 `2240a356b96fc61856eff506`；
+  - `D:\crosvm-exp\images-houdini-1280\system.img`：inode **2252**，19,776,292 B，整图 sha256 前缀 `b770dd3c0c5897a5ac40017d`。
+  - 两图 `debugfs dump` 回读的 APK sha256 均为 `ea594da1…`（与交付 APK 一致）；`e2fsck -fn` 均 rc=0。
+  - 说明：先前 `debugfs write` 已存在文件只报 `Ext2 file already exists` 不改内容（故改用 rm+write；system.img 空间充裕）。
+- **备份注意**：备份 `system.img.bak-before-quickstep` 用 `cp -p` 到 /mnt 时很慢（10:49 中途终止，文件不完整），10:53 复查时该备份已不在磁盘上
+  （被外部清理）。如需回滚，用 `debugfs -w` 把 `D:\crosvm-exp\Lawnchair.12.1.0.Alpha.4.apk` 以同样 rm+write 写回同路径，或找其它保留的 system.img 副本。
 - 注意：`images-houdini-1280/system.img` 在本次写入前已被别的修复流程更新（sha 前缀 `2cf5e79e…`，目录里有 `system.img.new/.next` 等），
-  备份 `system.img.bak-before-quickstep` 保存的是写入前那一刻的内容；若与其他修复并行，合并时以“谁最后写入”为准，建议用
+  本次写入的是那一刻的 `system.img`；若与其他修复并行，合并时以“谁最后写入”为准，建议用
   `qs-work\inspect_patched.sh <dir>` 复核 APK sha。
 - 未改：`vendor.img`（两目录均未动）、`easydroid-reinput.sh`、`product.img`、`userdata.img`、仓库源码（`git status` 仅原有未跟踪目录，无 commit）。
 
@@ -121,14 +126,13 @@
   这些代码在 API 31 上可能触发原本被 `compatible=false` 挡住的路径（recents 崩溃/NPE 是潜在风险，需实测；弹窗与绑定问题本身已消除）。
 - 弹窗若仍出现（说明运行的还是旧 APK 或另有弹窗来源）：先按步骤 2 的 sha256 确认 APK 已生效；再抓
   `adb logcat -d | grep -iE 'lawnchair|quickstep'` 与截图。
-- 回滚：用 `system.img.bak-before-quickstep` 覆盖回 `system.img`（注意别覆盖其它修复；若并行改过，用
-  `debugfs -w` 把 `D:\crosvm-exp\Lawnchair.12.1.0.Alpha.4.apk` `write` 回同一路径并保留 inode 2252）。
+- 回滚：用 `debugfs -w` 把 `D:\crosvm-exp\Lawnchair.12.1.0.Alpha.4.apk` 以 rm+write 写回 `/system/priv-app/Lawnchair/Lawnchair.apk`（同 `apply_fast.sh` 的做法）；
+  注意 `system.img.bak-before-quickstep` 备份在 10:53 已被外部清理，不在磁盘上。
 
 ## 产物
 
 - `D:\crosvm-exp\qs-work\Lawnchair-qsfix-signed.apk`（最终 APK）
 - `D:\crosvm-exp\qs-work\Lawnchair-qsfix-aligned.apk` / `Lawnchair-qsfix-unsigned.apk`（中间产物）
 - `D:\crosvm-exp\qs-work\LawnchairApp.smali.orig`、`classes-smali\app\lawnchair\LawnchairApp.smali`、`classes-patched.dex`
-- `D:\crosvm-exp\qs-work\apply_quickstep.sh`、`inspect_patched.sh`（WSL 脚本）
-- `D:\crosvm-exp\images-mini160\system.img.bak-before-quickstep`、`D:\crosvm-exp\images-houdini-1280\system.img.bak-before-quickstep`
+- `D:\crosvm-exp\qs-work\apply_fast.sh`（实际写回脚本）、`inspect_patched.sh`（回读校验）
 - 未改仓库内任何文件；本报告为唯一新增文档。

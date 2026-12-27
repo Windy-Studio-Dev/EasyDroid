@@ -611,7 +611,17 @@ pub fn crosvm_images_dir(config: &AppConfig, paths: &AppPaths) -> CoreResult<Pat
             candidates.push(PathBuf::from(value));
         }
     }
-    candidates.push(PathBuf::from(r"D:\crosvm-exp\images-mini160"));
+    // The ARM translation layer has to match the image set: the libhoudini set
+    // carries libhoudini.so, the ndk set libndk_translation.so (see docs/image-fixes-20261227.md).
+    match config.arm_translation {
+        crate::ArmTranslation::Houdini => {
+            candidates.push(PathBuf::from(r"D:\crosvm-exp\images-houdini-1280"));
+            candidates.push(PathBuf::from(r"D:\crosvm-exp\images-mini160"));
+        }
+        crate::ArmTranslation::Ndk => {
+            candidates.push(PathBuf::from(r"D:\crosvm-exp\images-mini160"));
+        }
+    }
     candidates.push(config.resolved_images_dir(paths));
     candidates
         .into_iter()
