@@ -1,0 +1,913 @@
+--------- beginning of events
+12-26 04:47:31.008 I/auditd  (  171): type=2000 audit(0.0:1): state=initialized audit_enabled=0 res=1
+12-26 04:48:05.108 I/auditd  (  171): type=1403 audit(0.0:2): auid=4294967295 ses=4294967295 lsm=selinux res=1
+12-26 04:48:05.576 I/auditd  (  149): type=1400 audit(0.0:3): avc: denied { search } for comm="ueventd" name="metadata" dev="vda" ino=27 scontext=u:r:ueventd:s0 tcontext=u:object_r:metadata_file:s0 tclass=dir permissive=1
+12-26 04:48:06.504 I/snet_event_log(  173): [121035042,-1,]
+12-26 04:48:06.507 I/auditd  (  173): SELinux: Loaded service_contexts from:
+12-26 04:48:06.508 I/auditd  (  173):     /system/etc/selinux/plat_service_contexts
+12-26 04:48:06.508 I/auditd  (  173):     /vendor/etc/selinux/vendor_service_contexts
+12-26 04:48:39.438 I/auditd  (  190): SELinux: Loaded keystore2_key_contexts from:
+12-26 04:48:39.438 I/auditd  (  190):     /system/etc/selinux/plat_keystore2_key_contexts
+12-26 04:48:40.208 I/auditd  (  327): type=1400 audit(0.0:4): avc: denied { read } for comm="android.hardwar" name="libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:hal_graphics_allocator_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.212 I/auditd  (  327): type=1400 audit(0.0:5): avc: denied { open } for comm="android.hardwar" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:hal_graphics_allocator_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.212 I/auditd  (  327): type=1400 audit(0.0:6): avc: denied { getattr } for comm="android.hardwar" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:hal_graphics_allocator_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.212 I/auditd  (  327): type=1400 audit(0.0:7): avc: denied { map } for comm="android.hardwar" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:hal_graphics_allocator_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.452 I/auditd  (    1): type=1107 audit(0.0:8): uid=0 auid=4294967295 ses=4294967295 subj=u:r:init:s0 msg='avc: denied { set } for property=ro.boot.qemu.gltransport.name pid=147 uid=0 gid=0 scontext=u:r:vendor_init:s0 tcontext=u:object_r:bootloader_prop:s0 tclass=property_service permissive=1'
+12-26 04:48:40.488 I/auditd  (  327): type=1400 audit(0.0:9): avc: denied { map } for comm="android.hardwar" path="/vendor/lib64/libGLESv2_enc.so" dev="vdb" ino=575 scontext=u:r:hal_graphics_allocator_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.508 I/auditd  (  327): type=1400 audit(0.0:10): avc: denied { read } for comm="android.hardwar" path="/vendor/lib64/libGLESv2_enc.so" dev="vdb" ino=575 scontext=u:r:hal_graphics_allocator_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.508 I/auditd  (  327): type=1400 audit(0.0:11): avc: denied { execute } for comm="android.hardwar" path="/vendor/lib64/libGLESv2_enc.so" dev="vdb" ino=575 scontext=u:r:hal_graphics_allocator_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.632 I/auditd  (  329): type=1400 audit(0.0:12): avc: denied { getattr } for comm="android.hardwar" path="/vendor/lib64/hw/hwcomposer.ranchu.so" dev="vdb" ino=569 scontext=u:r:hal_graphics_composer_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.632 I/auditd  (  329): type=1400 audit(0.0:13): avc: denied { read } for comm="android.hardwar" name="hwcomposer.ranchu.so" dev="vdb" ino=569 scontext=u:r:hal_graphics_composer_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.632 I/auditd  (  329): type=1400 audit(0.0:14): avc: denied { open } for comm="android.hardwar" path="/vendor/lib64/hw/hwcomposer.ranchu.so" dev="vdb" ino=569 scontext=u:r:hal_graphics_composer_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.632 I/auditd  (  329): type=1400 audit(0.0:15): avc: denied { map } for comm="android.hardwar" path="/vendor/lib64/hw/hwcomposer.ranchu.so" dev="vdb" ino=569 scontext=u:r:hal_graphics_composer_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.684 I/auditd  (  329): type=1400 audit(0.0:16): avc: denied { execute } for comm="android.hardwar" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:hal_graphics_composer_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:40.752 I/auditd  (  327): type=1400 audit(0.0:17): avc: denied { read } for comm="android.hardwar" path="/vendor/lib64/libGLESv2_enc.so" dev="vdb" ino=575 scontext=u:r:hal_graphics_allocator_default:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:41.848 I/auditd  (  360): type=1400 audit(0.0:18): avc: denied { read } for comm="surfaceflinger" name="libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:surfaceflinger:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:41.848 I/auditd  (  360): type=1400 audit(0.0:19): avc: denied { open } for comm="surfaceflinger" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:surfaceflinger:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:41.848 I/auditd  (  360): type=1400 audit(0.0:20): avc: denied { getattr } for comm="surfaceflinger" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:surfaceflinger:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:41.848 I/auditd  (  360): type=1400 audit(0.0:21): avc: denied { map } for comm="surfaceflinger" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:surfaceflinger:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:41.848 I/auditd  (  360): type=1400 audit(0.0:22): avc: denied { execute } for comm="surfaceflinger" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:surfaceflinger:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:42.421 I/boot_progress_start(  312): 71809
+12-26 04:48:42.644 I/auditd  (  461): type=1400 audit(0.0:23): avc: denied { read } for comm="bootanimation" name="bootanimation.zip" dev="vdd" ino=358 scontext=u:r:bootanim:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:42.648 I/auditd  (  461): type=1400 audit(0.0:24): avc: denied { open } for comm="bootanimation" path="/product/media/bootanimation.zip" dev="vdd" ino=358 scontext=u:r:bootanim:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:42.652 I/auditd  (  461): type=1400 audit(0.0:25): avc: denied { map } for comm="bootanimation" path="/product/media/bootanimation.zip" dev="vdd" ino=358 scontext=u:r:bootanim:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:44.052 I/auditd  (  312): type=1400 audit(0.0:26): avc: denied { read } for comm="main" name="libndk_translation.so" dev="vda" ino=2027 scontext=u:r:zygote:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:48:44.052 I/auditd  (  312): type=1400 audit(0.0:27): avc: denied { open } for comm="main" path="/system/lib64/libndk_translation.so" dev="vda" ino=2027 scontext=u:r:zygote:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:48:44.052 I/auditd  (  312): type=1400 audit(0.0:28): avc: denied { getattr } for comm="main" path="/system/lib64/libndk_translation.so" dev="vda" ino=2027 scontext=u:r:zygote:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:48:44.056 I/auditd  (  312): type=1400 audit(0.0:29): avc: denied { map } for comm="main" path="/system/lib64/libndk_translation.so" dev="vda" ino=2027 scontext=u:r:zygote:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:48:44.060 I/auditd  (  312): type=1400 audit(0.0:30): avc: denied { execute } for comm="main" path="/system/lib64/libndk_translation.so" dev="vda" ino=2027 scontext=u:r:zygote:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:48:44.508 I/auditd  (  461): type=1400 audit(0.0:31): avc: denied { getattr } for comm="BootAnimation" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:bootanim:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:44.508 I/auditd  (  461): type=1400 audit(0.0:32): avc: denied { execute } for comm="BootAnimation" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:bootanim:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:44.780 I/boot_progress_preload_start(  312): 74167
+12-26 04:48:46.308 I/auditd  (  312): type=1400 audit(0.0:33): avc: denied { read } for comm="main" name="libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:zygote:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:46.308 I/auditd  (  312): type=1400 audit(0.0:34): avc: denied { open } for comm="main" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:zygote:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:46.308 I/auditd  (  312): type=1400 audit(0.0:35): avc: denied { getattr } for comm="main" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:zygote:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:46.308 I/auditd  (  312): type=1400 audit(0.0:36): avc: denied { map } for comm="main" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:zygote:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:46.312 I/auditd  (  312): type=1400 audit(0.0:37): avc: denied { execute } for comm="main" path="/vendor/lib64/libGLESv2_enc.so" dev="vdb" ino=575 scontext=u:r:zygote:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:48:46.343 I/boot_progress_preload_end(  312): 75731
+12-26 04:49:07.438 I/system_server_start(  505): [1,96800,96800]
+12-26 04:49:07.440 I/boot_progress_system_run(  505): 96827
+12-26 04:49:10.392 I/dvm_lock_sample(  505): [system_server,0,main,1998,SystemConfig.java,270,com.android.server.SystemConfig com.android.server.SystemConfig.getInstance(),-,274,com.android.server.SystemConfig com.android.server.SystemConfig.getInstance(),100]
+12-26 04:49:10.412 I/auditd  (  189): type=1400 audit(0.0:38): avc: denied { read } for comm="Binder:189_2" name="wakeup4" dev="sysfs" ino=4354 scontext=u:r:system_suspend:s0 tcontext=u:object_r:sysfs:s0 tclass=dir permissive=1
+12-26 04:49:10.412 I/auditd  (  189): type=1400 audit(0.0:39): avc: denied { open } for comm="Binder:189_2" path="/sys/devices/LNXSYSTM:00/LNXSYBUS:00/PNP0A08:00/device:1c/wakeup/wakeup4" dev="sysfs" ino=4354 scontext=u:r:system_suspend:s0 tcontext=u:object_r:sysfs:s0 tclass=dir permissive=1
+12-26 04:49:10.412 I/auditd  (  189): type=1400 audit(0.0:40): avc: denied { read } for comm="Binder:189_2" name="event_count" dev="sysfs" ino=4361 scontext=u:r:system_suspend:s0 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1
+12-26 04:49:10.412 I/auditd  (  189): type=1400 audit(0.0:41): avc: denied { open } for comm="Binder:189_2" path="/sys/devices/LNXSYSTM:00/LNXSYBUS:00/PNP0A08:00/device:1c/wakeup/wakeup4/event_count" dev="sysfs" ino=4361 scontext=u:r:system_suspend:s0 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1
+12-26 04:49:10.412 I/auditd  (  189): type=1400 audit(0.0:42): avc: denied { getattr } for comm="Binder:189_2" path="/sys/devices/LNXSYSTM:00/LNXSYBUS:00/PNP0A08:00/device:1c/wakeup/wakeup4/event_count" dev="sysfs" ino=4361 scontext=u:r:system_suspend:s0 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1
+12-26 04:49:10.455 I/liblog  (  427): 105
+12-26 04:49:10.458 I/commit_sys_config_file(  505): [batterystats,22]
+12-26 04:49:10.463 I/commit_sys_config_file(  505): [batterystats,4]
+12-26 04:49:10.475 I/service_manager_stats(  505): [100,18,99862]
+12-26 04:49:10.519 I/rescue_note(  505): [0,1,99906]
+12-26 04:49:10.546 I/boot_progress_pms_start(  505): 99934
+12-26 04:49:10.708 I/boot_progress_pms_system_scan_start(  505): 100096
+12-26 04:49:11.010 I/boot_progress_pms_data_scan_start(  505): 100397
+12-26 04:49:11.012 I/boot_progress_pms_scan_end(  505): 100400
+12-26 04:49:11.176 I/commit_sys_config_file(  505): [package-user-0,5]
+12-26 04:49:11.177 I/commit_sys_config_file(  505): [package,26]
+12-26 04:49:11.177 I/boot_progress_pms_ready(  505): 100564
+12-26 04:49:11.201 I/am_uid_running(  505): 1000
+12-26 04:49:11.213 I/am_uid_active(  505): 1000
+12-26 04:49:11.339 I/commit_sys_config_file(  505): [overlays,4]
+12-26 04:49:11.350 I/battery_status(  505): [1,1,1,1,Li-ion]
+12-26 04:49:11.350 I/battery_level(  505): [50,0,0]
+12-26 04:49:11.660 I/wm_task_created(  505): [1,-1]
+12-26 04:49:11.775 I/configuration_changed(  505): 536894968
+12-26 04:49:11.776 I/sysui_multi_action(  505): [757,1659,758,4,759,2,1660,0]
+12-26 04:49:11.784 I/configuration_changed(  505): 8
+12-26 04:49:12.207 I/storage_state(  505): [41217664-9172-527a-b3d5-edabb50a7d69,0,0,291512320,550027264]
+12-26 04:49:12.301 I/stream_devices_changed(  505): [4,0,2]
+12-26 04:49:12.301 I/stream_devices_changed(  505): [3,0,2]
+12-26 04:49:12.302 I/stream_devices_changed(  505): [2,0,2]
+12-26 04:49:12.302 I/stream_devices_changed(  505): [0,0,2]
+12-26 04:49:12.314 I/stream_devices_changed(  505): [6,0,2]
+12-26 04:49:12.403 I/am_wtf  (  505): [0,505,system_server,-1,SystemServiceRegistry,No service published for: usb]
+12-26 04:49:12.441 I/configuration_changed(  505): 512
+12-26 04:49:12.455 I/commit_sys_config_file(  505): [notification-policy,10]
+12-26 04:49:12.525 I/service_manager_slow(  505): [12,bluetooth_manager]
+12-26 04:49:12.534 I/am_wtf  (  505): [0,505,system_server,-1,SystemServiceRegistry,Manager wrapper not available: usb]
+12-26 04:49:12.577 I/am_wtf  (  505): [0,505,system_server,-1,DisplayDeviceConfig,requesting nits when no mapping exists.]
+12-26 04:49:12.585 I/am_wtf  (  505): [0,505,system_server,-1,DisplayDeviceConfig,requesting nits when no mapping exists.]
+12-26 04:49:12.598 I/am_wtf  (  505): [0,505,system_server,-1,DisplayDeviceConfig,requesting nits when no mapping exists.]
+12-26 04:49:12.604 I/am_wtf  (  505): [0,505,system_server,-1,DisplayDeviceConfig,requesting nits when no mapping exists.]
+12-26 04:49:12.623 I/commit_sys_config_file(  505): [package-session,6]
+12-26 04:49:12.679 I/boot_progress_ams_ready(  505): 102067
+12-26 04:49:12.688 I/configuration_changed(  505): 268435712
+12-26 04:49:12.699 I/thermal_changed(  505): [test temperature sensor,3,30.799999,0,0]
+12-26 04:49:12.711 I/commit_sys_config_file(  505): [log-files,3]
+12-26 04:49:12.736 I/commit_sys_config_file(  505): [log-files,28]
+12-26 04:49:12.741 I/commit_sys_config_file(  505): [log-files,33]
+12-26 04:49:12.746 I/commit_sys_config_file(  505): [log-files,37]
+12-26 04:49:12.767 I/commit_sys_config_file(  505): [log-files,59]
+12-26 04:49:12.813 I/commit_sys_config_file(  505): [log-files,105]
+12-26 04:49:12.821 I/commit_sys_config_file(  505): [log-files,113]
+12-26 04:49:12.827 I/commit_sys_config_file(  505): [log-files,119]
+12-26 04:49:12.834 I/commit_sys_config_file(  505): [log-files,125]
+12-26 04:49:12.837 I/am_uid_running(  505): 10095
+12-26 04:49:12.846 I/commit_sys_config_file(  505): [log-files,138]
+12-26 04:49:12.902 I/liblog  (  427): 45
+12-26 04:49:12.908 I/commit_sys_config_file(  505): [log-files,199]
+12-26 04:49:12.915 I/commit_sys_config_file(  505): [log-files,207]
+12-26 04:49:12.922 I/am_proc_start(  505): [0,660,10095,com.android.systemui,service,{com.android.systemui/com.android.systemui.ImageWallpaper}]
+12-26 04:49:12.953 I/am_uid_running(  505): 1037
+12-26 04:49:12.965 I/commit_sys_config_file(  505): [net-policy,4]
+12-26 04:49:12.979 I/commit_sys_config_file(  505): [log-files,271]
+12-26 04:49:12.992 I/am_proc_start(  505): [0,687,1037,WebViewLoader-x86_64,NULL,]
+12-26 04:49:13.002 I/commit_sys_config_file(  505): [log-files,294]
+12-26 04:49:13.027 I/commit_sys_config_file(  505): [log-files,318]
+12-26 04:49:13.055 I/commit_sys_config_file(  505): [log-files,346]
+12-26 04:49:13.059 I/commit_sys_config_file(  505): [log-files,351]
+12-26 04:49:13.082 I/am_proc_bound(  505): [0,660,com.android.systemui]
+12-26 04:49:13.088 I/commit_sys_config_file(  505): [log-files,379]
+12-26 04:49:13.094 I/commit_sys_config_file(  505): [log-files,385]
+12-26 04:49:13.103 I/am_uid_active(  505): 10095
+12-26 04:49:13.105 I/am_proc_bound(  505): [0,687,WebViewLoader-x86_64]
+12-26 04:49:13.106 I/am_uid_active(  505): 1037
+12-26 04:49:13.118 I/commit_sys_config_file(  505): [log-files,409]
+12-26 04:49:13.122 I/commit_sys_config_file(  505): [log-files,414]
+12-26 04:49:13.145 I/commit_sys_config_file(  505): [log-files,436]
+12-26 04:49:13.176 I/commit_sys_config_file(  505): [log-files,467]
+12-26 04:49:13.181 I/commit_sys_config_file(  505): [log-files,473]
+12-26 04:49:13.187 I/commit_sys_config_file(  505): [log-files,478]
+12-26 04:49:13.222 I/commit_sys_config_file(  505): [log-files,514]
+12-26 04:49:13.227 I/commit_sys_config_file(  505): [log-files,519]
+12-26 04:49:13.232 I/commit_sys_config_file(  505): [log-files,523]
+12-26 04:49:13.238 I/commit_sys_config_file(  505): [log-files,530]
+12-26 04:49:13.261 I/commit_sys_config_file(  505): [log-files,553]
+12-26 04:49:13.303 I/commit_sys_config_file(  505): [settings-0-0,7]
+12-26 04:49:13.309 I/commit_sys_config_file(  505): [log-files,600]
+12-26 04:49:13.350 I/commit_sys_config_file(  505): [log-files,642]
+12-26 04:49:13.356 I/commit_sys_config_file(  505): [log-files,648]
+12-26 04:49:13.380 I/commit_sys_config_file(  505): [log-files,671]
+12-26 04:49:13.415 I/commit_sys_config_file(  505): [log-files,707]
+12-26 04:49:13.422 I/commit_sys_config_file(  505): [log-files,713]
+12-26 04:49:13.428 I/commit_sys_config_file(  505): [log-files,720]
+12-26 04:49:13.455 I/commit_sys_config_file(  505): [log-files,747]
+12-26 04:49:13.482 I/commit_sys_config_file(  505): [log-files,774]
+12-26 04:49:13.510 I/wm_task_created(  505): [2,-1]
+12-26 04:49:13.511 I/commit_sys_config_file(  505): [log-files,802]
+12-26 04:49:13.513 I/wm_task_created(  505): [3,-1]
+12-26 04:49:13.516 I/wm_task_created(  505): [4,-1]
+12-26 04:49:13.516 I/commit_sys_config_file(  505): [log-files,808]
+12-26 04:49:13.540 I/commit_sys_config_file(  505): [log-files,832]
+12-26 04:49:13.560 I/commit_sys_config_file(  505): [log-files,851]
+12-26 04:49:13.563 I/commit_sys_config_file(  505): [log-files,855]
+12-26 04:49:13.569 I/commit_sys_config_file(  505): [log-files,860]
+12-26 04:49:13.569 I/am_proc_died(  505): [0,687,WebViewLoader-x86_64,-700,0]
+12-26 04:49:13.570 I/am_uid_stopped(  505): 1037
+12-26 04:49:13.574 I/commit_sys_config_file(  505): [log-files,865]
+12-26 04:49:13.575 I/am_low_memory(  505): 2
+12-26 04:49:13.601 I/commit_sys_config_file(  505): [log-files,892]
+12-26 04:49:13.618 I/commit_sys_config_file(  505): [log-files,909]
+12-26 04:49:13.638 I/commit_sys_config_file(  505): [log-files,930]
+12-26 04:49:13.642 I/commit_sys_config_file(  505): [log-files,934]
+12-26 04:49:13.649 I/commit_sys_config_file(  505): [log-files,941]
+12-26 04:49:13.667 I/commit_sys_config_file(  505): [log-files,958]
+12-26 04:49:13.671 I/commit_sys_config_file(  505): [log-files,962]
+12-26 04:49:13.675 I/commit_sys_config_file(  505): [log-files,967]
+12-26 04:49:13.694 I/commit_sys_config_file(  505): [log-files,985]
+12-26 04:49:13.698 I/commit_sys_config_file(  505): [log-files,989]
+12-26 04:49:13.704 I/commit_sys_config_file(  505): [log-files,996]
+12-26 04:49:13.708 I/commit_sys_config_file(  505): [log-files,1000]
+12-26 04:49:13.729 I/commit_sys_config_file(  505): [log-files,1021]
+12-26 04:49:13.760 I/commit_sys_config_file(  505): [log-files,1052]
+12-26 04:49:13.764 I/commit_sys_config_file(  505): [log-files,1056]
+12-26 04:49:13.773 I/wm_task_created(  505): [5,-1]
+12-26 04:49:13.774 I/wm_task_created(  505): [6,-1]
+12-26 04:49:13.787 I/commit_sys_config_file(  505): [log-files,1078]
+12-26 04:49:13.791 I/commit_sys_config_file(  505): [log-files,1082]
+12-26 04:49:13.796 I/commit_sys_config_file(  505): [log-files,1088]
+12-26 04:49:13.801 I/commit_sys_config_file(  505): [log-files,1093]
+12-26 04:49:13.827 I/commit_sys_config_file(  505): [log-files,1119]
+12-26 04:49:13.851 I/commit_sys_config_file(  505): [log-files,1143]
+12-26 04:49:13.856 I/commit_sys_config_file(  505): [log-files,1147]
+12-26 04:49:13.861 I/commit_sys_config_file(  505): [settings-0-0,7]
+12-26 04:49:13.863 I/commit_sys_config_file(  505): [log-files,1154]
+12-26 04:49:13.867 I/commit_sys_config_file(  505): [log-files,1159]
+12-26 04:49:13.890 I/commit_sys_config_file(  505): [log-files,1182]
+12-26 04:49:13.913 I/commit_sys_config_file(  505): [log-files,1205]
+12-26 04:49:13.934 I/commit_sys_config_file(  505): [log-files,1226]
+12-26 04:49:13.951 I/commit_sys_config_file(  505): [log-files,1243]
+12-26 04:49:13.974 I/commit_sys_config_file(  505): [log-files,1265]
+12-26 04:49:14.001 I/commit_sys_config_file(  505): [log-files,1293]
+12-26 04:49:14.007 I/commit_sys_config_file(  505): [log-files,1299]
+12-26 04:49:14.013 I/commit_sys_config_file(  505): [log-files,1305]
+12-26 04:49:14.020 I/commit_sys_config_file(  505): [log-files,1311]
+12-26 04:49:14.041 I/commit_sys_config_file(  505): [log-files,1333]
+12-26 04:49:14.046 I/commit_sys_config_file(  505): [log-files,1338]
+12-26 04:49:14.052 I/commit_sys_config_file(  505): [log-files,1344]
+12-26 04:49:14.093 I/commit_sys_config_file(  505): [log-files,1384]
+12-26 04:49:14.102 I/commit_sys_config_file(  505): [log-files,1394]
+12-26 04:49:14.143 I/commit_sys_config_file(  505): [log-files,1435]
+12-26 04:49:14.179 I/commit_sys_config_file(  505): [log-files,1470]
+12-26 04:49:14.184 I/commit_sys_config_file(  505): [log-files,1476]
+12-26 04:49:14.188 I/commit_sys_config_file(  505): [log-files,1480]
+12-26 04:49:14.212 I/commit_sys_config_file(  505): [log-files,1503]
+12-26 04:49:14.215 I/commit_sys_config_file(  505): [log-files,1507]
+12-26 04:49:14.235 I/commit_sys_config_file(  505): [log-files,1527]
+12-26 04:49:14.239 I/commit_sys_config_file(  505): [log-files,1530]
+12-26 04:49:14.242 I/commit_sys_config_file(  505): [log-files,1533]
+12-26 04:49:14.245 I/commit_sys_config_file(  505): [log-files,1536]
+12-26 04:49:14.250 I/commit_sys_config_file(  505): [log-files,1542]
+12-26 04:49:14.271 I/commit_sys_config_file(  505): [log-files,1562]
+12-26 04:49:14.277 I/commit_sys_config_file(  505): [log-files,1568]
+12-26 04:49:14.293 I/commit_sys_config_file(  505): [log-files,1585]
+12-26 04:49:14.297 I/commit_sys_config_file(  505): [log-files,1589]
+12-26 04:49:14.314 I/commit_sys_config_file(  505): [log-files,1605]
+12-26 04:49:15.492 I/service_manager_stats(  505): [460,154,5017]
+12-26 04:49:16.568 I/am_uid_running(  505): 1073
+12-26 04:49:16.572 I/sysui_multi_action(  505): [757,1594,758,4,759,1,806,NULL]
+12-26 04:49:16.573 I/configuration_changed(  505): 256
+12-26 04:49:16.579 I/ssm_user_starting(  505): 0
+12-26 04:49:16.582 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756582]
+12-26 04:49:16.582 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756582]
+12-26 04:49:16.591 I/am_proc_start(  505): [0,781,1073,com.android.networkstack.process,service,{com.android.networkstack/com.android.server.NetworkStackService}]
+12-26 04:49:16.602 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756602]
+12-26 04:49:16.602 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756602]
+12-26 04:49:16.602 I/am_uid_running(  505): 1068
+12-26 04:49:16.603 I/am_uid_running(  505): 1001
+12-26 04:49:16.626 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756626]
+12-26 04:49:16.626 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756626]
+12-26 04:49:16.630 I/wm_task_created(  505): [7,-1]
+12-26 04:49:16.632 I/wm_task_moved(  505): [7,1,2147483647]
+12-26 04:49:16.635 I/wm_task_moved(  505): [1,1,5]
+12-26 04:49:16.635 I/wm_create_task(  505): [0,7]
+12-26 04:49:16.636 I/wm_create_activity(  505): [0,197334400,7,com.android.settings/.FallbackHome,android.intent.action.MAIN,NULL,NULL,276824320]
+12-26 04:49:16.636 I/wm_task_moved(  505): [1,1,5]
+12-26 04:49:16.636 I/wm_task_moved(  505): [7,1,2147483647]
+12-26 04:49:16.636 I/wm_task_to_front(  505): [0,7]
+12-26 04:49:16.654 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756653]
+12-26 04:49:16.654 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756653]
+12-26 04:49:16.670 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756670]
+12-26 04:49:16.670 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756670]
+12-26 04:49:16.703 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756703]
+12-26 04:49:16.703 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756703]
+12-26 04:49:16.743 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756743]
+12-26 04:49:16.743 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756743]
+12-26 04:49:16.750 I/uc_send_user_broadcast(  505): [0,android.intent.action.USER_FOREGROUND]
+12-26 04:49:16.750 I/uc_send_user_broadcast(  505): [0,android.intent.action.USER_SWITCHED]
+12-26 04:49:16.750 I/dvm_lock_sample(  505): [system_server,0,NetworkStats,147,ActivityManagerService.java,13578,int com.android.server.am.ActivityManagerService.broadcastIntentWithFeature(android.app.IApplicationThread, java.lang.String, android.content.Intent, java.lang.String, android.content.IIntentReceiver, int, java.lang.String, android.os.Bundle, java.lang.String[], java.lang.String[], int, android.os.Bundle, boolean, boolean, int),UserController.java,2938,int com.android.server.am.UserController$Injector.broadcastIntent(android.content.Intent, java.lang.String, android.content.IIntentReceiver, int, java.lang.String, android.os.Bundle, java.lang.String[], int, android.os.Bundle, boolean, boolean, int, int, int, int, int),29]
+12-26 04:49:16.750 I/am_proc_start(  505): [0,796,1073,com.android.networkstack.process,added application,com.android.networkstack.process]
+12-26 04:49:16.751 I/am_drop_process(  505): 781
+12-26 04:49:16.751 I/am_proc_bound(  505): [0,796,com.android.networkstack.process]
+12-26 04:49:16.758 I/am_uid_active(  505): 1073
+12-26 04:49:16.762 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756762]
+12-26 04:49:16.762 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756762]
+12-26 04:49:16.773 I/am_wtf  (  505): [0,505,system_server,-1,SystemServerTiming,SystemServer init took too long. uptimeMillis=106152]
+12-26 04:49:16.775 I/am_proc_start(  505): [0,811,1068,com.android.se,added application,com.android.se]
+12-26 04:49:16.775 I/notification_cancel_all(  505): [1000,505,android,0,0,0,20,NULL]
+12-26 04:49:16.778 I/am_uid_running(  505): 10096
+12-26 04:49:16.790 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756790]
+12-26 04:49:16.790 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756790]
+12-26 04:49:16.795 I/am_proc_start(  505): [0,817,1001,com.android.phone,added application,com.android.phone]
+12-26 04:49:16.805 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756805]
+12-26 04:49:16.805 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756805]
+12-26 04:49:16.813 I/am_proc_bound(  505): [0,811,com.android.se]
+12-26 04:49:16.815 I/am_uid_active(  505): 1068
+12-26 04:49:16.831 I/am_proc_start(  505): [0,843,1000,com.android.settings,top-activity,{com.android.settings/com.android.settings.FallbackHome}]
+12-26 04:49:16.837 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756837]
+12-26 04:49:16.837 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756837]
+12-26 04:49:16.868 I/am_uid_running(  505): 10044
+12-26 04:49:16.868 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756860]
+12-26 04:49:16.869 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756860]
+12-26 04:49:16.890 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756890]
+12-26 04:49:16.890 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756890]
+12-26 04:49:16.895 I/am_proc_start(  505): [0,859,10096,android.ext.services,service,{android.ext.services/android.ext.services.autofill.InlineSuggestionRenderServiceImpl}]
+12-26 04:49:16.896 I/dvm_lock_sample(  505): [system_server,0,NetworkPolicy,118,NetworkStatsService.java,1026,void com.android.server.net.NetworkStatsService.advisePersistThreshold(long),,0,null,23]
+12-26 04:49:16.946 I/service_manager_slow(  817): [54,activity]
+12-26 04:49:16.947 I/am_proc_bound(  505): [0,817,com.android.phone]
+12-26 04:49:16.948 I/am_uid_active(  505): 1001
+12-26 04:49:16.965 I/service_manager_slow(  843): [20,activity]
+12-26 04:49:16.970 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756970]
+12-26 04:49:16.970 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756970]
+12-26 04:49:16.972 I/am_proc_bound(  505): [0,843,com.android.settings]
+12-26 04:49:16.981 I/wm_restart_activity(  505): [0,197334400,7,com.android.settings/.FallbackHome]
+12-26 04:49:16.982 I/wm_set_resumed_activity(  505): [0,com.android.settings/.FallbackHome,minimalResumeActivityLocked]
+12-26 04:49:16.991 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756991]
+12-26 04:49:16.991 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231756991]
+12-26 04:49:17.020 I/am_proc_start(  505): [0,889,10044,app.lawnchair,service,{app.lawnchair/com.android.quickstep.TouchInteractionService}]
+12-26 04:49:17.033 I/service_manager_slow(  505): [25,alarm]
+12-26 04:49:17.053 I/am_proc_bound(  505): [0,889,app.lawnchair]
+12-26 04:49:17.070 I/service_manager_slow(  660): [110,telecom]
+12-26 04:49:17.070 I/am_uid_active(  505): 10044
+12-26 04:49:17.118 I/am_proc_bound(  505): [0,859,android.ext.services]
+12-26 04:49:17.120 I/am_uid_active(  505): 10096
+12-26 04:49:17.176 I/auditd  (  889): type=1400 audit(0.0:43): avc: denied { getattr } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:49:17.308 I/wm_on_create_called(  843): [197334400,com.android.settings.FallbackHome,performCreate]
+12-26 04:49:17.309 I/wm_on_start_called(  843): [197334400,com.android.settings.FallbackHome,handleStartActivity]
+12-26 04:49:17.309 I/wm_on_resume_called(  843): [197334400,com.android.settings.FallbackHome,RESUME_ACTIVITY]
+12-26 04:49:17.361 I/wm_on_top_resumed_gained_called(  843): [197334400,com.android.settings.FallbackHome,topStateChangedWhenResumed]
+12-26 04:49:17.372 I/input_focus(  505): [Focus request 29bf7ae com.android.settings/com.android.settings.FallbackHome,reason=UpdateInputWindows]
+12-26 04:49:17.392 I/auditd  (  889): type=1400 audit(0.0:44): avc: denied { getattr } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:49:17.396 I/auditd  (  889): type=1400 audit(0.0:45): avc: denied { read } for comm="app.lawnchair" name="Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:49:17.396 I/auditd  (  889): type=1400 audit(0.0:46): avc: denied { open } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:49:17.420 I/auditd  (  889): type=1400 audit(0.0:47): avc: denied { map } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:49:17.505 I/notification_cancel_all(  505): [1000,505,com.android.systemui,0,0,0,20,NULL]
+12-26 04:49:17.573 I/boot_progress_enable_screen(  505): 106961
+12-26 04:49:17.574 I/screen_toggled(  505): 1
+12-26 04:49:17.888 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231757888]
+12-26 04:49:17.888 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231757888]
+12-26 04:49:17.919 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231757919]
+12-26 04:49:17.919 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231757919]
+12-26 04:49:18.593 I/service_manager_stats(  817): [100,88,107980]
+12-26 04:49:18.810 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231758810]
+12-26 04:49:18.810 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231758810]
+12-26 04:49:18.857 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231758857]
+12-26 04:49:18.857 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231758857]
+12-26 04:49:19.300 I/sysui_multi_action(  660): [757,196,758,2,759,0]
+12-26 04:49:19.300 I/sysui_status_bar_state(  660): [0,0,0,0,0,1]
+12-26 04:49:20.760 I/commit_sys_config_file(  505): [package-user-0,6]
+12-26 04:49:20.760 I/commit_sys_config_file(  505): [package,37]
+12-26 04:49:21.767 I/service_manager_stats(  505): [202,113,6275]
+12-26 04:49:22.464 I/auditd  (  889): type=1400 audit(0.0:48): avc: denied { getattr } for comm=50726F66696C65205361766572 path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:49:22.685 I/commit_sys_config_file(  505): [appops,5]
+12-26 04:49:22.960 I/ntp_failure(  505): [time.android.com/216.239.35.8,java.net.SocketTimeoutException: Poll timed out]
+12-26 04:49:24.293 I/force_gc(  505): mem
+12-26 04:49:27.964 I/ntp_failure(  505): [time.android.com/216.239.35.12,java.net.SocketTimeoutException: Poll timed out]
+12-26 04:49:28.199 I/ntp_success(  505): [time.android.com/216.239.35.0,232,12832]
+12-26 04:49:41.034 I/am_wtf  (  505): [0,505,system_server,-1,LazyAlarmStore,Removed TIME_TICK alarm]
+12-26 04:49:41.041 I/am_uid_running(  505): 10082
+12-26 04:49:41.054 I/am_pss  (  505): [843,1000,com.android.settings,28824576,14553088,0,125562880,0,2,6]
+12-26 04:49:41.080 I/am_proc_start(  505): [0,1025,10082,com.android.deskclock,broadcast,{com.android.deskclock/com.android.deskclock.AlarmInitReceiver}]
+12-26 04:49:41.100 I/am_proc_bound(  505): [0,1025,com.android.deskclock]
+12-26 04:49:41.106 I/am_uid_active(  505): 10082
+12-26 04:49:41.210 I/liblog  (  427): 197
+12-26 04:49:41.211 I/liblog  (  427): 1
+12-26 04:49:41.274 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231781275]
+12-26 04:49:41.274 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231781275]
+12-26 04:49:46.612 I/auditd  (  889): type=1400 audit(0.0:49): avc: denied { getattr } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:49:54.644 I/am_pss  (  505): [859,10096,android.ext.services,13565952,4325376,0,99217408,0,5,3]
+12-26 04:49:54.661 I/am_pss  (  505): [505,1000,system,159416320,135528448,0,282103808,0,0,8]
+12-26 04:50:00.409 I/sf_stop_bootanim(  360): 136966
+12-26 04:50:00.409 I/wm_boot_animation_done(  505): 136966
+12-26 04:50:00.450 I/input_focus(  505): [Focus entering 29bf7ae com.android.settings/com.android.settings.FallbackHome (server),reason=setFocusedWindow]
+12-26 04:50:00.454 I/am_uid_running(  505): 10087
+12-26 04:50:00.494 I/uc_finish_user_boot(  505): 0
+12-26 04:50:00.494 I/am_user_state_changed(  505): [0,1]
+12-26 04:50:00.499 I/uc_send_user_broadcast(  505): [0,android.intent.action.LOCKED_BOOT_COMPLETED]
+12-26 04:50:00.501 I/uc_finish_user_unlocking(  505): 0
+12-26 04:50:00.501 I/am_wtf  (  505): [0,505,system_server,-1,SystemServerTiming,finishUserBoot took too long. elapsedTimeMs=137052]
+12-26 04:50:00.555 I/am_proc_start(  505): [0,1089,10087,com.android.inputmethod.latin,service,{com.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME}]
+12-26 04:50:00.563 I/notification_enqueue(  505): [1000,505,android,55,NULL,-1,Notification(channel=DEVELOPER shortcut=null contentView=null vibrate=null sound=null tick defaults=0x0 flags=0x2 color=0x00000000 vis=PUBLIC),0]
+12-26 04:50:00.575 I/am_pss  (  505): [796,1073,com.android.networkstack.process,21702656,10391552,0,115269632,0,0,6]
+12-26 04:50:00.585 I/am_pss  (  505): [660,10095,com.android.systemui,73738240,54108160,0,189145088,0,0,6]
+12-26 04:50:00.616 I/am_pss  (  505): [843,1000,com.android.settings,27438080,14565376,0,125698048,0,2,4]
+12-26 04:50:00.622 I/am_pss  (  505): [817,1001,com.android.phone,28062720,12783616,0,134008832,0,0,4]
+12-26 04:50:00.629 I/am_pss  (  505): [811,1068,com.android.se,12012544,3883008,0,95338496,0,0,3]
+12-26 04:50:00.645 I/am_proc_bound(  505): [0,1089,com.android.inputmethod.latin]
+12-26 04:50:00.672 I/am_uid_active(  505): 10087
+12-26 04:50:00.764 I/sysui_multi_action(  505): [757,1501,758,1,793,210,794,0,795,210,796,55,806,android,857,DEVELOPER,858,2,947,0,1500,0]
+12-26 04:50:00.764 I/sysui_multi_action(  505): [757,804,799,note_interruptive,801,0,802,1]
+12-26 04:50:00.848 I/am_user_state_changed(  505): [0,2]
+12-26 04:50:00.849 I/ssm_user_unlocking(  505): 0
+12-26 04:50:00.887 I/am_uid_running(  505): 10100
+12-26 04:50:00.896 I/am_proc_start(  505): [0,1114,10100,com.android.providers.media.module,service,{com.android.providers.media.module/com.android.providers.media.fuse.ExternalStorageServiceImpl}]
+12-26 04:50:00.926 I/uc_finish_user_unlocked(  505): 0
+12-26 04:50:00.926 I/am_user_state_changed(  505): [0,3]
+12-26 04:50:00.927 I/wm_task_created(  505): [123,-1]
+12-26 04:50:00.929 I/wm_task_created(  505): [48,-1]
+12-26 04:50:00.931 I/wm_task_created(  505): [154,-1]
+12-26 04:50:00.937 I/wm_task_created(  505): [23,-1]
+12-26 04:50:00.939 I/wm_task_created(  505): [87,-1]
+12-26 04:50:00.940 I/wm_task_created(  505): [108,-1]
+12-26 04:50:00.941 I/wm_task_created(  505): [145,-1]
+12-26 04:50:00.960 I/am_proc_start(  505): [0,1125,1000,com.android.emulator.multidisplay,added application,com.android.emulator.multidisplay]
+12-26 04:50:00.983 I/uc_send_user_broadcast(  505): [0,android.intent.action.USER_UNLOCKED]
+12-26 04:50:00.988 I/auditd  (  889): type=1400 audit(0.0:50): avc: denied { getattr } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:01.000 I/auditd  (  889): type=1400 audit(0.0:51): avc: denied { map } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:01.000 I/auditd  (  889): type=1400 audit(0.0:52): avc: denied { read } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:01.012 I/auditd  ( 1135): type=1400 audit(0.0:53): avc: denied { execute } for comm="init" name="easydroid-reinput.sh" dev="vdb" ino=693 scontext=u:r:init:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:50:01.012 I/auditd  ( 1135): type=1400 audit(0.0:54): avc: denied { entrypoint } for comm="init" path="/vendor/bin/easydroid-reinput.sh" dev="vdb" ino=693 scontext=u:r:shell:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:50:01.018 I/uc_finish_user_unlocked_completed(  505): 0
+12-26 04:50:01.020 I/uc_send_user_broadcast(  505): [0,android.intent.action.BOOT_COMPLETED]
+12-26 04:50:01.028 I/auditd  (  889): type=1400 audit(0.0:55): avc: denied { open } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:01.040 I/auditd  (  889): type=1400 audit(0.0:56): avc: denied { execute } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:01.070 I/ssm_user_unlocked(  505): 0
+12-26 04:50:01.078 I/wm_finish_activity(  505): [0,197334400,7,com.android.settings/.FallbackHome,app-request]
+12-26 04:50:01.092 I/wm_pause_activity(  505): [0,197334400,com.android.settings/.FallbackHome,userLeaving=false,finish]
+12-26 04:50:01.092 I/auditd  (  889): type=1400 audit(0.0:57): avc: denied { map } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:01.092 I/auditd  (  889): type=1400 audit(0.0:58): avc: denied { read } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:01.097 I/sysui_multi_action(  505): [757,1144,758,7,806,com.android.settings,871,com.android.settings.FallbackHome]
+12-26 04:50:01.098 I/wm_on_top_resumed_lost_called(  843): [197334400,com.android.settings.FallbackHome,topStateChangedWhenResumed]
+12-26 04:50:01.099 I/wm_on_paused_called(  843): [197334400,com.android.settings.FallbackHome,performPause]
+12-26 04:50:01.113 I/wm_task_created(  505): [155,-1]
+12-26 04:50:01.114 I/wm_task_moved(  505): [155,1,2147483647]
+12-26 04:50:01.115 I/wm_task_moved(  505): [1,1,5]
+12-26 04:50:01.115 I/wm_create_task(  505): [0,155]
+12-26 04:50:01.115 I/wm_create_activity(  505): [0,18473088,155,app.lawnchair/.LawnchairLauncher,android.intent.action.MAIN,NULL,NULL,268435712]
+12-26 04:50:01.115 I/wm_task_moved(  505): [1,1,5]
+12-26 04:50:01.115 I/wm_task_moved(  505): [155,1,2147483647]
+12-26 04:50:01.115 I/wm_task_to_front(  505): [0,155]
+12-26 04:50:01.120 I/wm_restart_activity(  505): [0,18473088,155,app.lawnchair/.LawnchairLauncher]
+12-26 04:50:01.121 I/wm_set_resumed_activity(  505): [0,app.lawnchair/.LawnchairLauncher,minimalResumeActivityLocked]
+12-26 04:50:01.139 I/input_focus(  505): [Focus leaving 29bf7ae com.android.settings/com.android.settings.FallbackHome (server),reason=NO_WINDOW]
+12-26 04:50:01.141 I/dvm_lock_sample(  505): [system_server,1,android.anim,38,InputMonitor.java,143,void com.android.server.wm.InputMonitor$UpdateInputWindows.run(),TaskChangeNotificationController.java,342,void com.android.server.wm.TaskChangeNotificationController.forAllLocalListeners(com.android.server.wm.TaskChangeNotificationController$TaskStackConsumer, android.os.Message),7]
+12-26 04:50:01.191 I/sysui_multi_action(  505): [757,803,799,window_time_0,802,38]
+12-26 04:50:01.212 I/service_manager_slow(  505): [10,telecom]
+12-26 04:50:01.231 I/am_meminfo(  505): [249376768,1798418432,0,178204672,335512576]
+12-26 04:50:01.235 I/am_pss  (  505): [1025,10082,com.android.deskclock,15123456,7000064,0,104083456,2,19,3]
+12-26 04:50:01.242 I/service_manager_slow( 1114): [59,activity]
+12-26 04:50:01.248 I/am_pss  (  505): [859,10096,android.ext.services,12247040,4403200,0,100171776,2,5,4]
+12-26 04:50:01.256 I/am_pss  (  505): [505,1000,system,172231680,145838080,0,303468544,2,0,8]
+12-26 04:50:01.261 I/service_manager_slow( 1125): [35,activity]
+12-26 04:50:01.310 I/am_uid_running(  505): 10050
+12-26 04:50:01.338 I/am_proc_bound(  505): [0,1114,com.android.providers.media.module]
+12-26 04:50:01.352 I/am_uid_active(  505): 10100
+12-26 04:50:01.367 I/am_proc_bound(  505): [0,1125,com.android.emulator.multidisplay]
+12-26 04:50:01.418 I/liblog  (  427): 173
+12-26 04:50:01.434 I/liblog  (  427): 97
+12-26 04:50:01.439 I/am_uid_active(  505): 10050
+12-26 04:50:01.439 I/dvm_lock_sample(  505): [system_server,1,Binder:505_2,104,ActivityManagerService.java,12004,boolean com.android.server.am.ActivityManagerService.unbindService(android.app.IServiceConnection),,0,null,20]
+12-26 04:50:01.447 I/am_uid_running(  505): 10054
+12-26 04:50:01.458 I/dvm_lock_sample(  505): [system_server,0,pool-7-thread-1,89,ActivityManagerService.java,12438,android.content.Intent com.android.server.am.ActivityManagerService.registerReceiverWithFeature(android.app.IApplicationThread, java.lang.String, java.lang.String, java.lang.String, android.content.IIntentReceiver, android.content.IntentFilter, java.lang.String, int, int),,0,null,17]
+12-26 04:50:01.458 I/dvm_lock_sample(  505): [system_server,0,Binder:505_8,144,ActivityManagerService.java,12035,void com.android.server.am.ActivityManagerService.serviceDoneExecuting(android.os.IBinder, int, int, int),,0,null,28]
+12-26 04:50:01.460 I/dvm_lock_sample(  505): [system_server,0,backup,70,ActivityManagerService.java,12438,android.content.Intent com.android.server.am.ActivityManagerService.registerReceiverWithFeature(android.app.IApplicationThread, java.lang.String, java.lang.String, java.lang.String, android.content.IIntentReceiver, android.content.IntentFilter, java.lang.String, int, int),,0,null,14]
+12-26 04:50:01.471 I/am_proc_start(  505): [0,1167,10050,com.android.traceur,broadcast,{com.android.traceur/com.android.traceur.Receiver}]
+12-26 04:50:01.508 I/liblog  (  427): 1047
+12-26 04:50:01.508 I/am_proc_start(  505): [0,1185,10054,com.android.printspooler,service,{com.android.printspooler/com.android.printspooler.model.PrintSpoolerService}]
+12-26 04:50:01.519 I/service_manager_slow(  505): [60,notification]
+12-26 04:50:01.534 I/liblog  (  427): 124
+12-26 04:50:01.534 I/liblog  (  427): 1
+12-26 04:50:01.538 I/liblog  (  427): 61
+12-26 04:50:01.538 I/liblog  (  427): 1
+12-26 04:50:01.553 I/service_manager_slow( 1167): [59,activity]
+12-26 04:50:01.554 I/am_proc_bound(  505): [0,1167,com.android.traceur]
+12-26 04:50:01.586 I/am_proc_bound(  505): [0,1185,com.android.printspooler]
+12-26 04:50:01.596 I/am_uid_active(  505): 10054
+12-26 04:50:01.607 I/liblog  (  427): 318
+12-26 04:50:01.617 I/commit_sys_config_file(  505): [input-subtypes,12]
+12-26 04:50:01.672 I/liblog  (  427): 796
+12-26 04:50:01.700 I/liblog  (  427): 178
+12-26 04:50:01.730 I/liblog  (  427): 157
+12-26 04:50:01.769 I/liblog  (  427): 11
+12-26 04:50:01.802 I/liblog  (  427): 262
+12-26 04:50:01.804 I/am_uid_running(  505): 10035
+12-26 04:50:01.862 I/am_proc_start(  505): [0,1224,1000,com.android.keychain,service,{com.android.keychain/com.android.keychain.KeyChainService}]
+12-26 04:50:01.875 I/liblog  (  427): 1157
+12-26 04:50:01.927 I/am_proc_bound(  505): [0,1224,com.android.keychain]
+12-26 04:50:01.961 I/liblog  (  427): 1152
+12-26 04:50:01.961 I/liblog  (  427): 4
+12-26 04:50:02.000 I/am_proc_start(  505): [0,1244,10035,android.process.acore,content provider,{com.android.providers.userdictionary/com.android.providers.userdictionary.UserDictionaryProvider}]
+12-26 04:50:02.038 I/liblog  (  427): 844
+12-26 04:50:02.054 I/am_proc_bound(  505): [0,1244,android.process.acore]
+12-26 04:50:02.065 I/am_uid_active(  505): 10035
+12-26 04:50:02.085 I/liblog  (  427): 493
+12-26 04:50:02.085 I/liblog  (  427): 1
+12-26 04:50:02.086 I/liblog  (  427): 19
+12-26 04:50:02.087 I/liblog  (  427): 40
+12-26 04:50:02.089 I/liblog  (  427): 44
+12-26 04:50:02.091 I/liblog  (  427): 44
+12-26 04:50:02.091 I/liblog  (  427): 1
+12-26 04:50:02.093 I/liblog  (  427): 20
+12-26 04:50:02.094 I/liblog  (  427): 20
+12-26 04:50:02.095 I/liblog  (  427): 11
+12-26 04:50:02.098 I/liblog  (  427): 42
+12-26 04:50:02.098 I/liblog  (  427): 1
+12-26 04:50:02.102 I/liblog  (  427): 89
+12-26 04:50:02.103 I/liblog  (  427): 19
+12-26 04:50:02.110 I/liblog  (  427): 99
+12-26 04:50:02.111 I/liblog  (  427): 15
+12-26 04:50:02.114 I/liblog  (  427): 36
+12-26 04:50:02.167 I/liblog  (  427): 583
+12-26 04:50:02.167 I/liblog  (  427): 1
+12-26 04:50:02.184 I/auditd  (  889): type=1400 audit(0.0:65): avc: denied { getattr } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:02.209 I/liblog  (  427): 14
+12-26 04:50:02.209 I/liblog  (  427): 1
+12-26 04:50:02.213 I/liblog  (  427): 50
+12-26 04:50:02.224 I/liblog  (  427): 89
+12-26 04:50:02.255 I/liblog  (  427): 511
+12-26 04:50:02.316 I/liblog  (  427): 935
+12-26 04:50:02.338 I/liblog  (  427): 338
+12-26 04:50:02.360 I/auditd  (  889): type=1400 audit(0.0:66): avc: denied { map } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:02.360 I/auditd  (  889): type=1400 audit(0.0:67): avc: denied { read } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:02.372 I/liblog  (  427): 205
+12-26 04:50:02.399 I/liblog  (  427): 341
+12-26 04:50:02.432 I/liblog  (  427): 174
+12-26 04:50:02.515 I/liblog  (  427): 1688
+12-26 04:50:02.542 I/liblog  (  427): 425
+12-26 04:50:02.578 I/liblog  (  427): 641
+12-26 04:50:02.588 I/liblog  (  427): 116
+12-26 04:50:02.600 I/auditd  ( 1276): type=1400 audit(0.0:68): avc: denied { read } for comm="crash_dump64" name="libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:crash_dump:s0:c50,c256,c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=com.android.traceur
+12-26 04:50:02.600 I/auditd  ( 1276): type=1400 audit(0.0:69): avc: denied { open } for comm="crash_dump64" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:crash_dump:s0:c50,c256,c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=com.android.traceur
+12-26 04:50:02.619 I/liblog  (  427): 152
+12-26 04:50:02.619 I/liblog  (  427): 2
+12-26 04:50:02.644 I/liblog  (  427): 104
+12-26 04:50:02.654 I/wm_on_create_called(  889): [18473088,app.lawnchair.LawnchairLauncher,performCreate]
+12-26 04:50:02.657 I/wm_on_start_called(  889): [18473088,app.lawnchair.LawnchairLauncher,handleStartActivity]
+12-26 04:50:02.658 I/wm_on_resume_called(  889): [18473088,app.lawnchair.LawnchairLauncher,RESUME_ACTIVITY]
+12-26 04:50:02.667 I/wm_on_top_resumed_gained_called(  889): [18473088,app.lawnchair.LawnchairLauncher,topStateChangedWhenResumed]
+12-26 04:50:02.672 I/liblog  (  427): 376
+12-26 04:50:02.869 I/commit_sys_config_file(  505): [jobs,4]
+12-26 04:50:02.996 I/liblog  (  427): 9401
+12-26 04:50:02.996 I/liblog  (  427): 1
+12-26 04:50:03.080 I/liblog  (  427): 220
+12-26 04:50:03.105 I/liblog  (  427): 141
+12-26 04:50:03.105 I/liblog  (  427): 1
+12-26 04:50:03.251 I/input_focus(  505): [Focus request 8c3bfc3 app.lawnchair/app.lawnchair.LawnchairLauncher,reason=UpdateInputWindows]
+12-26 04:50:03.392 I/liblog  (  427): 262
+12-26 04:50:03.392 I/auditd  ( 1276): type=1400 audit(0.0:77): avc: denied { open } for comm="crash_dump64" path="/dev/__properties__/u:object_r:packagemanager_config_prop:s0" dev="tmpfs" ino=182 scontext=u:r:crash_dump:s0:c50,c256,c512,c768 tcontext=u:object_r:packagemanager_config_prop:s0 tclass=file permissive=1 app=com.android.traceur
+12-26 04:50:03.392 I/auditd  ( 1276): type=1400 audit(0.0:78): avc: denied { getattr } for comm="crash_dump64" path="/dev/__properties__/u:object_r:packagemanager_config_prop:s0" dev="tmpfs" ino=182 scontext=u:r:crash_dump:s0:c50,c256,c512,c768 tcontext=u:object_r:packagemanager_config_prop:s0 tclass=file permissive=1 app=com.android.traceur
+12-26 04:50:03.392 I/auditd  ( 1276): type=1400 audit(0.0:79): avc: denied { map } for comm="crash_dump64" path="/dev/__properties__/u:object_r:packagemanager_config_prop:s0" dev="tmpfs" ino=182 scontext=u:r:crash_dump:s0:c50,c256,c512,c768 tcontext=u:object_r:packagemanager_config_prop:s0 tclass=file permissive=1 app=com.android.traceur
+12-26 04:50:03.396 I/auditd  ( 1276): type=1400 audit(0.0:80): avc: denied { open } for comm="crash_dump64" path="/dev/__properties__/u:object_r:media_variant_prop:s0" dev="tmpfs" ino=165 scontext=u:r:crash_dump:s0:c50,c256,c512,c768 tcontext=u:object_r:media_variant_prop:s0 tclass=file permissive=1 app=com.android.traceur
+12-26 04:50:03.396 I/auditd  ( 1276): type=1400 audit(0.0:81): avc: denied { getattr } for comm="crash_dump64" path="/dev/__properties__/u:object_r:media_variant_prop:s0" dev="tmpfs" ino=165 scontext=u:r:crash_dump:s0:c50,c256,c512,c768 tcontext=u:object_r:media_variant_prop:s0 tclass=file permissive=1 app=com.android.traceur
+12-26 04:50:03.454 I/liblog  (  427): 43
+12-26 04:50:03.489 I/sysui_multi_action(  505): [319,2373,322,2372,325,137,757,761,758,8,759,2,806,app.lawnchair,871,app.lawnchair.LawnchairLauncher,905,0,1320,4,1321,2]
+12-26 04:50:03.490 I/wm_activity_launch_time(  505): [0,18473088,app.lawnchair/.LawnchairLauncher,2372]
+12-26 04:50:03.497 I/liblog  (  427): 499
+12-26 04:50:03.503 I/input_focus(  505): [Focus entering 8c3bfc3 app.lawnchair/app.lawnchair.LawnchairLauncher (server),reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-26 04:50:03.506 I/liblog  (  427): 96
+12-26 04:50:03.575 I/wm_destroy_activity(  505): [0,197334400,7,com.android.settings/.FallbackHome,finish-idle]
+12-26 04:50:03.579 I/liblog  (  427): 1087
+12-26 04:50:03.579 I/wm_on_stop_called(  843): [197334400,com.android.settings.FallbackHome,LIFECYCLER_STOP_ACTIVITY]
+12-26 04:50:03.583 I/wm_on_destroy_called(  843): [197334400,com.android.settings.FallbackHome,performDestroy]
+12-26 04:50:03.644 I/liblog  (  427): 773
+12-26 04:50:03.675 I/liblog  (  427): 192
+12-26 04:50:03.711 I/liblog  (  427): 120
+12-26 04:50:03.761 I/wm_task_removed(  505): [7,cleanUpResourcesForDestroy]
+12-26 04:50:03.762 I/wm_task_removed(  505): [7,removeChild:removeChild last r=ActivityRecord{bc31580 u0 com.android.settings/.FallbackHome t-1 f}} in t=Task{842ad67 #7 type=home A=1000:com.android.settings.FallbackHome U=0 visible=false mode=fullscreen translucent=true sz=0}]
+12-26 04:50:03.762 I/wm_task_removed(  505): [7,removeChild]
+12-26 04:50:03.831 I/liblog  (  427): 3
+12-26 04:50:03.833 I/liblog  (  427): 40
+12-26 04:50:03.833 I/liblog  (  427): 1
+12-26 04:50:03.833 I/liblog  (  427): 2
+12-26 04:50:03.833 I/liblog  (  427): 3
+12-26 04:50:03.837 I/liblog  (  427): 67
+12-26 04:50:03.837 I/liblog  (  427): 3
+12-26 04:50:03.842 I/liblog  (  427): 74
+12-26 04:50:03.857 I/am_crash(  505): [505,0,com.android.traceur,814267973,Native crash,Aborted,unknown,0]
+12-26 04:50:03.859 I/am_broadcast_discard_app(  505): [0,169337510,android.intent.action.BOOT_COMPLETED,0,ResolveInfo{37de18a com.android.traceur/.Receiver p=2147483647 m=0x108000}]
+12-26 04:50:03.860 I/sysui_multi_action(  505): [757,316,758,4,759,-1]
+12-26 04:50:03.870 I/am_uid_running(  505): 10073
+12-26 04:50:03.877 I/am_proc_died(  505): [0,1167,com.android.traceur,925,19]
+12-26 04:50:03.882 I/am_uid_stopped(  505): 10050
+12-26 04:50:03.884 I/am_uid_active(  505): 10073
+12-26 04:50:03.886 I/liblog  (  427): 159
+12-26 04:50:03.886 I/am_proc_start(  505): [0,1300,10073,com.android.dialer,broadcast,{com.android.dialer/com.android.dialer.app.calllog.CallLogReceiver}]
+12-26 04:50:03.903 I/commit_sys_config_file(  505): [log-files,38364]
+12-26 04:50:03.904 I/am_proc_bound(  505): [0,1300,com.android.dialer]
+12-26 04:50:03.915 I/am_uid_running(  505): 10036
+12-26 04:50:03.918 I/liblog  (  427): 35
+12-26 04:50:03.921 I/dropbox_file_copy(  505): [/data/tombstones/tombstone_39,98304,SYSTEM_TOMBSTONE]
+12-26 04:50:03.941 I/am_proc_start(  505): [0,1317,10036,android.process.media,content provider,{com.android.providers.downloads/com.android.providers.downloads.DownloadProvider}]
+12-26 04:50:03.967 I/liblog  (  427): 128
+12-26 04:50:03.972 I/am_proc_bound(  505): [0,1317,android.process.media]
+12-26 04:50:03.975 I/commit_sys_config_file(  505): [log-files,38436]
+12-26 04:50:03.978 I/am_uid_active(  505): 10036
+12-26 04:50:04.009 I/backup_transport_lifecycle(  505): [com.android.localtransport/.LocalTransportService,1]
+12-26 04:50:04.010 I/am_proc_start(  505): [0,1335,1000,com.android.localtransport,service,{com.android.localtransport/com.android.localtransport.LocalTransportService}]
+12-26 04:50:04.027 I/liblog  (  427): 813
+12-26 04:50:04.027 I/liblog  (  427): 1
+12-26 04:50:04.033 I/am_proc_bound(  505): [0,1335,com.android.localtransport]
+12-26 04:50:04.040 I/liblog  (  427): 157
+12-26 04:50:04.058 I/liblog  (  427): 159
+12-26 04:50:04.064 I/liblog  (  427): 46
+12-26 04:50:04.082 I/sysui_multi_action(  505): [757,1717,758,1,759,0]
+12-26 04:50:04.082 I/sysui_multi_action(  505): [757,1717,758,2,759,0]
+12-26 04:50:04.082 I/sysui_multi_action(  505): [757,1717,758,3,759,0]
+12-26 04:50:04.085 I/commit_sys_config_file(  505): [log-files,38546]
+12-26 04:50:04.097 I/backup_transport_connection(  505): [com.android.localtransport/.LocalTransportService,1]
+12-26 04:50:04.101 I/backup_transport_lifecycle(  505): [com.android.localtransport/.LocalTransportService,0]
+12-26 04:50:04.101 I/backup_transport_connection(  505): [com.android.localtransport/.LocalTransportService,0]
+12-26 04:50:04.115 I/liblog  (  427): 551
+12-26 04:50:04.115 I/liblog  (  427): 2
+12-26 04:50:04.136 I/liblog  (  427): 104
+12-26 04:50:04.171 I/liblog  (  427): 138
+12-26 04:50:04.171 I/liblog  (  427): 1
+12-26 04:50:04.176 I/am_uid_running(  505): 10078
+12-26 04:50:04.335 I/liblog  (  427): 3750
+12-26 04:50:04.335 I/liblog  (  427): 1
+12-26 04:50:04.339 I/am_proc_start(  505): [0,1362,10078,com.android.calendar,broadcast,{com.android.calendar/com.android.calendar.alerts.AlertReceiver}]
+12-26 04:50:04.378 I/am_proc_bound(  505): [0,1362,com.android.calendar]
+12-26 04:50:04.382 I/am_uid_active(  505): 10078
+12-26 04:50:04.982 I/am_uid_running(  505): 10083
+12-26 04:50:04.990 I/am_proc_start(  505): [0,1380,10083,com.android.camera2,broadcast,{com.android.camera2/com.android.camera.SetActivitiesCameraReceiver}]
+12-26 04:50:05.016 I/am_proc_bound(  505): [0,1380,com.android.camera2]
+12-26 04:50:05.018 I/am_uid_active(  505): 10083
+12-26 04:50:05.031 I/liblog  (  427): 82
+12-26 04:50:05.178 I/liblog  (  427): 87
+12-26 04:50:05.199 I/liblog  (  427): 143
+12-26 04:50:05.341 I/notification_cancel_all(  505): [10083,1380,com.android.camera2,0,0,64,9,NULL]
+12-26 04:50:05.345 I/am_uid_running(  505): 10097
+12-26 04:50:05.355 I/am_proc_start(  505): [0,1398,10097,com.android.cellbroadcastreceiver.module,broadcast,{com.android.cellbroadcastreceiver.module/com.android.cellbroadcastreceiver.CellBroadcastReceiver}]
+12-26 04:50:05.380 I/am_proc_bound(  505): [0,1398,com.android.cellbroadcastreceiver.module]
+12-26 04:50:05.382 I/am_uid_active(  505): 10097
+12-26 04:50:05.419 I/liblog  (  427): 310
+12-26 04:50:05.475 I/am_uid_running(  505): 10074
+12-26 04:50:05.484 I/am_proc_start(  505): [0,1417,10074,com.android.contacts,broadcast,{com.android.contacts/com.android.contacts.interactions.OnBootOrUpgradeReceiver}]
+12-26 04:50:05.509 I/am_proc_bound(  505): [0,1417,com.android.contacts]
+12-26 04:50:05.511 I/am_uid_active(  505): 10074
+12-26 04:50:06.062 I/commit_sys_config_file(  505): [jobs,4]
+12-26 04:50:06.592 I/auditd  ( 1114): type=1400 audit(0.0:103): avc: denied { getattr } for comm=4173796E635461736B202331 path="/product/media/bootanimation.zip" dev="vdd" ino=358 scontext=u:r:mediaprovider_app:s0:c100,c256,c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=com.android.providers.media.module
+12-26 04:50:06.691 I/am_proc_start(  505): [0,1438,1000,com.android.dynsystem,broadcast,{com.android.dynsystem/com.android.dynsystem.BootCompletedReceiver}]
+12-26 04:50:06.725 I/am_proc_bound(  505): [0,1438,com.android.dynsystem]
+12-26 04:50:06.768 I/am_uid_running(  505): 10072
+12-26 04:50:06.775 I/am_proc_start(  505): [0,1457,1000,com.android.dynsystem:dynsystem,service,{com.android.dynsystem/com.android.dynsystem.DynamicSystemInstallationService}]
+12-26 04:50:06.786 I/am_proc_start(  505): [0,1458,10072,com.android.imsserviceentitlement,broadcast,{com.android.imsserviceentitlement/com.android.imsserviceentitlement.fcm.FcmRegistrationReceiver}]
+12-26 04:50:06.811 I/am_proc_bound(  505): [0,1457,com.android.dynsystem:dynsystem]
+12-26 04:50:06.823 I/am_proc_bound(  505): [0,1458,com.android.imsserviceentitlement]
+12-26 04:50:06.827 I/liblog  (  427): 692
+12-26 04:50:06.828 I/liblog  (  427): 1
+12-26 04:50:06.829 I/am_uid_active(  505): 10072
+12-26 04:50:06.841 I/liblog  (  427): 138
+12-26 04:50:06.862 I/liblog  (  427): 15
+12-26 04:50:06.862 I/liblog  (  427): 1
+12-26 04:50:06.939 I/am_uid_running(  505): 10051
+12-26 04:50:06.969 I/am_proc_start(  505): [0,1491,10051,com.android.managedprovisioning,broadcast,{com.android.managedprovisioning/com.android.managedprovisioning.BootReminder}]
+12-26 04:50:06.998 I/liblog  (  427): 130
+12-26 04:50:07.005 I/am_proc_bound(  505): [0,1491,com.android.managedprovisioning]
+12-26 04:50:07.007 I/am_uid_active(  505): 10051
+12-26 04:50:07.027 I/liblog  (  427): 146
+12-26 04:50:07.027 I/liblog  (  427): 1
+12-26 04:50:07.114 I/am_uid_running(  505): 10080
+12-26 04:50:07.123 I/liblog  (  427): 41
+12-26 04:50:07.123 I/liblog  (  427): 1
+12-26 04:50:07.123 I/liblog  (  427): 1
+12-26 04:50:07.136 I/am_proc_start(  505): [0,1508,10080,com.android.messaging,broadcast,{com.android.messaging/com.android.messaging.receiver.BootAndPackageReplacedReceiver}]
+12-26 04:50:07.172 I/am_proc_bound(  505): [0,1508,com.android.messaging]
+12-26 04:50:07.175 I/am_uid_active(  505): 10080
+12-26 04:50:07.332 I/am_uid_running(  505): 1027
+12-26 04:50:07.362 I/am_proc_start(  505): [0,1530,1027,com.android.nfc,broadcast,{com.android.nfc/com.android.nfc.NfcBootCompletedReceiver}]
+12-26 04:50:07.390 I/liblog  (  427): 24
+12-26 04:50:07.390 I/liblog  (  427): 1
+12-26 04:50:07.410 I/am_proc_bound(  505): [0,1530,com.android.nfc]
+12-26 04:50:07.418 I/liblog  (  427): 125
+12-26 04:50:07.422 I/am_uid_active(  505): 1027
+12-26 04:50:07.454 I/liblog  (  427): 241
+12-26 04:50:07.471 I/liblog  (  427): 75
+12-26 04:50:07.471 I/liblog  (  427): 1
+12-26 04:50:07.495 I/liblog  (  427): 4
+12-26 04:50:07.522 I/liblog  (  427): 190
+12-26 04:50:07.654 I/liblog  (  427): 164
+12-26 04:50:07.674 I/liblog  (  427): 36
+12-26 04:50:07.730 I/liblog  (  427): 68
+12-26 04:50:07.754 I/liblog  (  427): 190
+12-26 04:50:07.828 I/auditd  ( 1554): type=1400 audit(0.0:104): avc: denied { read } for comm="crash_dump64" name="libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:crash_dump:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:50:07.828 I/auditd  ( 1554): type=1400 audit(0.0:105): avc: denied { open } for comm="crash_dump64" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:crash_dump:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:50:07.828 I/auditd  ( 1554): type=1400 audit(0.0:106): avc: denied { getattr } for comm="crash_dump64" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:crash_dump:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:50:07.828 I/auditd  ( 1554): type=1400 audit(0.0:107): avc: denied { map } for comm="crash_dump64" path="/vendor/lib64/libOpenglSystemCommon.so" dev="vdb" ino=578 scontext=u:r:crash_dump:s0 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1
+12-26 04:50:07.856 I/auditd  ( 1554): type=1400 audit(0.0:108): avc: denied { read } for comm="crash_dump64" name="libndk_translation.so" dev="vda" ino=2027 scontext=u:r:crash_dump:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:50:07.856 I/auditd  ( 1554): type=1400 audit(0.0:109): avc: denied { open } for comm="crash_dump64" path="/system/lib64/libndk_translation.so" dev="vda" ino=2027 scontext=u:r:crash_dump:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:50:07.856 I/auditd  ( 1554): type=1400 audit(0.0:110): avc: denied { getattr } for comm="crash_dump64" path="/system/lib64/libndk_translation.so" dev="vda" ino=2027 scontext=u:r:crash_dump:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:50:07.856 I/auditd  ( 1554): type=1400 audit(0.0:111): avc: denied { map } for comm="crash_dump64" path="/system/lib64/libndk_translation.so" dev="vda" ino=2027 scontext=u:r:crash_dump:s0 tcontext=u:object_r:system_native_bridge_file:s0 tclass=file permissive=1
+12-26 04:50:07.964 I/auditd  ( 1554): type=1400 audit(0.0:112): avc: denied { open } for comm="crash_dump64" path="/dev/__properties__/u:object_r:packagemanager_config_prop:s0" dev="tmpfs" ino=182 scontext=u:r:crash_dump:s0 tcontext=u:object_r:packagemanager_config_prop:s0 tclass=file permissive=1
+12-26 04:50:08.169 I/am_crash(  505): [505,0,com.android.nfc,281591365,Native crash,Aborted,unknown,0]
+12-26 04:50:08.170 I/am_broadcast_discard_app(  505): [0,169337510,android.intent.action.BOOT_COMPLETED,24,ResolveInfo{6eecee8 com.android.nfc/.NfcBootCompletedReceiver m=0x108000}]
+12-26 04:50:08.171 I/sysui_multi_action(  505): [757,316,758,4,759,-1]
+12-26 04:50:08.171 I/am_uid_running(  505): 10070
+12-26 04:50:08.182 I/dropbox_file_copy(  505): [/data/tombstones/tombstone_40,98304,SYSTEM_TOMBSTONE]
+12-26 04:50:08.188 I/am_proc_died(  505): [0,1530,com.android.nfc,0,11]
+12-26 04:50:08.188 I/am_uid_stopped(  505): 1027
+12-26 04:50:08.190 I/am_uid_active(  505): 10070
+12-26 04:50:08.191 I/am_proc_start(  505): [0,1561,10070,com.android.onetimeinitializer,broadcast,{com.android.onetimeinitializer/com.android.onetimeinitializer.OneTimeInitializerReceiver}]
+12-26 04:50:08.191 I/commit_sys_config_file(  505): [log-files,42652]
+12-26 04:50:08.209 I/am_proc_bound(  505): [0,1561,com.android.onetimeinitializer]
+12-26 04:50:08.213 I/commit_sys_config_file(  505): [log-files,42674]
+12-26 04:50:08.227 I/liblog  (  427): 157
+12-26 04:50:08.241 I/am_uid_running(  505): 10041
+12-26 04:50:08.248 I/am_proc_start(  505): [0,1580,10041,com.android.packageinstaller,broadcast,{com.android.packageinstaller/com.android.packageinstaller.TemporaryFileManager}]
+12-26 04:50:08.267 I/am_proc_bound(  505): [0,1580,com.android.packageinstaller]
+12-26 04:50:08.270 I/am_uid_active(  505): 10041
+12-26 04:50:08.467 I/liblog  (  427): 135
+12-26 04:50:08.467 I/liblog  (  427): 1
+12-26 04:50:08.738 I/liblog  (  427): 63
+12-26 04:50:08.738 I/liblog  (  427): 1
+12-26 04:50:08.738 I/liblog  (  427): 4
+12-26 04:50:08.739 I/liblog  (  427): 4
+12-26 04:50:08.739 I/liblog  (  427): 2
+12-26 04:50:08.739 I/liblog  (  427): 1
+12-26 04:50:08.739 I/liblog  (  427): 2
+12-26 04:50:08.739 I/liblog  (  427): 1
+12-26 04:50:08.764 I/am_crash(  505): [505,0,com.android.packageinstaller,818429509,Native crash,Aborted,unknown,0]
+12-26 04:50:08.766 I/am_broadcast_discard_app(  505): [0,169337510,android.intent.action.BOOT_COMPLETED,26,ResolveInfo{1c06fcb com.android.packageinstaller/.TemporaryFileManager m=0x108000}]
+12-26 04:50:08.767 I/am_uid_running(  505): 10103
+12-26 04:50:08.775 I/sysui_multi_action(  505): [757,316,758,4,759,-1]
+12-26 04:50:08.775 I/dropbox_file_copy(  505): [/data/tombstones/tombstone_41,98304,SYSTEM_TOMBSTONE]
+12-26 04:50:08.780 I/am_proc_start(  505): [0,1606,10103,com.android.permissioncontroller,broadcast,{com.android.permissioncontroller/com.android.permissioncontroller.permission.service.LocationAccessCheck$SetupPeriodicBackgroundLocationAccessCheck}]
+12-26 04:50:08.787 I/liblog  (  427): 38
+12-26 04:50:08.787 I/commit_sys_config_file(  505): [log-files,43248]
+12-26 04:50:08.793 I/am_proc_died(  505): [0,1580,com.android.packageinstaller,0,11]
+12-26 04:50:08.795 I/am_uid_stopped(  505): 10041
+12-26 04:50:08.796 I/am_uid_active(  505): 10103
+12-26 04:50:08.811 I/am_proc_bound(  505): [0,1606,com.android.permissioncontroller]
+12-26 04:50:08.818 I/commit_sys_config_file(  505): [log-files,43279]
+12-26 04:50:08.965 I/am_kill (  505): [0,1224,com.android.keychain,975,empty #17]
+12-26 04:50:08.967 I/am_uid_running(  505): 10049
+12-26 04:50:08.974 I/am_proc_start(  505): [0,1624,10049,com.android.providers.calendar,broadcast,{com.android.providers.calendar/com.android.providers.calendar.CalendarReceiver}]
+12-26 04:50:08.974 I/am_proc_died(  505): [0,1224,com.android.keychain,975,19]
+12-26 04:50:08.975 I/am_uid_active(  505): 10049
+12-26 04:50:08.991 I/am_proc_bound(  505): [0,1624,com.android.providers.calendar]
+12-26 04:50:09.010 I/liblog  (  427): 12
+12-26 04:50:09.034 I/liblog  (  427): 214
+12-26 04:50:09.049 I/am_kill (  505): [0,843,com.android.settings,975,empty #17]
+12-26 04:50:09.059 I/liblog  (  427): 100
+12-26 04:50:09.071 I/am_proc_died(  505): [0,843,com.android.settings,975,19]
+12-26 04:50:09.080 I/am_proc_start(  505): [0,1646,1000,com.android.settings,broadcast,{com.android.settings/com.android.settings.fuelgauge.batterytip.AnomalyConfigReceiver}]
+12-26 04:50:09.096 I/am_proc_bound(  505): [0,1646,com.android.settings]
+12-26 04:50:09.107 I/liblog  (  427): 415
+12-26 04:50:09.107 I/liblog  (  427): 1
+12-26 04:50:09.107 I/liblog  (  427): 4
+12-26 04:50:09.107 I/liblog  (  427): 3
+12-26 04:50:09.135 I/am_uid_running(  505): 2000
+12-26 04:50:09.136 I/am_kill (  505): [0,1335,com.android.localtransport,975,empty #17]
+12-26 04:50:09.141 I/am_proc_start(  505): [0,1663,2000,com.android.shell,broadcast,{com.android.shell/com.android.shell.HeapDumpReceiver}]
+12-26 04:50:09.142 I/liblog  (  427): 200
+12-26 04:50:09.147 I/am_proc_died(  505): [0,1335,com.android.localtransport,975,19]
+12-26 04:50:09.151 I/am_uid_active(  505): 2000
+12-26 04:50:09.157 I/am_proc_bound(  505): [0,1663,com.android.shell]
+12-26 04:50:09.170 I/liblog  (  427): 215
+12-26 04:50:09.171 I/liblog  (  427): 1
+12-26 04:50:09.191 I/am_uid_running(  505): 10037
+12-26 04:50:09.192 I/am_kill (  505): [0,1362,com.android.calendar,975,empty #17]
+12-26 04:50:09.198 I/am_proc_start(  505): [0,1680,10037,com.android.statementservice,broadcast,{com.android.statementservice/com.android.statementservice.domain.BootCompletedReceiver}]
+12-26 04:50:09.204 I/am_proc_died(  505): [0,1362,com.android.calendar,975,19]
+12-26 04:50:09.204 I/am_uid_stopped(  505): 10078
+12-26 04:50:09.207 I/am_uid_active(  505): 10037
+12-26 04:50:09.217 I/am_proc_bound(  505): [0,1680,com.android.statementservice]
+12-26 04:50:09.301 I/am_kill (  505): [0,1380,com.android.camera2,975,empty #17]
+12-26 04:50:09.309 I/am_proc_died(  505): [0,1380,com.android.camera2,975,19]
+12-26 04:50:09.309 I/am_uid_stopped(  505): 10083
+12-26 04:50:09.340 I/am_uid_running(  505): 10046
+12-26 04:50:09.349 I/am_proc_start(  505): [0,1715,10046,com.android.externalstorage,broadcast,{com.android.externalstorage/com.android.externalstorage.MountReceiver}]
+12-26 04:50:09.362 I/am_proc_bound(  505): [0,1715,com.android.externalstorage]
+12-26 04:50:09.362 I/service_manager_stats(  505): [100,153,34765]
+12-26 04:50:09.390 I/am_kill (  505): [0,1398,com.android.cellbroadcastreceiver.module,975,empty #17]
+12-26 04:50:09.406 I/liblog  (  427): 202
+12-26 04:50:09.406 I/liblog  (  427): 1
+12-26 04:50:09.407 I/am_proc_died(  505): [0,1398,com.android.cellbroadcastreceiver.module,975,19]
+12-26 04:50:09.407 I/am_uid_stopped(  505): 10097
+12-26 04:50:09.628 I/auditd  ( 1135): type=1400 audit(0.0:172): avc: denied { write } for comm="easydroid-reinp" name="kmsg" dev="tmpfs" ino=5 scontext=u:r:shell:s0 tcontext=u:object_r:kmsg_device:s0 tclass=chr_file permissive=1
+12-26 04:50:09.628 I/auditd  ( 1135): type=1400 audit(0.0:173): avc: denied { open } for comm="easydroid-reinp" path="/dev/kmsg" dev="tmpfs" ino=5 scontext=u:r:shell:s0 tcontext=u:object_r:kmsg_device:s0 tclass=chr_file permissive=1
+12-26 04:50:09.632 I/auditd  (    1): type=1107 audit(0.0:174): uid=0 auid=4294967295 ses=4294967295 subj=u:r:init:s0 msg='avc: denied { set } for property=persist.sys.locale pid=1739 uid=0 gid=0 scontext=u:r:shell:s0 tcontext=u:object_r:exported_system_prop:s0 tclass=property_service permissive=1'
+12-26 04:50:09.646 I/liblog  (  427): 242
+12-26 04:50:09.710 I/liblog  (  427): 122
+12-26 04:50:09.710 I/liblog  (  427): 1
+12-26 04:50:09.723 I/am_crash(  505): [660,0,com.android.systemui,818462221,java.lang.NullPointerException,id == null,TimeZone.java,567]
+12-26 04:50:09.725 I/am_broadcast_discard_filter(  505): [0,174755987,android.intent.action.TIMEZONE_CHANGED,5,209833670]
+12-26 04:50:09.727 I/sysui_multi_action(  505): [757,316,758,4,759,-1]
+12-26 04:50:09.742 I/liblog  (  427): 575
+12-26 04:50:09.742 I/liblog  (  427): 1
+12-26 04:50:09.747 I/am_proc_died(  505): [0,660,com.android.systemui,-800,0]
+12-26 04:50:09.750 I/am_schedule_service_restart(  505): [0,com.android.systemui/.keyguard.KeyguardService,0]
+12-26 04:50:09.750 I/wm_task_removed(  505): [2,setTaskOrganizer]
+12-26 04:50:09.751 I/wm_task_removed(  505): [3,setTaskOrganizer]
+12-26 04:50:09.751 I/wm_task_removed(  505): [4,setTaskOrganizer]
+12-26 04:50:09.751 I/wm_task_removed(  505): [5,setTaskOrganizer]
+12-26 04:50:09.751 I/wm_task_removed(  505): [6,setTaskOrganizer]
+12-26 04:50:09.762 I/am_schedule_service_restart(  505): [0,com.android.systemui/.dump.SystemUIAuxiliaryDumpService,0]
+12-26 04:50:09.762 I/am_schedule_service_restart(  505): [0,com.android.systemui/.SystemUIService,0]
+12-26 04:50:09.763 I/am_schedule_service_restart(  505): [0,com.android.systemui/.ImageWallpaper,0]
+12-26 04:50:09.763 I/input_focus(  505): [Focus leaving 8c3bfc3 app.lawnchair/app.lawnchair.LawnchairLauncher (server),reason=NOT_VISIBLE]
+12-26 04:50:09.767 I/wm_set_keyguard_shown(  505): [1,0,0,setKeyguardShown]
+12-26 04:50:09.778 I/liblog  (  427): 178
+12-26 04:50:09.863 I/wm_pause_activity(  505): [0,18473088,app.lawnchair/.LawnchairLauncher,userLeaving=false,sleep]
+12-26 04:50:09.865 I/wm_add_to_stopping(  505): [0,18473088,app.lawnchair/.LawnchairLauncher,makeInvisible]
+12-26 04:50:09.865 I/am_uid_stopped(  505): 10095
+12-26 04:50:09.866 I/dvm_lock_sample(  505): [system_server,1,android.anim,100,WindowAnimator.java,103,void com.android.server.wm.WindowAnimator.lambda$new$1$WindowAnimator(long),WindowState.java,3045,void com.android.server.wm.WindowState$DeathRecipient.binderDied(),20]
+12-26 04:50:09.866 I/am_uid_running(  505): 10095
+12-26 04:50:09.868 I/dvm_lock_sample(  505): [system_server,0,Binder:505_3,115,WindowState.java,3031,void com.android.server.wm.WindowState$DeathRecipient.binderDied(),WindowAnimator.java,110,void com.android.server.wm.WindowAnimator.lambda$new$1$WindowAnimator(long),23]
+12-26 04:50:09.869 I/dvm_lock_sample(  505): [system_server,0,Binder:505_A,115,WindowContextListenerController.java,310,void com.android.server.wm.WindowContextListenerController$WindowContextListenerImpl$DeathRecipient.binderDied(),WindowAnimator.java,110,void com.android.server.wm.WindowAnimator.lambda$new$1$WindowAnimator(long),23]
+12-26 04:50:09.871 I/am_uid_active(  505): 10095
+12-26 04:50:09.873 I/dvm_lock_sample(  505): [system_server,1,ActivityManager,123,ActiveServices.java,3096,void com.android.server.am.ActiveServices$ServiceRestarter.run(),ActivityManagerService.java,1438,void com.android.server.am.ActivityManagerService$AppDeathRecipient.binderDied(),24]
+12-26 04:50:09.877 I/wm_on_top_resumed_lost_called(  889): [18473088,app.lawnchair.LawnchairLauncher,topStateChangedWhenResumed]
+12-26 04:50:09.878 I/wm_on_paused_called(  889): [18473088,app.lawnchair.LawnchairLauncher,performPause]
+12-26 04:50:09.880 I/wm_stop_activity(  505): [0,18473088,app.lawnchair/.LawnchairLauncher]
+12-26 04:50:09.880 I/sysui_multi_action(  505): [757,803,799,window_time_0,802,9]
+12-26 04:50:09.881 I/am_proc_start(  505): [0,1763,10095,com.android.systemui,restart,com.android.systemui]
+12-26 04:50:09.899 I/am_proc_bound(  505): [0,1763,com.android.systemui]
+12-26 04:50:09.912 I/wm_on_stop_called(  889): [18473088,app.lawnchair.LawnchairLauncher,STOP_ACTIVITY_ITEM]
+12-26 04:50:09.918 I/liblog  (  427): 1073
+12-26 04:50:09.918 I/liblog  (  427): 1
+12-26 04:50:09.954 I/liblog  (  427): 473
+12-26 04:50:09.955 I/liblog  (  427): 6
+12-26 04:50:09.978 I/liblog  (  427): 57
+12-26 04:50:09.978 I/liblog  (  427): 1
+12-26 04:50:09.986 I/wm_task_created(  505): [156,-1]
+12-26 04:50:09.989 I/wm_task_created(  505): [157,-1]
+12-26 04:50:09.994 I/wm_task_created(  505): [158,-1]
+12-26 04:50:10.056 I/auditd  (  889): type=1400 audit(0.0:175): avc: denied { map } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:10.056 I/auditd  (  889): type=1400 audit(0.0:176): avc: denied { read } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:10.239 I/notification_cancel_all(  505): [1000,505,com.android.systemui,0,0,0,20,NULL]
+12-26 04:50:10.250 I/wm_set_keyguard_shown(  505): [0,0,0,setKeyguardShown]
+12-26 04:50:10.252 I/wm_set_resumed_activity(  505): [0,app.lawnchair/.LawnchairLauncher,resumeTopActivityInnerLocked]
+12-26 04:50:10.253 I/wm_resume_activity(  505): [0,18473088,155,app.lawnchair/.LawnchairLauncher]
+12-26 04:50:10.257 I/wm_on_restart_called(  889): [18473088,app.lawnchair.LawnchairLauncher,performRestartActivity]
+12-26 04:50:10.262 I/wm_on_start_called(  889): [18473088,app.lawnchair.LawnchairLauncher,handleStartActivity]
+12-26 04:50:10.262 I/wm_on_resume_called(  889): [18473088,app.lawnchair.LawnchairLauncher,RESUME_ACTIVITY]
+12-26 04:50:10.262 I/wm_on_top_resumed_gained_called(  889): [18473088,app.lawnchair.LawnchairLauncher,topWhenResuming]
+12-26 04:50:10.280 I/input_focus(  505): [Focus request 8c3bfc3 app.lawnchair/app.lawnchair.LawnchairLauncher,reason=UpdateInputWindows]
+12-26 04:50:10.328 I/input_focus(  505): [Focus entering 8c3bfc3 app.lawnchair/app.lawnchair.LawnchairLauncher (server),reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-26 04:50:10.334 I/sysui_multi_action( 1763): [757,213,758,4,759,-1]
+12-26 04:50:10.689 I/wm_task_created(  505): [159,-1]
+12-26 04:50:10.693 I/wm_task_created(  505): [160,-1]
+12-26 04:50:11.202 I/am_uid_stopped(  505): 10044
+12-26 04:50:11.202 I/am_kill (  505): [0,889,app.lawnchair,0,stop app.lawnchair due to from pid 1854]
+12-26 04:50:11.203 I/wm_finish_activity(  505): [0,18473088,155,app.lawnchair/.LawnchairLauncher,proc died without state saved]
+12-26 04:50:11.302 I/wm_task_removed(  505): [155,cleanUpResourcesForDestroy]
+12-26 04:50:11.302 I/wm_task_removed(  505): [1,removeChild:removeChild last r=Task{468dea0 #155 type=home I=app.lawnchair/.LawnchairLauncher U=0 visible=false mode=fullscreen translucent=true sz=0} in t=Task{5d0362 #1 type=home ?? U=0 visible=true mode=fullscreen translucent=true sz=0}]
+12-26 04:50:11.302 I/wm_task_removed(  505): [1,removeChild]
+12-26 04:50:11.302 I/wm_task_removed(  505): [155,removeChild:removeChild last r=ActivityRecord{119e080 u0 app.lawnchair/.LawnchairLauncher t-1 f}} in t=Task{468dea0 #155 type=home I=app.lawnchair/.LawnchairLauncher U=0 visible=false mode=fullscreen translucent=true sz=0}]
+12-26 04:50:11.302 I/wm_task_removed(  505): [155,removeChild]
+12-26 04:50:11.303 I/wm_task_created(  505): [161,-1]
+12-26 04:50:11.305 I/wm_task_created(  505): [162,-1]
+12-26 04:50:11.306 I/wm_task_moved(  505): [162,1,2147483647]
+12-26 04:50:11.307 I/wm_task_moved(  505): [161,1,5]
+12-26 04:50:11.307 I/wm_create_task(  505): [0,162]
+12-26 04:50:11.307 I/wm_create_activity(  505): [0,168884706,162,app.lawnchair/.LawnchairLauncher,android.intent.action.MAIN,NULL,NULL,268435712]
+12-26 04:50:11.307 I/wm_task_moved(  505): [161,1,5]
+12-26 04:50:11.307 I/wm_task_moved(  505): [162,1,2147483647]
+12-26 04:50:11.307 I/wm_task_to_front(  505): [0,162]
+12-26 04:50:11.313 I/am_uid_running(  505): 10044
+12-26 04:50:11.313 I/notification_cancel_all(  505): [1000,505,app.lawnchair,0,0,0,5,NULL]
+12-26 04:50:11.319 I/am_proc_start(  505): [0,1862,10044,app.lawnchair,top-activity,{app.lawnchair/app.lawnchair.LawnchairLauncher}]
+12-26 04:50:11.335 I/am_proc_bound(  505): [0,1862,app.lawnchair]
+12-26 04:50:11.337 I/wm_restart_activity(  505): [0,168884706,162,app.lawnchair/.LawnchairLauncher]
+12-26 04:50:11.338 I/wm_set_resumed_activity(  505): [0,app.lawnchair/.LawnchairLauncher,minimalResumeActivityLocked]
+12-26 04:50:11.338 I/am_uid_active(  505): 10044
+12-26 04:50:11.344 I/auditd  ( 1862): type=1400 audit(0.0:180): avc: denied { getattr } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:11.344 I/auditd  ( 1862): type=1400 audit(0.0:181): avc: denied { read } for comm="app.lawnchair" name="Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:11.344 I/auditd  ( 1862): type=1400 audit(0.0:182): avc: denied { open } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:11.344 I/auditd  ( 1862): type=1400 audit(0.0:183): avc: denied { map } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:11.356 I/wm_new_intent(  505): [0,168884706,162,app.lawnchair/.LawnchairLauncher,android.intent.action.MAIN,NULL,NULL,268435712]
+12-26 04:50:11.356 I/wm_task_moved(  505): [161,1,5]
+12-26 04:50:11.356 I/wm_set_resumed_activity(  505): [0,app.lawnchair/.LawnchairLauncher,positionChildAt]
+12-26 04:50:11.356 I/auditd  ( 1135): type=1400 audit(0.0:184): avc: denied { write } for comm="easydroid-reinp" name="kmsg" dev="tmpfs" ino=5 scontext=u:r:shell:s0 tcontext=u:object_r:kmsg_device:s0 tclass=chr_file permissive=1
+12-26 04:50:11.362 I/sysui_multi_action( 1763): [757,196,758,2,759,0]
+12-26 04:50:11.363 I/sysui_status_bar_state( 1763): [0,0,0,0,0,1]
+12-26 04:50:11.490 I/liblog  (  427): 2348
+12-26 04:50:11.510 I/liblog  (  427): 260
+12-26 04:50:11.510 I/liblog  (  427): 2
+12-26 04:50:11.510 I/liblog  (  427): 1
+12-26 04:50:11.904 I/wm_on_create_called( 1862): [168884706,app.lawnchair.LawnchairLauncher,performCreate]
+12-26 04:50:11.907 I/wm_on_start_called( 1862): [168884706,app.lawnchair.LawnchairLauncher,handleStartActivity]
+12-26 04:50:11.908 I/wm_on_resume_called( 1862): [168884706,app.lawnchair.LawnchairLauncher,RESUME_ACTIVITY]
+12-26 04:50:11.920 I/wm_on_top_resumed_gained_called( 1862): [168884706,app.lawnchair.LawnchairLauncher,topStateChangedWhenResumed]
+12-26 04:50:11.920 I/wm_on_top_resumed_lost_called( 1862): [168884706,app.lawnchair.LawnchairLauncher,pausing]
+12-26 04:50:11.921 I/wm_on_paused_called( 1862): [168884706,app.lawnchair.LawnchairLauncher,performPause]
+12-26 04:50:11.921 I/wm_on_resume_called( 1862): [168884706,app.lawnchair.LawnchairLauncher,LIFECYCLER_RESUME_ACTIVITY]
+12-26 04:50:11.921 I/wm_on_top_resumed_gained_called( 1862): [168884706,app.lawnchair.LawnchairLauncher,topWhenResuming]
+12-26 04:50:12.090 I/input_focus(  505): [Focus request 1618d4d app.lawnchair/app.lawnchair.LawnchairLauncher,reason=UpdateInputWindows]
+12-26 04:50:12.153 I/sysui_multi_action(  505): [319,847,322,847,325,147,757,761,758,7,759,2,806,app.lawnchair,871,app.lawnchair.LawnchairLauncher,905,0,945,32,1320,4,1321,2]
+12-26 04:50:12.153 I/wm_activity_launch_time(  505): [0,168884706,app.lawnchair/.LawnchairLauncher,847]
+12-26 04:50:12.155 I/dvm_lock_sample(  505): [system_server,1,android.display,5,WindowManagerService.java,5140,void com.android.server.wm.WindowManagerService$H.handleMessage(android.os.Message),WindowSurfacePlacer.java,58,void com.android.server.wm.WindowSurfacePlacer$Traverser.run(),1]
+12-26 04:50:12.173 I/input_focus(  505): [Focus entering 1618d4d app.lawnchair/app.lawnchair.LawnchairLauncher (server),reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-26 04:50:18.386 I/input_interaction(  505): Interaction with: 1618d4d app.lawnchair/app.lawnchair.LawnchairLauncher (server), PointerEventDispatcher0 (server), 
+12-26 04:50:18.389 I/sysui_multi_action(  505): [757,803,799,key_back_press,802,1]
+12-26 04:50:19.421 I/sysui_multi_action(  505): [757,803,799,key_back_press,802,1]
+12-26 04:50:20.476 I/auditd  ( 1935): type=1400 audit(0.0:187): avc: denied { nlmsg_write } for comm="ip" scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=netlink_route_socket permissive=1
+12-26 04:50:20.476 I/auditd  ( 1935): type=1400 audit(0.0:188): avc: denied { net_admin } for comm="ip" capability=12 scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=capability permissive=1
+12-26 04:50:20.496 I/auditd  (    1): type=1107 audit(0.0:189): uid=0 auid=4294967295 ses=4294967295 subj=u:r:init:s0 msg='avc: denied { set } for property=net.dns1 pid=1938 uid=0 gid=0 scontext=u:r:shell:s0 tcontext=u:object_r:net_dns_prop:s0 tclass=property_service permissive=1'
+12-26 04:50:20.509 I/netstats_mobile_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231820510]
+12-26 04:50:20.509 I/netstats_wifi_sample(  505): [0,0,0,0,0,0,0,0,0,0,0,0,1798231820510]
+12-26 04:50:20.520 I/auditd  ( 1940): type=1400 audit(0.0:190): avc: denied { search } for comm="ip" name="net" dev="vdc" ino=37 scontext=u:r:shell:s0 tcontext=u:object_r:net_data_file:s0 tclass=dir permissive=1
+12-26 04:50:20.536 I/auditd  ( 1944): type=1400 audit(0.0:191): avc: denied { setuid } for comm="ping" capability=7 scontext=u:r:shell:s0 tcontext=u:r:shell:s0 tclass=capability permissive=1
+12-26 04:50:21.258 I/commit_sys_config_file(  505): [package-user-0,4]
+12-26 04:50:21.716 I/auditd  ( 1955): type=1400 audit(0.0:193): avc: denied { read } for comm="ip" name="rt_tables" dev="vdc" ino=119 scontext=u:r:shell:s0 tcontext=u:object_r:net_data_file:s0 tclass=file permissive=1
+12-26 04:50:21.716 I/auditd  ( 1955): type=1400 audit(0.0:194): avc: denied { open } for comm="ip" path="/data/misc/net/rt_tables" dev="vdc" ino=119 scontext=u:r:shell:s0 tcontext=u:object_r:net_data_file:s0 tclass=file permissive=1
+12-26 04:50:21.716 I/auditd  ( 1955): type=1400 audit(0.0:195): avc: denied { getattr } for comm="ip" path="/data/misc/net/rt_tables" dev="vdc" ino=119 scontext=u:r:shell:s0 tcontext=u:object_r:net_data_file:s0 tclass=file permissive=1
+12-26 04:50:21.824 I/auditd  (    1): type=1107 audit(0.0:196): uid=0 auid=4294967295 ses=4294967295 subj=u:r:init:s0 msg='avc: denied { set } for property=service.adb.tcp.port pid=1965 uid=0 gid=0 scontext=u:r:shell:s0 tcontext=u:object_r:adbd_config_prop:s0 tclass=property_service permissive=1'
+12-26 04:50:21.832 I/auditd  (    1): type=1107 audit(0.0:197): uid=0 auid=4294967295 ses=4294967295 subj=u:r:init:s0 msg='avc: denied { set } for property=persist.adb.tcp.port pid=1966 uid=0 gid=0 scontext=u:r:shell:s0 tcontext=u:object_r:default_prop:s0 tclass=property_service permissive=1'
+12-26 04:50:23.884 I/auditd  ( 1980): type=1400 audit(0.0:198): avc: denied { read } for comm="getprop" name="u:object_r:net_dns_prop:s0" dev="tmpfs" ino=173 scontext=u:r:shell:s0 tcontext=u:object_r:net_dns_prop:s0 tclass=file permissive=1
+12-26 04:50:23.884 I/auditd  ( 1980): type=1400 audit(0.0:199): avc: denied { open } for comm="getprop" path="/dev/__properties__/u:object_r:net_dns_prop:s0" dev="tmpfs" ino=173 scontext=u:r:shell:s0 tcontext=u:object_r:net_dns_prop:s0 tclass=file permissive=1
+12-26 04:50:23.884 I/auditd  ( 1980): type=1400 audit(0.0:200): avc: denied { getattr } for comm="getprop" path="/dev/__properties__/u:object_r:net_dns_prop:s0" dev="tmpfs" ino=173 scontext=u:r:shell:s0 tcontext=u:object_r:net_dns_prop:s0 tclass=file permissive=1
+12-26 04:50:23.884 I/auditd  ( 1980): type=1400 audit(0.0:201): avc: denied { map } for comm="getprop" path="/dev/__properties__/u:object_r:net_dns_prop:s0" dev="tmpfs" ino=173 scontext=u:r:shell:s0 tcontext=u:object_r:net_dns_prop:s0 tclass=file permissive=1
+12-26 04:50:23.906 I/am_pss  (  505): [1862,10044,app.lawnchair,48796672,36622336,0,169426944,0,2,3]
+12-26 04:50:23.908 I/am_pss  (  505): [1089,10087,com.android.inputmethod.latin,15382528,10473472,0,114925568,0,7,3]
+12-26 04:50:23.910 I/am_pss  (  505): [1025,10082,com.android.deskclock,10945536,7131136,0,104833024,0,19,1]
+12-26 04:50:23.979 I/auditd  (  173): avc:  denied  { find } for pid=1986 uid=0 name=netd scontext=u:r:shell:s0 tcontext=u:object_r:netd_service:s0 tclass=service_manager permissive=1
+12-26 04:50:23.979 I/auditd  (  173): avc:  denied  { find } for pid=1986 uid=0 name=dnsresolver scontext=u:r:shell:s0 tcontext=u:object_r:dnsresolver_service:s0 tclass=service_manager permissive=1
+12-26 04:50:24.020 I/auditd  ( 1992): type=1400 audit(0.0:202): avc: denied { call } for comm="ndc" scontext=u:r:shell:s0 tcontext=u:r:netd:s0 tclass=binder permissive=1
+12-26 04:50:25.515 I/am_pss  (  505): [1300,10073,com.android.dialer,11953152,7987200,0,103419904,0,19,1]
+12-26 04:50:25.518 I/am_pss  (  505): [1417,10074,com.android.contacts,9351168,6320128,0,95215616,0,19,2]
+12-26 04:50:25.960 I/auditd  ( 1862): type=1400 audit(0.0:203): avc: denied { getattr } for comm="app.lawnchair" path="/system/priv-app/Lawnchair/Lawnchair.apk" dev="vda" ino=2252 scontext=u:r:priv_app:s0:c512,c768 tcontext=u:object_r:unlabeled:s0 tclass=file permissive=1 app=app.lawnchair
+12-26 04:50:26.806 I/am_pss  (  505): [1438,1000,com.android.dynsystem,6322176,3342336,0,90877952,0,19,2]
+12-26 04:50:26.808 I/am_pss  (  505): [1185,10054,com.android.printspooler,7127040,3993600,0,94408704,0,19,2]
+12-26 04:50:26.936 I/am_pss  (  505): [1457,1000,com.android.dynsystem:dynsystem,6675456,3493888,0,92565504,0,19,2]
+12-26 04:50:26.939 I/am_pss  (  505): [1458,10072,com.android.imsserviceentitlement,8747008,5713920,0,94388224,0,19,2]
+12-26 04:50:27.157 I/am_pss  (  505): [1491,10051,com.android.managedprovisioning,9367552,6303744,0,95608832,0,19,2]
+12-26 04:50:28.183 I/am_pss  (  505): [1508,10080,com.android.messaging,11814912,8011776,0,105553920,0,19,2]
+12-26 04:50:28.997 I/am_pss  (  505): [1561,10070,com.android.onetimeinitializer,6225920,3194880,0,92082176,0,19,1]
+12-26 04:50:29.161 I/am_pss  (  505): [1646,1000,com.android.settings,13765632,10113024,0,100839424,0,19,2]
+12-26 04:50:29.163 I/am_pss  (  505): [1663,2000,com.android.shell,6672384,3702784,0,91656192,0,19,2]
+12-26 04:50:29.286 I/am_pss  (  505): [1680,10037,com.android.statementservice,9934848,6520832,0,100556800,0,19,1]
+12-26 04:50:33.900 I/liblog  (  427): 1
+12-26 04:50:33.900 I/liblog  (  427): 1
+12-26 04:50:35.565 I/am_pss  (  505): [1862,10044,app.lawnchair,48837632,36671488,0,169476096,0,2,4]
+12-26 04:50:35.571 I/am_pss  (  505): [1114,10100,com.android.providers.media.module,21757952,15695872,0,128606208,0,0,4]
+12-26 04:51:06.718 I/am_uid_idle(  505): 10054
+12-26 04:51:13.997 I/am_pss  (  505): [1114,10100,com.android.providers.media.module,21664768,15695872,0,128606208,0,0,6]
+12-26 04:51:14.000 I/am_pss  (  505): [1089,10087,com.android.inputmethod.latin,15377408,10473472,0,114925568,0,7,4]
+12-26 04:51:16.854 I/am_uid_idle(  505): 10035
+12-26 04:51:25.522 I/am_uid_idle(  505): 10074
+12-26 04:51:26.687 I/am_uid_idle(  505): 10082
+12-26 04:51:26.688 I/am_uid_idle(  505): 10073
+12-26 04:51:26.804 I/am_uid_idle(  505): 10072
+12-26 04:51:26.941 I/am_uid_idle(  505): 10051
+12-26 04:51:27.154 I/am_uid_idle(  505): 10080
+12-26 04:51:28.182 I/am_uid_idle(  505): 10070
+12-26 04:51:28.999 I/am_uid_idle(  505): 10049
+12-26 04:51:29.084 I/am_uid_idle(  505): 10036
+12-26 04:51:29.161 I/am_uid_idle(  505): 2000
+12-26 04:51:29.284 I/am_uid_idle(  505): 10037
+12-26 04:51:35.559 I/am_uid_idle(  505): 10103
+12-26 04:52:18.023 I/am_pss  (  505): [1862,10044,app.lawnchair,48822272,36749312,0,169553920,0,2,11]
+12-26 04:52:45.024 I/auditd  ( 2075): type=1400 audit(0.0:204): avc: denied { getattr } for comm="ls" path="/data/tombstones" dev="vdc" ino=14081 scontext=u:r:shell:s0 tcontext=u:object_r:tombstone_data_file:s0 tclass=dir permissive=1
+12-26 04:52:45.099 I/auditd  (  173): avc:  denied  { find } for pid=2076 uid=2000 name=crash scontext=u:r:shell:s0 tcontext=u:object_r:default_android_service:s0 tclass=service_manager permissive=1

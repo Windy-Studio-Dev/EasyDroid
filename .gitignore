@@ -124,3 +124,8 @@ __pycache__/
 # Release tarballs are produced by scripts/pack_remote.sh and uploaded to GitHub
 # Releases; they are 500 MB-1 GB each and must never enter the repository.
 /release/
+
+# Debug dumps of shell redirects that landed in the repo root
+/\$o/
+/\$out/
+/\$tmp/
