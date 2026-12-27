@@ -1,0 +1,36 @@
+diff --git a/host/virtio_gpu_frontend.cpp b/host/virtio_gpu_frontend.cpp
+index e314e74..7b7c027 100644
+--- a/host/virtio_gpu_frontend.cpp
++++ b/host/virtio_gpu_frontend.cpp
+@@ -37,6 +37,7 @@
+ #endif
+ 
+ #include "frame_buffer.h"
++#include "gl_command_mutex.h"
+ #include "gfxstream/host/address_space_operations.h"
+ #include "gfxstream/host/framework_formats.h"
+ #include "vulkan/vk_common_operations.h"
+@@ -612,6 +613,13 @@ std::optional<std::vector<struct iovec>> AsVecOption(struct iovec* iov, int iove
+ 
+ int VirtioGpuFrontend::transferReadIov(int resId, uint64_t offset, stream_renderer_box* box,
+                                        struct iovec* iov, int iovec_cnt) {
++    // EasyDroid: TransferRead on a COLOR_BUFFER resource ends in
++    // FrameBuffer::readColorBuffer -> ColorBufferGl::readPixels -> glReadPixels
++    // (2026-12-27 crosvm.exe.8428.dmp). This runs on the virtio-gpu frontend
++    // thread, not on a gfxstream RenderThread, and was the one large host-GL
++    // entry that did not take hostGlCommandMutex. ANGLE and the gfxstream GL
++    // translator are not safe to enter concurrently.
++    std::lock_guard<std::recursive_mutex> hostGlLock(hostGlCommandMutex());
+     auto it = mResources.find(resId);
+     if (it == mResources.end()) {
+         GFXSTREAM_ERROR("Failed to transfer: failed to find resource %d.", resId);
+@@ -623,6 +631,9 @@ int VirtioGpuFrontend::transferReadIov(int resId, uint64_t offset, stream_render
+ 
+ int VirtioGpuFrontend::transferWriteIov(int resId, uint64_t offset, stream_renderer_box* box,
+                                         struct iovec* iov, int iovec_cnt) {
++    // EasyDroid: see transferReadIov above; TransferWrite can end in
++    // ColorBufferGl::upload / glTexSubImage2D on this (non-RenderThread) thread.
++    std::lock_guard<std::recursive_mutex> hostGlLock(hostGlCommandMutex());
+     auto it = mResources.find(resId);
+     if (it == mResources.end()) {
+         GFXSTREAM_ERROR("Failed to transfer: failed to find resource %d.", resId);

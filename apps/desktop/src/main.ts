@@ -594,10 +594,105 @@ function clampValue(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/**
+ * Pixel bounds for the custom display-size fields. Keep in sync with
+ * RESOLUTION_MIN_* / RESOLUTION_MAX_* in crates/easydroid-core/src/config.rs
+ * (the backend validates and clamps to the same numbers).
+ */
+const RESOLUTION_LIMITS = {
+  width: { min: 320, max: 3840 },
+  height: { min: 320, max: 2160 },
+} as const;
+
+type ResolutionAxis = keyof typeof RESOLUTION_LIMITS;
+
+/**
+ * The four classic quick-pick modes. They stay in a segmented control, which
+ * Material renders as a single-row grid (it cannot wrap); larger modes are
+ * offered as wrapping chips below instead of squeezing seven labels together.
+ */
+const RESOLUTION_PRESETS = [
+  { value: "1024x576", label: "1024×576" },
+  { value: "1280x720", label: "1280×720" },
+  { value: "1600x900", label: "1600×900" },
+  { value: "1920x1080", label: "1920×1080" },
+];
+
+/** Additional quick modes, rendered as filter chips under the segmented row. */
+const RESOLUTION_EXTRA_PRESETS = [
+  { value: "1366x768", label: "1366×768" },
+  { value: "1440x900", label: "1440×900" },
+  { value: "2560x1440", label: "2560×1440" },
+];
+
+// Layout glue for the custom-resolution block. Scoped to its own classes so
+// the few settings-only rules can live with the control itself.
+const RESOLUTION_STYLES = `<style>
+  .ed-resolutionctl { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 100%; }
+  .ed-resolutionctl .ui-stepper md-outlined-text-field { width: 100px; }
+  .ed-resolutionctl__custom { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+  .ed-resolutionctl__times { color: var(--ed-ink-2); font-size: 14px; line-height: 1; }
+  .ed-resolutionctl__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .ed-resolutionctl__actions .ed-rangehint { max-width: 330px; text-align: right; }
+</style>`;
+
+/**
+ * Parse one custom width/height: a plain non-negative number, rounded to a
+ * whole (even) pixel count and rejected when outside the backend's bounds.
+ */
+function parseResolutionDimension(axis: ResolutionAxis, raw: string | number): number | null {
+  const text = String(raw).trim();
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
+  const { min, max } = RESOLUTION_LIMITS[axis];
+  const rounded = Math.round(Number(text));
+  if (!Number.isFinite(rounded) || rounded < min || rounded > max) return null;
+  // Even dimensions are the safest for the guest display and touch range.
+  return clampValue(Math.round(rounded / 2) * 2, min, max);
+}
+
+/**
+ * Custom width/height stepper. Its buttons save the pair immediately (like
+ * dashboardStepper); the Apply button is for directly typed values.
+ */
+function resolutionStepper(axis: ResolutionAxis, value: number): string {
+  const { min, max } = RESOLUTION_LIMITS[axis];
+  const label = t(axis === "width" ? "settings.resolutionWidth" : "settings.resolutionHeight");
+  return `
+    <span class="ui-stepper">
+      <md-icon-button data-resolution-step="${axis}" data-delta="-2" aria-label="${esc(label)} −2"><span class="ui-ico" aria-hidden="true">${icon("minus", 18)}</span></md-icon-button>
+      <md-outlined-text-field class="ui-stepper__field" data-resolution-input="${axis}" type="number" min="${min}" max="${max}" step="2" value="${value}" label="${esc(label)}"></md-outlined-text-field>
+      <md-icon-button data-resolution-step="${axis}" data-delta="2" aria-label="${esc(label)} +2"><span class="ui-ico" aria-hidden="true">${icon("plus", 18)}</span></md-icon-button>
+    </span>`;
+}
+
+/** Presets plus custom width/height for the Display settings tab. */
+function resolutionControl(width: number, height: number): string {
+  const w = RESOLUTION_LIMITS.width;
+  const h = RESOLUTION_LIMITS.height;
+  const current = `${width}x${height}`;
+  const moreChips = RESOLUTION_EXTRA_PRESETS.map(
+    (preset) =>
+      `<md-filter-chip label="${esc(preset.label)}" data-segmented="resolution" data-value="${esc(preset.value)}" ${preset.value === current ? "selected" : ""}></md-filter-chip>`,
+  ).join("");
+  return `${RESOLUTION_STYLES}
+    <div class="ed-resolutionctl">
+      ${uiSegments("resolution", RESOLUTION_PRESETS, current)}
+      <md-chip-set class="ui-chips" aria-label="${esc(t("settings.resolutionMorePresets"))}">${moreChips}</md-chip-set>
+      <div class="ed-resolutionctl__custom">
+        ${resolutionStepper("width", width)}
+        <span class="ed-resolutionctl__times" aria-hidden="true">×</span>
+        ${resolutionStepper("height", height)}
+      </div>
+      <div class="ed-resolutionctl__actions">
+        <span class="ed-rangehint">${esc(t("settings.resolutionRangeHint", { minW: w.min, maxW: w.max, minH: h.min, maxH: h.max }))}</span>
+        ${uiButton({ id: "resolution-apply", attrs: "data-resolution-apply", label: t("settings.resolutionApply"), variant: "tonal", className: "ed-btn--sm" })}
+      </div>
+    </div>`;
+}
+
 function settingsTabContent(tab: SettingsTab): string {
   const cfg = state.info!.config;
   const dp = devicePrefs;
-  const res = `${cfg.resolution.width}x${cfg.resolution.height}`;
   const hardware = cfg.renderer === "software" ? "software" : "vulkan";
   if (tab === "performance") {
     const cores = cfg.cpuCores ?? 4;
@@ -667,16 +762,7 @@ function settingsTabContent(tab: SettingsTab): string {
           "monitor",
           t("settings.resolution"),
           t("settings.resolutionHint"),
-          uiSegments(
-            "resolution",
-            [
-              { value: "1280x720", label: "1280×720" },
-              { value: "1024x576", label: "1024×576" },
-              { value: "1600x900", label: "1600×900" },
-              { value: "1920x1080", label: "1920×1080" },
-            ],
-            res,
-          ),
+          resolutionControl(cfg.resolution.width, cfg.resolution.height),
         ) +
           settingRow(
             "sliders",
@@ -1705,8 +1791,11 @@ function attachSettingsPage(): void {
       else if (group === "renderer") config.renderer = value;
       else if (group === "resolution") {
         const cur = config.resolution as { width: number; height: number; dpi?: number };
-        const [width, height] = value.split("x").map(Number);
-        config.resolution = { width, height, dpi: cur?.dpi ?? 320 };
+        const [rawWidth, rawHeight] = value.split("x");
+        const width = parseResolutionDimension("width", rawWidth);
+        const height = parseResolutionDimension("height", rawHeight);
+        if (width == null || height == null) return;
+        config.resolution = { width, height, dpi: cur.dpi ?? 320 };
       }
       else if (group === "orientation") config.orientation = value;
       else if (group === "vsync") config.vsync = value === "on";
@@ -1758,6 +1847,36 @@ function attachSettingsPage(): void {
     });
   });
 
+  // Custom resolution: +/- updates its field and saves straight away; Apply
+  // (or Enter) validates both typed fields together so a partial pair is
+  // never written.
+  root.querySelectorAll<HTMLElement>("[data-resolution-step]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const axis = el.dataset.resolutionStep as ResolutionAxis;
+      const input = root.querySelector<HTMLInputElement>(`[data-resolution-input="${axis}"]`);
+      if (!input) return;
+      const limits = RESOLUTION_LIMITS[axis];
+      const delta = Number(el.dataset.delta ?? "0");
+      const base = parseResolutionDimension(axis, input.value) ?? state.info!.config.resolution[axis];
+      input.value = String(clampValue(base + delta, limits.min, limits.max));
+      // Stepping behaves like the other settings steppers: the new size saves
+      // straight away (the Apply button is for directly typed values).
+      void applyCustomResolution();
+    });
+  });
+
+  root.querySelectorAll<HTMLElement>("[data-resolution-apply]").forEach((el) => {
+    el.addEventListener("click", () => void applyCustomResolution());
+  });
+
+  root.querySelectorAll<HTMLInputElement>("[data-resolution-input]").forEach((input) => {
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      void applyCustomResolution();
+    });
+  });
+
   // Quick tiles on the dashboard open the matching settings tab.
   root.querySelectorAll<HTMLElement>("[data-open-settings]").forEach((el) => {
     el.addEventListener("click", () => {
@@ -1769,6 +1888,47 @@ function attachSettingsPage(): void {
       renderShell();
     });
   });
+}
+
+/**
+ * Validate the custom width/height fields together and persist them with the
+ * current DPI. Invalid values are rejected before any config is written.
+ */
+async function applyCustomResolution(): Promise<void> {
+  const widthInput = root.querySelector<HTMLInputElement>('[data-resolution-input="width"]');
+  const heightInput = root.querySelector<HTMLInputElement>('[data-resolution-input="height"]');
+  if (!widthInput || !heightInput) return;
+  const width = parseResolutionDimension("width", widthInput.value);
+  const height = parseResolutionDimension("height", heightInput.value);
+  if (width == null || height == null) {
+    toast(
+      t("settings.resolutionInvalid", {
+        minW: RESOLUTION_LIMITS.width.min,
+        maxW: RESOLUTION_LIMITS.width.max,
+        minH: RESOLUTION_LIMITS.height.min,
+        maxH: RESOLUTION_LIMITS.height.max,
+      }),
+      "error",
+    );
+    return;
+  }
+  const config = { ...state.info!.config } as Record<string, unknown>;
+  const cur = config.resolution as { width: number; height: number; dpi?: number };
+  if (cur.width === width && cur.height === height) {
+    // Same mode after rounding: just show the normalised values in the fields.
+    widthInput.value = String(width);
+    heightInput.value = String(height);
+    return;
+  }
+  config.resolution = { width, height, dpi: cur.dpi ?? 320 };
+  try {
+    state.info!.config = await api.saveConfig(config as unknown as AppConfig);
+    toast(t("config.saved"), "success");
+  } catch (error) {
+    toast(errorText(error), "error");
+    return;
+  }
+  renderShell();
 }
 
 /** Persist a stepper change; shared by the buttons and direct input. */

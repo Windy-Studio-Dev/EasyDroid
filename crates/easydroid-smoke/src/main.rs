@@ -536,9 +536,17 @@ fn run(opts: Options) -> i32 {
     );
     std::thread::sleep(Duration::from_secs(2));
     let settings_focus = wait_focus(&adb, &serial, "com.android.settings", 10);
-    adb_shell(&adb, &serial, &["input", "keyevent", "KEYCODE_BACK"], Duration::from_secs(15));
-    std::thread::sleep(Duration::from_millis(1500));
-    let back_focus = wait_focus(&adb, &serial, "lawnchair", 8);
+    // The focus we just saw may still be the Settings splash screen; BACK then
+    // dismisses the splash and the real activity opens afterwards. Retry BACK.
+    let mut back_focus = String::new();
+    for _ in 0..3 {
+        adb_shell(&adb, &serial, &["input", "keyevent", "KEYCODE_BACK"], Duration::from_secs(15));
+        std::thread::sleep(Duration::from_millis(800));
+        back_focus = wait_focus(&adb, &serial, "lawnchair", 6);
+        if back_focus.contains("lawnchair") {
+            break;
+        }
+    }
     let settings_ok = started_settings.contains("Status: ok")
         && settings_focus.contains("com.android.settings")
         && back_focus.contains("lawnchair");

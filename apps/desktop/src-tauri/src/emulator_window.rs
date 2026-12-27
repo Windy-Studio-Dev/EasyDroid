@@ -74,6 +74,7 @@ mod imp {
         fn GetDesktopWindow() -> Hwnd;
         fn GetAncestor(hwnd: Hwnd, flags: u32) -> Hwnd;
         fn IsWindow(hwnd: Hwnd) -> Bool;
+        fn SetForegroundWindow(hwnd: Hwnd) -> Bool;
     }
 
     #[link(name = "user32")]
@@ -95,6 +96,10 @@ mod imp {
     }
 
     const GWL_STYLE: i32 = -16;
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
     const WS_CHILD: i32 = 0x4000_0000;
     const WS_POPUP: i32 = 0x8000_0000u32 as i32;
     const WS_CAPTION: i32 = 0x00C0_0000;
@@ -296,14 +301,45 @@ mod imp {
         };
         let original_style = ORIGINAL_STYLE.swap(0, Ordering::SeqCst);
         unsafe {
-            SetParent(child, GetDesktopWindow());
+            // Remember the pane position on screen: child coordinates are
+            // parent-relative, but GetWindowRect already returns screen pixels.
+            let mut rect = Rect::default();
+            if GetWindowRect(child, &mut rect) == 0 || rect.right - rect.left < 320 || rect.bottom - rect.top < 240 {
+                rect = Rect { left: 120, top: 80, right: 120 + 1180, bottom: 80 + 780 };
+            }
+            // Restore a real top-level window: drop WS_CHILD first, then
+            // SetParent(NULL). (The old code reparented to GetDesktopWindow(),
+            // which left the window a child of the desktop: it could not be
+            // moved, minimised or made an ordinary window again.)
             let style = if original_style != 0 {
                 original_style as i32
             } else {
-                (GetWindowLongW(child, GWL_STYLE) & !WS_CHILD) | WS_POPUP
+                (GetWindowLongW(child, GWL_STYLE) & !WS_CHILD)
+                    | WS_POPUP
+                    | WS_CAPTION
+                    | WS_THICKFRAME
+                    | WS_SYSMENU
+                    | WS_MINIMIZEBOX
+                    | WS_MAXIMIZEBOX
             };
             SetWindowLongW(child, GWL_STYLE, style);
+            SetParent(child, 0);
+            // Give it a taskbar button again and re-apply the frame geometry.
+            let ex = GetWindowLongW(child, GWL_EXSTYLE) as u32 | WS_EX_APPWINDOW;
+            SetWindowLongW(child, GWL_EXSTYLE, ex as i32);
+            let width = (rect.right - rect.left).max(640);
+            let height = (rect.bottom - rect.top).max(480);
+            SetWindowPos(
+                child,
+                HWND_TOP,
+                rect.left,
+                rect.top,
+                width,
+                height,
+                SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+            );
             ShowWindow(child, SW_SHOW);
+            SetForegroundWindow(child);
         }
         Ok(())
     }
