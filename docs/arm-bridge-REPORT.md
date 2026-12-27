@@ -73,7 +73,37 @@ adb -s 127.0.0.1:5555 logcat -b all -d | Select-String -Pattern 'houdini|native.
 - **v1 实际变更：** system `/system/etc/init/ndk_translation.rc` 和 `/system/etc/init/houdini.rc` 内容改非加载注释（避免旧的二属性 action 干扰）。两份原件 + system build.prop 实际存于 system `/var/armbridge/orig/`（新 inodes 88/89/90）。vendor `/build.prop` 包含五条 ro（见前）；新 vendor `/etc/init/armbridge/binfmt_misc.rc` 0644 含 mount binfmt_misc 和两条单属性 action。vendor 启用 ext4 `inline_data` 并用 inode 696（目录）697（rc）避免耗块；`e2fsck` 已通过。**vendor 内无 ext4 内旧 `/build.prop` 备份**；若要回滚 vendor 用外部精确原件备份，勿用未验证 scratch。不要再用旧 fs 工具/离线 debugfs 原地编辑已启用 inline_data 的 vendor；从验证过的整镜像复制后测。原生 Linux 常用内核读 ext4 inline_data 无碍，但具体 guest 内核若不支持该 ext4 特性可能导致挂载问题，这是实验风险；目前没 VM 验证。
 - 日志：`fsck-system.log` 与 `fsck-vendor.log`（10:43:43 校验，含文件/块统计），`ready-system-edit.log` 与 `final-vendor-edit.log`；原始备份元信息在 `original-hashes.json`。出现过若干 debugfs 并发/无空闲 inode/无权限写失败；失败 scratch 从未取代已验证 pair。复建时优先直接复制已验证 ready 文件到**新实验目录**，不要覆盖原件；若自行运行脚本，需要重验返回码和总是保留已验证原始图。只验证静态配置和 ext4 一致性，未证明包已经可运行；未启动/停止任何 VM、未 kill 任何 crosvm、未改仓库源码、未 commit。
 
-## 8. 辅助文件索引
+## 9. Lead 真机复核：Houdini 已被 Java 加载器调用，游戏在 Houdini 内部信号路径崩溃（11:08）
+
+**更新：** lead 将验证过的 v1 配置外加启动优化写回 `images-houdini-1280`，本轮 smoke 16/16、boot 139 秒。本节只读分析 lead 的日志，不启动 VM、不改本轮 live 镜像；旧 §1–§7 中“尚无实际 bridge 调用证据”的判断已被本节证实结果取代。
+
+### 9.1 日志能证实的范围
+
+- `D:\EasyDroidData\instances\smoke-1798340742739\serial-logcat.log:3331–3391`：游戏进程 pid 2460、tid 2460 `com.zeptolab.ctr.ads` 在 11:08:40.962 出现 `exiting due to SIG_DFL handler for signal 11`、`Fatal signal 6 (SIGABRT)`。tombstone 记录时间 11:08:46、内部 Timestamp 11:08:41.230013634+0800，`exiting due to SIG_DFL handler for signal 11`是对**最终 abort**的说明，不是首次 SIGSEGV 的 fault addr。tombstone_12 的 #00/#01 是 libc abort、libsigchain `art::SignalChain::Handler`，#02 是 `__restore_rt`，接着是 Houdini 栈。
+- 真正有用的调用链：`System.loadLibrary` ← `<clinit>` ← `Runtime.loadLibrary0` ← `JavaVMExt::LoadNativeLibrary` ← `libnativeloader.so` 的 `OpenNativeLibrary` / `OpenNativeLibraryInNamespace` / `NativeLoaderNamespace::Load(char const*)` ← `libhoudini.so` 三个帧（返回地址 **0x2fe566 / 0x30475c / 0x35db64**）。这是包加载 native `.so` 时实际进入 Houdini，而不是单凭属性存在就判断“Houdini ready”。
+- 上述调用链**没有打印游戏请求的具体 .so 文件名**，也没有 fatal 前的 Houdini 自身 stderr、linker dlopen failed 或首次 SIGSEGV 故障地址。本轮 11:08:39–40 的 AppLovin/Facebook/Google Play Services 提示仅说明 SDK 初始化先于崩点；不能推断 native crash 来自这些 SDK。Lawnchair `TouchInteractionService.onConfigurationChanged` NPE 是并行的另一进程故障，不证明这轮游戏崩因。
+
+### 9.2 Houdini 实际哪里有故障（用本轮同版 ELF 只读反汇编）
+
+首次 `debugfs dump` 只返回 4,083,712 字节（ELF section table 在 7,924,952 字节处，dump 截短）；这 4,083,712 字节与资料中的原 `prebuilts/lib64/libhoudini.so` 对应段**逐字节差异为 0**。所以用原始完整 payload 的离线副本反汇编此轮 PC 有确定的数据基础，**没改 `.so`**。Build ID `9f86677b1d5808b438d9f01fa7ae57376e763099`，原 payload SHA-256 `894844A3751FFA2C68FECBCD254DAFA4C704A295D988A42852C62C1AA1FFDEB0`。可复核摘录：`D:\crosvm-exp\arm-bridge\houdini-crash-disasm.log`。
+
+| Houdini 偏移 | 指令证据 | 意义 |
+|---|---|---|
+| 0x304743–0x304758 | 加载 Fatal 格式（`0x019%05x`、0x1d1）、调用 0x2fbf30，再调用同内部函数 0x2fe4f0；#04 返回 **0x30475c** | 日志的 #04 已经落在此 fatal 分支 |
+| 0x2fe4f0–0x2fe566 | 先建 sigaltstack、设置 SIGSEGV/SIGILL/SIGBUS 的 sigaction；+0x2fe558 `movabs $0xdead0000,%rax`，+0x2fe567 `movb $0x61,(%rax)` | 这是故意写无效地址再次发信号触发默认处理，不是游戏 `dlopen` 的普通执行点，也不是 NativeLoaderNamespace 到游戏的正常返回帧 |
+| 0x35db60–0x35db6d | 调用 0x303fd0，返回后测试 eax；非零置位 0x84a1e8 的桥内清理/致命标志 | 上游 #05 是 Lib nativeloader 调到的 native bridge、内部 0x303fd0 返回失败的状态路径；不能据“返回 0 vs 非零”认定某个游戏库的 CRC/加载器失败 |
+
+因此画面是：**Java 加载器请求 native bridge → Houdini 内部 0x303fd0 返回错误状态 / 进入自身异常处理 → 故意 `0xdead0000` trap → Android 信号链最终 SIGABRT → tombstone**。#03–#05 是死亡处理路径的符号，不能把它们等同于首次异常发生的库或完整翻译失败根因。反汇编**已经证实 Houdini 被调用并进入其致命路径**，但没有锁定 `NativeLoaderNamespace::Load` 的 ABI 布局不兼容是原因；类似地，也不能把全部问题归为游戏 `.so` 缺失、targetSdk 或某个未经过测试的属性。
+
+### 9.3 能否修、下一步应查什么
+
+1. **目前没有证据支持只改 `targetSdk`、改 CPU abilist、加某个 `android.houdini.*`、拆 ld.config 或复制另一套库就能修复。** 这些只会改变请求路径或扩大变量。先取首次 fault 和实际请求的库名，保持单一因素，不改 live 镜像。若需一笔明确探针，用 Android 12 匹配的 Houdini12/配套 runtime（或 A12 的同版 NDK native bridge+runtime）仅换 bridge 跑相同 APK；这是下一步验证方案，不是已证实成功。若连独立 ARM64 ELF 都失败，可更直接判定此 WSA 11 Houdini 和 A12 guest 该放行路径不兼容，再优先 A12 版 bridge；但本次仅证明 APK 在 `loadLibrary0` 路径触发它，不能复查其内部状态或证明所有 Houdini11 翻译都不可用。
+2. **让 lead 在现有单槽抓完整证据**：新一次 SDK 初始化无误后，`monkey` 启动前保持 `logcat -b crash,all` 与 crosvm 的 `main_stderr.log` 留档，重启后以 `adb shell ls -lt /data/tombstones | head` 确认对应编号，取**完整 tombstone**（含 first fault 的 `fault addr`、`si_code`、寄存器、`Cause`），并查 fatal 前 200 行 Houdini 专用 `nbitf`/native_bridge 日志。若只有这次已结束的卷，主智能体可 ADB 取 tombstone_12；本轮只读可查的原始 userdata 经 debugfs 无法稳定打开（bitmap checksum），**没有**从已停数据硬扒 `/data/tombstones`，也不应启动另一 VM 专门提取。
+3. 取证时还要对照 p2460 存活时 `/proc/2460/maps` 是否含 `/system/lib64/libhoudini.so` 和 `/system/lib64/arm64/libc.so`，以及新的日志 tag `nbitf`；只查 `libhoudini` 会漏掉桥内部报错。若再次在 `0xdead0000` 的同类 trap 结束，要保留日志中的前一个异常，而不能把 `SI_QUEUE`/SIGABRT 的 0xdead 二次 trap 当成首次根因。下轮最小命令保存在 `D:\crosvm-exp\arm-bridge\crash11\next-probes.txt`，只由 lead 执行。
+4. **NDK 备选** 仍见 §6：新桥若换 NDK，要使用 Android 12 的 `libndk_translation.so` + `libndk_translation_program_runner*` + 匹配 arm64 bootstrap/APP post-init ABI；不把这里 Houdini 的 signal 栈与 NDK 的 `AppProcessPostInit → pthread_exit` 错当同一崩溃。本侧未修改镜像、未跑 VM、未 commit，未称当前 APK 可运行。
+
+证据副本：`D:\crosvm-exp\arm-bridge\crash11\libhoudini-live.so` 是实际的截短 dump（不要加载）；`libhoudini-from-payload.so` 是原 payload 完整 ELF 的取证副本；`disasm-evidence.ps1` 校验前缀后用 `llvm-objdump` 输出。新核验外未动源码。
+## 10. 辅助文件索引
 
 - `D:\crosvm-exp\arm-bridge\binfmt_misc.rc`：新增 rc 文本（安全全 property 规则）。
 - `D:\crosvm-exp\arm-bridge\apply-houdini-candidate.sh`：构建/测定或不测用的离线脚本，默认 `copy` 模式；`inplace` 必须主智能体批准并优先对候选确认、VM 已停。旧 `apply-houdini.sh` 为早期草案仅供参考，**不要执行草案**。
