@@ -184,6 +184,80 @@ pub fn inject_key(state: State<'_, AppState>, keycode: String) -> Result<(), Str
         .map_err(|error| error.to_string())
 }
 
+/// Host key injection for the emulator window's WebView.
+///
+/// The embedded crosvm pane receives WM_KEYDOWN itself when it has the focus
+/// (see `guest_keyboard`), but while the WebView or a toolbar button has the
+/// focus, keys would never reach Android. `emulator.ts` forwards each
+/// keydown it sees here: unbound keys become ordinary `input keyevent` /
+/// `input text` events on the same serial key maps use, `Escape` cancels (not
+/// Back), and `Enter`/`Backspace`/`Space`/arrows/digits/letters behave like a
+/// hardware keyboard. Keys no scheme binds are typed as-is; keys that are
+/// rebound by a scheme are handled by the global hotkey hook instead.
+#[tauri::command]
+pub fn guest_key(
+    state: State<'_, AppState>,
+    key: String,
+    modifiers: Option<Vec<String>>,
+) -> Result<bool, String> {
+    if state.hotkeys.is_capturing() {
+        // The UI is waiting for the next trigger key (keymap editor "click to
+        // bind"), so this key belongs to the editor and not to Android.
+        return Ok(true);
+    }
+    let config = state.config()?;
+    if !config.adb_enabled {
+        return Ok(false);
+    }
+    let Some(adb) = resolve_adb() else {
+        return Ok(false);
+    };
+    let serial = easydroid_core::adb_serial(&config, &adb);
+    let mods = modifiers.unwrap_or_default();
+    let refs: Vec<&str> = mods.iter().map(String::as_str).collect();
+    let mut injector = easydroid_core::AdbInput::new();
+    injector.set_target(adb, serial);
+    crate::hotkeys::send_guest_key(&mut injector, &key, &refs)
+}
+
+/// UIKit keys held while the WebView had the focus are swallowed by the host
+/// low-level hook; this tells that hook's scheme to let them through so the UI
+/// can bind them ("点击绑定") or the editor can see Escape.
+#[tauri::command]
+pub fn set_key_capture(state: State<'_, AppState>, active: bool) -> Result<bool, String> {
+    state.hotkeys.set_capture(active);
+    Ok(active)
+}
+
+/// Move native keyboard focus between the WebView (HUD/toolbar) and the
+/// embedded crosvm pane. Returns whether the pane now owns the focus.
+#[tauri::command]
+pub fn guest_keyboard(active: bool) -> bool {
+    crate::emulator_window::focus_guest(active)
+}
+
+/// Does the active key scheme bind this host key? The emulator WebView asks
+/// before it forwards an unbound key through `guest_key`: a bound key is the
+/// native low-level hook's job (it fires before the WebView ever sees the key,
+/// and swallows it), so forwarding it here as well would deliver it twice.
+#[tauri::command]
+pub fn is_key_bound(state: State<'_, AppState>, key: String, code: Option<String>) -> bool {
+    let Ok(config) = state.config() else {
+        return false;
+    };
+    let scheme = crate::hotkeys::CompiledScheme::from_config(
+        &config.key_map,
+        false,
+        crate::hotkeys::Surface::default(),
+    );
+    let from_code = crate::hotkeys::canonical_for_code(&code.unwrap_or_default());
+    let from_key = crate::hotkeys::canonical_for_key(&key);
+    from_code
+        .iter()
+        .chain(from_key.iter())
+        .any(|name| scheme.binds(name))
+}
+
 /// Inject one gesture produced by the key overlay.
 #[tauri::command]
 pub fn inject_gesture(
@@ -250,6 +324,135 @@ pub fn adb_connect(state: State<'_, AppState>) -> Result<String, String> {
         stdout
     };
     Ok(text)
+}
+
+/// Rotate the guest display. `orientation` is `"portrait"` or `"landscape"`.
+///
+/// The guest has no accelerometer (crosvm exposes no sensor device), so
+/// Android cannot auto-rotate by itself: the host drives
+/// `settings put system user_rotation N` over adb instead. Rotation 0 is the
+/// display's natural orientation (1280x720 landscape on our HWC display) and
+/// rotation 1 is 90 degrees, i.e. portrait.
+#[tauri::command]
+pub fn rotate_screen(state: State<'_, AppState>, orientation: String) -> Result<String, String> {
+    let config = state.config()?;
+    let adb = resolve_adb().ok_or_else(|| "adb was not found".to_string())?;
+    let serial = easydroid_core::adb_serial(&config, &adb);
+    let rotation = match orientation.trim().to_ascii_lowercase().as_str() {
+        "portrait" | "port" => 1u32,
+        "landscape" | "land" => 0u32,
+        "portrait_flip" | "portrait-flip" => 3u32,
+        "landscape_flip" | "landscape-flip" => 2u32,
+        other => return Err(format!("unknown orientation {other:?}")),
+    };
+    LAST_MANUAL_MS.store(now_ms_u64(), std::sync::atomic::Ordering::Relaxed);
+    LAST_ROTATION.store(rotation as u8, std::sync::atomic::Ordering::Relaxed);
+    let mut last = String::new();
+    let rotation_text = rotation.to_string();
+    for (setting, value) in [("accelerometer_rotation", "0"), ("user_rotation", rotation_text.as_str())] {
+        let output = std::process::Command::new(&adb)
+            .args(["-s", &serial, "shell", "settings", "put", "system", setting, value])
+            .output()
+            .map_err(|error| error.to_string())?;
+        last = format!(
+            "{} {}",
+            last,
+            String::from_utf8_lossy(&output.stdout).trim()
+        );
+        last.push_str(String::from_utf8_lossy(&output.stderr).trim());
+    }
+    Ok(format!("{orientation} → rotation {rotation} {last}").trim().to_string())
+}
+
+/// Last rotation the host applied (0/1/2/3, 255 = unknown), so the watcher
+/// only fires `settings put` when the focused app's request changes.
+static LAST_ROTATION: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
+/// Millis since a manual `rotate_screen` call; the watcher leaves the user's
+/// choice alone for a while.
+static LAST_MANUAL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn now_ms_u64() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn set_user_rotation(adb: &std::path::Path, serial: &str, rotation: u8) -> Result<(), String> {
+    let text = rotation.to_string();
+    for (setting, value) in [("accelerometer_rotation", "0"), ("user_rotation", text.as_str())] {
+        let output = std::process::Command::new(adb)
+            .args(["-s", serial, "shell", "settings", "put", "system", setting, value])
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+    }
+    Ok(())
+}
+
+/// From a `dumpsys window` dump, work out the rotation the focused app asks
+/// for: 1 = portrait, 0 = landscape, `None` = leave it alone.
+///
+/// crosvm gives the guest no accelerometer, so the WindowManager never hears
+/// a sensor rotation and `accelerometer_rotation=1` alone does nothing. The
+/// host reads the focused window's `mCurrentAppOrientation` (printed right
+/// below `mCurrentFocus`) and mirrors it into `user_rotation`.
+fn requested_rotation(dump: &str) -> Option<u8> {
+    let lines: Vec<&str> = dump.lines().collect();
+    let mut value: Option<&str> = None;
+    if let Some(focus) = lines.iter().position(|l| l.contains("mCurrentFocus=")) {
+        for line in lines.iter().skip(focus + 1).take(8) {
+            if let Some(rest) = line.split("mCurrentAppOrientation=").nth(1) {
+                value = Some(rest.trim());
+                break;
+            }
+        }
+    }
+    let value = value.or_else(|| {
+        lines
+            .iter()
+            .find_map(|line| line.split("mCurrentAppOrientation=").nth(1))
+            .map(str::trim)
+    })?;
+    if value.contains("PORTRAIT") {
+        Some(1)
+    } else if value.contains("LANDSCAPE") {
+        Some(0)
+    } else if value.contains("SENSOR") {
+        // sensor / fullSensor without a sensor: pick the natural orientation
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// One step of host-side auto-rotation; called every couple of seconds by the
+/// emulator window. Returns `portrait` / `landscape` when it changed something.
+#[tauri::command]
+pub fn rotation_tick(state: State<'_, AppState>) -> Result<String, String> {
+    use std::sync::atomic::Ordering;
+    if now_ms_u64().saturating_sub(LAST_MANUAL_MS.load(Ordering::Relaxed)) < 20_000 {
+        return Ok("manual".to_string());
+    }
+    let config = state.config()?;
+    let adb = resolve_adb().ok_or_else(|| "adb was not found".to_string())?;
+    let serial = easydroid_core::adb_serial(&config, &adb);
+    let output = std::process::Command::new(&adb)
+        .args(["-s", &serial, "shell", "dumpsys", "window"])
+        .output()
+        .map_err(|error| error.to_string())?;
+    let dump = String::from_utf8_lossy(&output.stdout);
+    let Some(want) = requested_rotation(&dump) else {
+        return Ok("keep".to_string());
+    };
+    if LAST_ROTATION.load(Ordering::Relaxed) == want {
+        return Ok(if want == 1 { "portrait".to_string() } else { "landscape".to_string() });
+    }
+    set_user_rotation(&adb, &serial, want)?;
+    LAST_ROTATION.store(want, Ordering::Relaxed);
+    Ok(if want == 1 { "portrait".to_string() } else { "landscape".to_string() })
 }
 
 #[tauri::command]

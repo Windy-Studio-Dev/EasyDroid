@@ -108,6 +108,18 @@ export const api = {
   }) => invoke<void>("inject_gesture", params),
   injectKey: (keycode: string) => invoke<void>("inject_key", { keycode }),
   adbReady: () => invoke<{ ready: boolean; message: string }>("adb_ready"),
+  /**
+   * Send one host key to the guest through adb (`input keyevent/text`).
+   * `key` is a `KeyboardEvent.key` for typed characters or a `KeyboardEvent.code`
+   * for named keys; modifiers are "ctrl" | "shift" | "alt". Returns whether the
+   * key was delivered (false = no guest counterpart, caller keeps default).
+   */
+  guestKey: (key: string, modifiers: string[] = []) =>
+    invoke<boolean>("guest_key", { key, modifiers }),
+  /** Pause/resume host hotkey handling while the UI captures a key or holds focus. */
+  setKeyCapture: (active: boolean) => invoke<boolean>("set_key_capture", { active }),
+  /** Give the embedded guest pane keyboard focus (or hand it back to the webview). */
+  guestKeyboard: (active: boolean) => invoke<boolean>("guest_keyboard", { active }),
 
   /* ------------------------------- Overlay ----------------------------- */
 

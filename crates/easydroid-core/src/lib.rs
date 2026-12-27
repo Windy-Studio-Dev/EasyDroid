@@ -16,7 +16,7 @@ mod userdata;
 
 pub use config::{
     crosvm_default_memory_mb, crosvm_memory_limit_mb, host_physical_memory_mb, AccelKind,
-    AppConfig, RendererKind, Resolution, StorageConfig, CROSVM_DEFAULT_MEMORY_MB,
+    AppConfig, ArmTranslation, RendererKind, Resolution, StorageConfig, CROSVM_DEFAULT_MEMORY_MB,
     CROSVM_MAX_MEMORY_MB, CROSVM_MEMORY_PRESETS_MB, CROSVM_MEMORY_STEP_MB, CROSVM_MIN_MEMORY_MB,
     DEFAULT_ADB_PORT,
 };
@@ -32,8 +32,8 @@ pub use input::{
     SurfacePoint,
 };
 pub use keymap::{
-    CastMode, DirectionMode, DpadControl, FourKeys, InputDevice, KeyBinding, KeyKind, KeyMapConfig,
-    KeyMapScheme, SwipeDirection, TriggerMode, TwoKeys,
+    validate_text, CastMode, DirectionMode, DpadControl, FourKeys, InputDevice, KeyBinding, KeyKind,
+    KeyMapConfig, KeyMapScheme, SwipeDirection, TriggerMode, TwoKeys,
 };
 pub use paths::AppPaths;
 pub use userdata::{

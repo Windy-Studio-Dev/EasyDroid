@@ -276,6 +276,32 @@ pub struct AppConfig {
     pub storage: StorageConfig,
     /// Android API level of the installed system image.
     pub android_api: u32,
+    /// Which ARM translation layer the crosvm image set should carry:
+    /// `"ndk"` (Google libndk_translation) or `"houdini"` (Intel libhoudini,
+    /// the default: it is the one that boots a stock AOSP 12 image here and
+    /// gives ARM apps a working bridge). An explicit
+    /// `EASYDROID_CROSVM_IMAGES` environment variable still overrides this.
+    pub arm_translation: ArmTranslation,
+}
+
+/// The ARM-to-x86 translation layer baked into a crosvm image set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ArmTranslation {
+    /// Google's `libndk_translation.so` (works for 64-bit ARM on some guests).
+    Ndk,
+    /// Intel's `libhoudini.so` — the default for the crosvm image set.
+    #[default]
+    Houdini,
+}
+
+impl ArmTranslation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ArmTranslation::Ndk => "ndk",
+            ArmTranslation::Houdini => "houdini",
+        }
+    }
 }
 
 /// How the AVD's disk partitions are sized.
@@ -389,6 +415,7 @@ impl Default for AppConfig {
             key_map: KeyMapConfig::default(),
             storage: StorageConfig::default(),
             android_api: DEFAULT_ANDROID_API,
+            arm_translation: ArmTranslation::default(),
         }
     }
 }
@@ -758,3 +785,4 @@ mod tests {
         }
     }
 }
+

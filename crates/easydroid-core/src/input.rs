@@ -108,7 +108,7 @@ impl SurfacePoint {
 
 /// A sink the key overlay can inject gestures into. Both backends implement
 /// it; the desktop shell chooses one per run and never cares which is live.
-pub trait InputSink: Send {
+pub trait InputSink: Send + std::any::Any {
     /// Tap at a normalised position (0..1 of the emulator surface).
     fn tap(&mut self, width: u32, height: u32, x: f32, y: f32) -> CoreResult<()>;
     /// Swipe between two normalised positions.
@@ -122,6 +122,18 @@ pub trait InputSink: Send {
     ) -> CoreResult<()>;
     /// One Android key event.
     fn keyevent(&mut self, keycode: &str) -> CoreResult<()>;
+
+    /// Type literal ASCII text (adb only; other backends report unsupported).
+    fn input_text(&mut self, _text: &str) -> CoreResult<()> {
+        Err(CoreError::InvalidConfig(
+            "this input backend cannot type text; connect adb".into(),
+        ))
+    }
+    fn keycombination(&mut self, _keycodes: &[&str]) -> CoreResult<()> {
+        Err(CoreError::InvalidConfig(
+            "this input backend cannot send key combinations; connect adb".into(),
+        ))
+    }
 }
 
 /// A persistent `adb shell` session plus the serial it talks to.
@@ -130,7 +142,7 @@ pub struct AdbInput {
     adb: Option<PathBuf>,
     serial: String,
     shell: Option<Child>,
-    stdin: Option<ChildStdin>,
+    stdin: Option<std::io::BufWriter<ChildStdin>>,
 }
 
 impl AdbInput {
@@ -165,7 +177,7 @@ impl AdbInput {
         self.stdin = None;
     }
 
-    fn ensure_shell(&mut self) -> CoreResult<&mut ChildStdin> {
+    fn ensure_shell(&mut self) -> CoreResult<&mut std::io::BufWriter<ChildStdin>> {
         if self.stdin.is_none() {
             let adb = self
                 .adb
@@ -189,7 +201,7 @@ impl AdbInput {
                 .take()
                 .ok_or_else(|| CoreError::InvalidConfig("could not open adb shell stdin".into()))?;
             self.shell = Some(child);
-            self.stdin = Some(stdin);
+            self.stdin = Some(std::io::BufWriter::new(stdin));
         }
         self.stdin
             .as_mut()
@@ -235,6 +247,29 @@ impl AdbInput {
         validate_keycode(keycode)?;
         self.send(&format!("input keyevent {}", keycode.trim()))
     }
+
+    /// Type literal text into the focused field (`input text <arg>`). Only
+    /// printable ASCII without spaces is accepted; the argument is passed
+    /// verbatim because `input text` already percent-encodes URIs.
+    pub fn text(&mut self, text: &str) -> CoreResult<()> {
+        crate::keymap::validate_text(text)?;
+        self.send(&format!("input text {}", text.trim()))
+    }
+
+    /// Send several commands as one `adb shell` round trip. Used for key
+    /// combinations (Shift+A / Alt+Tab), where separate `input keyevent`
+    /// calls would let the modifier be released first.
+    pub fn keycombination(&mut self, keycodes: &[&str]) -> CoreResult<()> {
+        if keycodes.is_empty() {
+            return Err(CoreError::InvalidConfig(
+                "a key combination needs at least one keycode".into(),
+            ));
+        }
+        for keycode in keycodes {
+            validate_keycode(keycode)?;
+        }
+        self.send(&format!("input keycombination {}", keycodes.join(" ")))
+    }
 }
 
 impl Drop for AdbInput {
@@ -261,6 +296,14 @@ impl InputSink for AdbInput {
 
     fn keyevent(&mut self, keycode: &str) -> CoreResult<()> {
         AdbInput::keyevent(self, keycode)
+    }
+
+    fn input_text(&mut self, text: &str) -> CoreResult<()> {
+        AdbInput::text(self, text)
+    }
+
+    fn keycombination(&mut self, keycodes: &[&str]) -> CoreResult<()> {
+        AdbInput::keycombination(self, keycodes)
     }
 }
 

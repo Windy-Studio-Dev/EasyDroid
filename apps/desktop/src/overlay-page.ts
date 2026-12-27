@@ -148,10 +148,22 @@ function renderEdit(): void {
       height: info?.config.resolution.height ?? 720,
     }),
     exit: () => {
+      // The editor's "完成" / Esc: leave edit mode locally first (so the hint
+      // layer is shown even if the host call below fails), then tell the host
+      // to make the window click-through again and bring the panel back.
+      setMode("play", false);
       void setMode("play", true);
       void invoke("show_key_panel").catch(() => undefined);
     },
+    onListeningChange: (listening) => {
+      // While capturing the next trigger key the native hook must let the key
+      // through to this webview instead of swallowing it as a mapped hotkey.
+      void invoke("set_key_capture", { active: listening }).catch(() => undefined);
+    },
   });
+  // The window has just become clickable; make sure the root accepts pointer
+  // events so the 完成 button can never hide behind the hint layer.
+  if (root) root.style.pointerEvents = "auto";
 }
 
 /* -------------------------------- Mode --------------------------------- */
@@ -160,12 +172,19 @@ async function setMode(next: Mode, notifyHost: boolean): Promise<void> {
   mode = next;
   document.body.dataset.mode = next === "edit" ? "edit" : "play";
 
+  // `set_overlay_mode` decides the window's click-through flag; the CSS below
+  // must agree with it: edit mode takes the mouse, play/hidden must let
+  // clicks through to the emulator even before the host answers.
+  if (root) root.style.pointerEvents = next === "edit" ? "auto" : "none";
   if (next === "edit") {
+    // Keep the low-level hook out of the way while the editor holds focus.
+    await invoke("set_key_capture", { active: true }).catch(() => undefined);
     if (!config) await refresh();
     renderEdit();
   } else {
     unmountEditor?.();
     unmountEditor = null;
+    await invoke("set_key_capture", { active: false }).catch(() => undefined);
     renderPlay();
   }
 

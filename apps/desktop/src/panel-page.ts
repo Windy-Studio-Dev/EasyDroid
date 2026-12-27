@@ -93,6 +93,10 @@ async function refresh(): Promise<void> {
 async function setEditing(editing: boolean): Promise<void> {
   state.editing = editing;
   try {
+    // The emulator window is about to lose the focus to the overlay: make
+    // sure the low-level hook does not treat whatever arrives next as a
+    // mapping while the user is in the editor.
+    await invoke("set_key_capture", { active: editing }).catch(() => undefined);
     await invoke<string>("set_overlay_mode", { mode: editing ? "edit" : "play" });
     if (editing) {
       // The panel gets out of the way while the overlay is being edited.

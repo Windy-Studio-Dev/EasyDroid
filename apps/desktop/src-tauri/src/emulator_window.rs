@@ -72,6 +72,14 @@ mod imp {
         fn GetWindowLongW(hwnd: Hwnd, index: i32) -> i32;
         fn SetWindowLongW(hwnd: Hwnd, index: i32, value: i32) -> i32;
         fn GetDesktopWindow() -> Hwnd;
+        fn GetAncestor(hwnd: Hwnd, flags: u32) -> Hwnd;
+        fn IsWindow(hwnd: Hwnd) -> Bool;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetFocus(hwnd: Hwnd) -> Hwnd;
+        fn GetFocus() -> Hwnd;
     }
 
     #[link(name = "kernel32")]
@@ -94,6 +102,9 @@ mod imp {
     const WS_SYSMENU: i32 = 0x0008_0000;
     const WS_MINIMIZEBOX: i32 = 0x0002_0000;
     const WS_MAXIMIZEBOX: i32 = 0x0001_0000;
+    /// Only meaningful on a WS_CHILD window; harmless on a top-level one.
+    const WS_TABSTOP: i32 = 0x0001_0000;
+    const GA_PARENT: u32 = 1;
     const SW_SHOW: i32 = 5;
     const SW_HIDE: i32 = 0;
     const HWND_TOP: Hwnd = 0;
@@ -338,6 +349,58 @@ mod imp {
         }
         Ok(())
     }
+
+    /// Leave a short burst of keyboard input for the guest pane: make the
+    /// reparented crosvm window the focus of its (webview) parent. Windows
+    /// delivers WM_KEYDOWN to the focused child, so after this every host key
+    /// that is not a bound hotkey reaches crosvm's window_keyboard device
+    /// directly (host-key combos, IME-free letters, Enter in text fields).
+    ///
+    /// Returns true when the guest pane currently owns the focus. The caller
+    /// pairs it with [`guest_keyboard`] = false once the burst ends (binding
+    /// editor opened, app behind deactivated).
+    pub fn focus_guest(active: bool) -> bool {
+        let child = EMBEDDED_CHILD.load(Ordering::SeqCst);
+        if child == 0 {
+            // Not embedded: the guest is its own top-level window and gets the
+            // keyboard when the user clicks it; nothing to do here.
+            return false;
+        }
+        if unsafe { IsWindow(child) } == 0 {
+            // The VM exited or detached: forget the stale handle.
+            EMBEDDED_CHILD.store(0, Ordering::SeqCst);
+            EMBEDDED_CHILD_PID.store(0, Ordering::SeqCst);
+            return false;
+        }
+        let parent = unsafe { GetAncestor(child, GA_PARENT) };
+        if parent == 0 {
+            return false;
+        }
+        if active {
+            // Make the guest pane part of the parent's Tab order, then focus
+            // it. `SetFocus` moves focus within the owning thread's attached
+            // queue; it never activates the app from the background.
+            unsafe {
+                let style = GetWindowLongW(child, GWL_STYLE) as u32 | WS_TABSTOP as u32;
+                SetWindowLongW(child, GWL_STYLE, style as i32);
+            }
+            focus_hwnd(child)
+        } else {
+            // Hand the focus back to the webview that hosts the pane so the
+            // binding editor and Escape-to-finish work again.
+            focus_hwnd(parent);
+            false
+        }
+    }
+
+    /// `SetFocus` works on the calling thread's attached input queue, which
+    /// is the one WebView2 commands run on when called from the page.
+    fn focus_hwnd(hwnd: Hwnd) -> bool {
+        unsafe {
+            SetFocus(hwnd);
+            GetFocus() == hwnd
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -366,6 +429,10 @@ mod imp {
     }
     pub fn set_visible(_visible: bool) -> Result<(), String> {
         Ok(())
+    }
+
+    pub fn focus_guest(_active: bool) -> bool {
+        false
     }
 }
 
@@ -402,4 +469,10 @@ pub fn is_embedded() -> bool {
 /// Show or hide the embedded emulator window without detaching it.
 pub fn set_visible(visible: bool) -> Result<(), String> {
     imp::set_visible(visible)
+}
+
+/// Give the embedded guest pane the keyboard focus (`active`) or hand it back
+/// to the webview. Returns whether the pane now owns the focus.
+pub fn focus_guest(active: bool) -> bool {
+    imp::focus_guest(active)
 }

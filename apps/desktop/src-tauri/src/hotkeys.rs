@@ -26,6 +26,7 @@ use easydroid_core::{
     CastMode, DirectionMode, InputSink, KeyBinding, KeyKind, KeyMapConfig, SwipeDirection,
     TriggerMode,
 };
+use easydroid_core::AdbInput;
 
 /// The emulator surface size in device pixels, needed to turn percentages into
 /// `adb input` coordinates.
@@ -62,6 +63,14 @@ pub enum Action {
     Key {
         keycode: String,
     },
+    /// Type literal ASCII text into the focused guest field.
+    Text {
+        text: String,
+    },
+    /// Several keycodes as one chord (Shift+A, Alt+Tab, …).
+    Combination {
+        keycodes: Vec<String>,
+    },
 }
 
 /// A binding compiled into something the worker can execute immediately.
@@ -82,6 +91,9 @@ struct Compiled {
     #[allow(dead_code)]
     cast_mode: CastMode,
     keycode: String,
+    text: String,
+    /// Raw trigger key name from the scheme (`Shift+A`, `F1`, …).
+    key: String,
     trigger: TriggerMode,
     /// 视角移动 step, as a fraction of the surface.
     step: f32,
@@ -109,6 +121,8 @@ impl Compiled {
             direction_mode: binding.direction_mode,
             cast_mode: binding.cast_mode,
             keycode: binding.keycode.clone(),
+            text: binding.text.clone(),
+            key: binding.key.clone(),
             trigger: binding.trigger,
             step: binding.step / 100.0,
             axis_x: binding.axis_x / 100.0,
@@ -238,9 +252,25 @@ impl Compiled {
                     ms: 180,
                 });
             }
-            KeyKind::SystemKey => out.push(Action::Key {
-                keycode: self.keycode.clone(),
-            }),
+            KeyKind::SystemKey => {
+                // A key carrying literal text types it (adb `input text`);
+                // otherwise a `+` in the key name forms a chord such as
+                // `Shift+A` or `Alt+Tab`; a single name is a plain KEYCODE_*.
+                if self.key.contains('+') {
+                    let chord = host_chord(&self.key);
+                    if !chord.is_empty() {
+                        out.push(Action::Combination { keycodes: chord });
+                    }
+                } else if !self.text.trim().is_empty() {
+                    out.push(Action::Text {
+                        text: self.text.trim().to_string(),
+                    });
+                } else {
+                    out.push(Action::Key {
+                        keycode: self.keycode.clone(),
+                    });
+                }
+            }
             // Gravity needs a guest sensor bridge this device model lacks.
             KeyKind::Gravity => {}
         }
@@ -288,7 +318,15 @@ impl CompiledScheme {
                     }
                     _ => {
                         if !binding.key.trim().is_empty() {
-                            keys.insert(binding.key.to_ascii_lowercase(), compiled);
+                            // Chords (`Shift+A`): match on the single key part so
+                            // pressing A while Shift is held also fires it.
+                            let chord_trigger = binding.key.split('+').next_back().unwrap_or("").trim();
+                            if binding.key.contains('+') && !chord_trigger.is_empty() {
+                                keys.insert(binding.key.to_ascii_lowercase(), compiled.clone());
+                                keys.insert(chord_trigger.to_ascii_lowercase(), compiled);
+                            } else {
+                                keys.insert(binding.key.to_ascii_lowercase(), compiled);
+                            }
                         }
                     }
                 }
@@ -303,11 +341,103 @@ impl CompiledScheme {
         }
     }
 
-    fn is_bound(&self, key: &str) -> bool {
+    pub fn is_bound(&self, key: &str) -> bool {
         let key = key.to_ascii_lowercase();
         self.keys.contains_key(&key) || self.dpad.contains_key(&key)
     }
 
+    /// True when the scheme maps a host key (same lookup as the hook uses).
+    pub fn binds(&self, name: &str) -> bool {
+        self.is_bound(name)
+    }
+}
+
+/// Host key name for a DOM `KeyboardEvent.code` (the physical key), or
+/// `None` if it is not a host key a scheme can bind.
+pub fn canonical_for_code(code: &str) -> Option<String> {
+    if code.len() == 4 && code.starts_with("Key") && code.as_bytes()[3].is_ascii_uppercase() {
+        return Some(code[3..].to_string());
+    }
+    if code.len() == 6 && code.starts_with("Digit") && code.as_bytes()[5].is_ascii_digit() {
+        return Some(code[5..].to_string());
+    }
+    if code.len() == 7 && code.starts_with("Numpad") && code.as_bytes()[6].is_ascii_digit() {
+        return Some(format!("Numpad{}", &code[6..]));
+    }
+    let name = match code {
+        "Space" => "Space",
+        "Escape" => "Escape",
+        "Enter" => "Enter",
+        "Tab" => "Tab",
+        "Backspace" => "Backspace",
+        "ArrowUp" => "Up",
+        "ArrowDown" => "Down",
+        "ArrowLeft" => "Left",
+        "ArrowRight" => "Right",
+        "ShiftLeft" => "ShiftLeft",
+        "ShiftRight" => "ShiftRight",
+        "ControlLeft" => "CtrlLeft",
+        "ControlRight" => "CtrlRight",
+        "AltLeft" => "AltLeft",
+        "AltRight" => "AltRight",
+        "PrintScreen" => "PrintScreen",
+        "Insert" => "Insert",
+        "Delete" => "Delete",
+        "Minus" => "Minus",
+        "Equal" => "Equal",
+        "Comma" => "Comma",
+        "Period" => "Period",
+        "Slash" => "Slash",
+        "Semicolon" => "Semicolon",
+        "Quote" => "Quote",
+        "Backquote" => "Backquote",
+        "BracketLeft" => "BracketLeft",
+        "BracketRight" => "BracketRight",
+        "Backslash" => "Backslash",
+        "NumpadMultiply" => "NumpadMultiply",
+        "NumpadAdd" => "NumpadAdd",
+        "NumpadSubtract" => "NumpadSubtract",
+        "NumpadDecimal" => "NumpadDecimal",
+        "NumpadDivide" => "NumpadDivide",
+        "CapsLock" => "CapsLock",
+        "NumLock" => "NumLock",
+        "ScrollLock" => "ScrollLock",
+        _ => "",
+    };
+    if !name.is_empty() {
+        return Some(name.to_string());
+    }
+    // F1..F24
+    let function = code.strip_prefix('F')?.parse::<u8>().ok()?;
+    ((1..=24).contains(&function)).then(|| format!("F{function}"))
+}
+
+/// Host key name for a DOM `KeyboardEvent.key` (e.g. "ArrowUp",
+/// "Control", "1", "w"), normalized to the hook's vocabulary.
+pub fn canonical_for_key(key: &str) -> Option<String> {
+    let lowercase = key.to_ascii_lowercase();
+    let alias = match lowercase.as_str() {
+        "arrowup" => Some("Up"),
+        "arrowdown" => Some("Down"),
+        "arrowleft" => Some("Left"),
+        "arrowright" => Some("Right"),
+        "control" => Some("ControlLeft"),
+        "shift" => Some("ShiftLeft"),
+        "alt" => Some("AltLeft"),
+        "meta" | "os" | "win" | "process" => return None,
+        " " | "spacebar" => Some("Space"),
+        "esc" => Some("Escape"),
+        "return" => Some("Enter"),
+        "del" => Some("Delete"),
+        _ => None,
+    };
+    if let Some(name) = alias {
+        return Some(name.to_string());
+    }
+    canonical_key(key)
+}
+
+impl CompiledScheme {
     fn actions_for(&self, key: &str) -> Vec<Action> {
         let key = key.to_ascii_lowercase();
         if let Some((binding, direction)) = self.dpad.get(&key) {
@@ -352,6 +482,10 @@ pub struct HotkeyHandle {
     sender: Arc<Mutex<Option<Sender<Job>>>>,
     running: Arc<Mutex<bool>>,
     adb_ready: Arc<Mutex<bool>>,
+    /// True while the UI is waiting for the next host key (`点击绑定`). When
+    /// set the low-level keyboard hook passes every key through untouched so
+    /// the webview (not Android) receives it.
+    capturing: Arc<Mutex<bool>>,
 }
 
 /// A unit of work for the injector thread.
@@ -402,6 +536,22 @@ impl HotkeyHandle {
             .unwrap_or_else(|error| error.into_inner())
     }
 
+    /// Pause or resume keyboard capture in the hook thread.
+    pub fn set_capture(&self, active: bool) {
+        *self
+            .capturing
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = active;
+    }
+
+    #[allow(dead_code)]
+    pub fn is_capturing(&self) -> bool {
+        *self
+            .capturing
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
     /// Install the hooks on a dedicated thread with its own message loop.
     ///
     /// `input` is the shared gesture backend — adb when the channel is on, the
@@ -433,9 +583,10 @@ impl HotkeyHandle {
         *running.lock().unwrap_or_else(|error| error.into_inner()) = true;
 
         let scheme = Arc::clone(&self.scheme);
+        let capturing = Arc::clone(&self.capturing);
         std::thread::Builder::new()
             .name("easydroid-hotkeys".into())
-            .spawn(move || hook_thread(scheme, sender, running))
+            .spawn(move || hook_thread(scheme, sender, running, capturing))
             .map_err(|error| format!("could not start the hotkey thread: {error}"))?;
         Ok(())
     }
@@ -530,8 +681,246 @@ fn perform(input: &mut dyn InputSink, surface: Surface, action: &Action) -> bool
             *ms,
         ),
         Action::Key { keycode } => input.keyevent(keycode),
+        Action::Text { text } => input.input_text(text),
+        Action::Combination { keycodes } => {
+            let refs: Vec<&str> = keycodes.iter().map(String::as_str).collect();
+            input.keycombination(&refs)
+        }
     };
     result.is_ok()
+}
+
+/// The host key name a scheme uses, exactly as [`key_name`] reports it.
+/// Used by the webview-bound injection command to accept exactly the key names
+/// a scheme can hold (not raw Android keycodes).
+pub fn canonical_key(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let canonical = match lower.as_str() {
+        "esc" | "escape" => "Escape".to_string(),
+        "backspace" | "back" => "Backspace".to_string(),
+        "tab" => "Tab".to_string(),
+        "enter" | "return" => "Enter".to_string(),
+        "shift" => "Shift".to_string(),
+        "shift_left" => "ShiftLeft".to_string(),
+        "shift_right" => "ShiftRight".to_string(),
+        "ctrl" | "control" | "ctrl_left" => "CtrlLeft".to_string(),
+        "ctrl_right" => "CtrlRight".to_string(),
+        "alt" | "alt_left" => "AltLeft".to_string(),
+        "alt_right" => "AltRight".to_string(),
+        "space" | "spacebar" => "Space".to_string(),
+        "left" | "arrow_left" | "arrowleft" => "Left".to_string(),
+        "up" | "arrow_up" | "arrowup" => "Up".to_string(),
+        "right" | "arrow_right" | "arrowright" => "Right".to_string(),
+        "down" | "arrow_down" | "arrowdown" => "Down".to_string(),
+        "printscreen" => "PrintScreen".to_string(),
+        "insert" => "Insert".to_string(),
+        "delete" | "del" => "Delete".to_string(),
+        "numlock" => "NumLock".to_string(),
+        "scrolllock" => "ScrollLock".to_string(),
+        "semicolon" => "Semicolon".to_string(),
+        "equal" => "Equal".to_string(),
+        "comma" => "Comma".to_string(),
+        "minus" => "Minus".to_string(),
+        "period" => "Period".to_string(),
+        "slash" => "Slash".to_string(),
+        "backquote" => "Backquote".to_string(),
+        "bracketleft" => "BracketLeft".to_string(),
+        "backslash" => "Backslash".to_string(),
+        "bracketright" => "BracketRight".to_string(),
+        "quote" => "Quote".to_string(),
+        "numpadmultiply" => "NumpadMultiply".to_string(),
+        "numpadadd" => "NumpadAdd".to_string(),
+        "numpadsubtract" => "NumpadSubtract".to_string(),
+        "numpaddecimal" => "NumpadDecimal".to_string(),
+        "numpaddivide" => "NumpadDivide".to_string(),
+        single if single.len() == 1 && (single.as_bytes()[0] as char).is_ascii_alphanumeric() => {
+            single.to_ascii_uppercase()
+        }
+        function if function.starts_with('f') && function.len() <= 3 => {
+            let number = function[1..].parse::<u8>().ok()?;
+            if (1..=24).contains(&number) {
+                format!("F{number}")
+            } else {
+                return None;
+            }
+        }
+        numpad if numpad.starts_with("numpad") && numpad[6..].len() == 1 => {
+            let digit = numpad[6..].parse::<u8>().ok()?;
+            format!("Numpad{digit}")
+        }
+        _ => return None,
+    };
+    Some(canonical)
+}
+
+/// Host keys of a chord like `Shift+A`. Empty when any part is not a real host
+/// key: sending only the modifiers would stick them in the guest.
+fn host_chord(raw: &str) -> Vec<String> {
+    let mut parts: Vec<&str> = raw.split('+').map(str::trim).collect();
+    parts.retain(|part| !part.is_empty());
+    let chord: Vec<String> = parts.iter().filter_map(|part| canonical_key(part)).collect();
+    if chord.len() != parts.len() || chord.is_empty() {
+        return Vec::new();
+    }
+    chord
+}
+
+/// Canonical host key (or `Shift+A`-style chord) → the Android keycodes the
+/// guest pane should receive when the key is pressed with the guest focused and
+/// no scheme binding claims it (the default single-key mapping used for typing
+/// and navigation). The editor's "listening for the next key" capture is sent
+/// to the webview instead and never goes through here.
+///
+/// `Escape` here means the PC key Escape, and Android has its own
+/// KEYCODE_ESCAPE; the "Esc = Back" convenience is the default scheme's job
+/// (the low-level hook intercepts it first on Windows). `F1`..`F12` keep
+/// their Android F-keys (F1 volume down … F5 back etc.) when no scheme binds
+/// them, so they are not swallowed silently.
+fn guest_key_keycodes(name: &str) -> Vec<String> {
+    // `Shift+A`: modifiers are aliases here, the trailing key must be a real
+    // canonical host key.
+    let parts: Vec<&str> = name.split('+').map(str::trim).filter(|part| !part.is_empty()).collect();
+    if parts.len() > 1 {
+        let converted: Vec<String> = parts
+            .iter()
+            .filter_map(|part| match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => Some("KEYCODE_CTRL_LEFT".to_string()),
+                "shift" => Some("KEYCODE_SHIFT_LEFT".to_string()),
+                "alt" => Some("KEYCODE_ALT_LEFT".to_string()),
+                _ => canonical_key(part).and_then(|key| keycode_for(&key)),
+            })
+            .collect();
+        return if converted.len() == parts.len() {
+            converted
+        } else {
+            Vec::new()
+        };
+    }
+    let canonical = match canonical_key(name.trim()) {
+        Some(key) => key,
+        None => return Vec::new(),
+    };
+    keycode_for(&canonical).into_iter().collect()
+}
+
+/// One canonical host key name → Android keycode (or a single ASCII character).
+/// `None` for keys with no guest counterpart.
+fn keycode_for(canonical: &str) -> Option<String> {
+    let code = match canonical {
+        "Escape" => "KEYCODE_ESCAPE".to_string(),
+        "Backspace" => "KEYCODE_DEL".to_string(),
+        "Tab" => "KEYCODE_TAB".to_string(),
+        "Enter" => "KEYCODE_ENTER".to_string(),
+        "Space" => "KEYCODE_SPACE".to_string(),
+        "Left" => "KEYCODE_DPAD_LEFT".to_string(),
+        "Right" => "KEYCODE_DPAD_RIGHT".to_string(),
+        "Up" => "KEYCODE_DPAD_UP".to_string(),
+        "Down" => "KEYCODE_DPAD_DOWN".to_string(),
+        "Insert" => "KEYCODE_INSERT".to_string(),
+        "Delete" => "KEYCODE_FORWARD_DEL".to_string(),
+        "Semicolon" => "KEYCODE_SEMICOLON".to_string(),
+        "Equal" => "KEYCODE_EQUALS".to_string(),
+        "Comma" => "KEYCODE_COMMA".to_string(),
+        "Minus" => "KEYCODE_MINUS".to_string(),
+        "Period" => "KEYCODE_PERIOD".to_string(),
+        "Slash" => "KEYCODE_SLASH".to_string(),
+        "Backquote" => "KEYCODE_GRAVE".to_string(),
+        "BracketLeft" => "KEYCODE_LEFT_BRACKET".to_string(),
+        "Backslash" => "KEYCODE_BACKSLASH".to_string(),
+        "BracketRight" => "KEYCODE_RIGHT_BRACKET".to_string(),
+        "Quote" => "KEYCODE_APOSTROPHE".to_string(),
+        "NumpadAdd" => "KEYCODE_NUMPAD_ADD".to_string(),
+        "NumpadSubtract" => "KEYCODE_NUMPAD_SUBTRACT".to_string(),
+        "NumpadMultiply" => "KEYCODE_NUMPAD_MULTIPLY".to_string(),
+        "NumpadDivide" => "KEYCODE_NUMPAD_DIVIDE".to_string(),
+        "ShiftLeft" | "ShiftRight" => "KEYCODE_SHIFT_LEFT".to_string(),
+        "CtrlLeft" | "CtrlRight" => "KEYCODE_CTRL_LEFT".to_string(),
+        "AltLeft" | "AltRight" => "KEYCODE_ALT_LEFT".to_string(),
+        single if single.len() == 1 && single.as_bytes()[0].is_ascii_alphanumeric() => {
+            format!("KEYCODE_{}", single.to_ascii_uppercase())
+        }
+        function if function.len() >= 2 && function.len() <= 3 && function.starts_with('F') => {
+            let number = function[1..].parse::<u8>().ok()?;
+            if (1..=12).contains(&number) {
+                format!("KEYCODE_F{number}")
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    Some(code)
+}
+
+/// A key the guest window should receive. `key` is a `KeyboardEvent.key`
+/// (single character) or a `KeyboardEvent.code` (named key). Returns false
+/// when the key has no guest counterpart so the webview's default action can
+/// proceed.
+///
+/// `modifiers` are the host Ctrl/Shift/Alt flags held with the key. An Alt /
+/// Ctrl combination is delivered as one `input keycombination` inside a single
+/// `adb shell` round trip so the modifiers cannot drift apart.
+pub fn send_guest_key(
+    input: &mut AdbInput,
+    key: &str,
+    modifiers: &[&str],
+) -> Result<bool, String> {
+    let has_ctrl = modifiers.contains(&"ctrl");
+    let has_shift = modifiers.contains(&"shift");
+    let has_alt = modifiers.contains(&"alt");
+    // `event.key` is the produced character (keeps shift state); fall back to
+    // the physical `code` for keys whose key is a multi-character name.
+    let single = {
+        let mut chars = key.chars();
+        match (chars.next(), chars.next()) {
+            (Some(one), None)
+                if one.is_ascii() && !one.is_ascii_control() && one != ' ' && !has_ctrl && !has_alt =>
+            {
+                Some(one)
+            }
+            _ => None,
+        }
+    };
+    if let Some(ch) = single {
+        // `input text` handles case for us and goes through the IME; keep the
+        // letter as-is (printable ASCII, no spaces).
+        return input
+            .text(&ch.to_string())
+            .map(|()| true)
+            .map_err(|error| error.to_string());
+    }
+    let mut keycodes = guest_key_keycodes(key);
+    if keycodes.is_empty() {
+        return Ok(false);
+    }
+    if has_ctrl || has_alt || has_shift {
+        let mut chord = Vec::new();
+        if has_ctrl {
+            chord.push("KEYCODE_CTRL_LEFT".to_string());
+        }
+        if has_alt {
+            chord.push("KEYCODE_ALT_LEFT".to_string());
+        }
+        if has_shift && !matches!(keycodes.first().map(String::as_str), Some("KEYCODE_SHIFT_LEFT")) {
+            chord.push("KEYCODE_SHIFT_LEFT".to_string());
+        }
+        chord.extend(keycodes);
+        keycodes = chord;
+    }
+    if keycodes.len() == 1 {
+        input
+            .keyevent(&keycodes[0])
+            .map_err(|error| error.to_string())?;
+    } else {
+        input
+            .keycombination(&keycodes.iter().map(String::as_str).collect::<Vec<_>>())
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(true)
 }
 
 #[cfg(windows)]
@@ -611,6 +1000,9 @@ mod hook_thread {
         aiming: Mutex<bool>,
         last_move: Mutex<Option<Instant>>,
         last_pointer: Mutex<(i32, i32)>,
+        /// Shared with [`HotkeyHandle::capturing`]: while true every key goes
+        /// to the foreground window untouched (binding capture / editor).
+        capturing: Arc<Mutex<bool>>,
     }
 
     static mut STATE: *mut HookState = std::ptr::null_mut();
@@ -623,6 +1015,7 @@ mod hook_thread {
         scheme: Arc<Mutex<CompiledScheme>>,
         sender: Sender<Job>,
         running: Arc<Mutex<bool>>,
+        capturing: Arc<Mutex<bool>>,
     ) {
         let state = Box::new(HookState {
             scheme,
@@ -631,6 +1024,7 @@ mod hook_thread {
             aiming: Mutex::new(false),
             last_move: Mutex::new(None),
             last_pointer: Mutex::new((0, 0)),
+            capturing,
         });
         let state = Box::leak(state);
         unsafe {
@@ -745,6 +1139,15 @@ mod hook_thread {
         let down = matches!(w_param, WM_KEYDOWN | WM_SYSKEYDOWN);
         let up = matches!(w_param, WM_KEYUP | WM_SYSKEYUP);
         if !down && !up {
+            return CallNextHookEx(0, code, w_param, l_param);
+        }
+        if *state
+            .capturing
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+        {
+            // The UI is binding a key or editing: the key belongs to the
+            // webview. Never swallow it here.
             return CallNextHookEx(0, code, w_param, l_param);
         }
         if !scheme.is_bound(&name) {
@@ -907,6 +1310,7 @@ mod hook_thread {
         _scheme: Arc<Mutex<CompiledScheme>>,
         _sender: Sender<Job>,
         running: Arc<Mutex<bool>>,
+        _capturing: Arc<Mutex<bool>>,
     ) {
         while *running.lock().unwrap_or_else(|error| error.into_inner()) {
             std::thread::sleep(Duration::from_millis(250));

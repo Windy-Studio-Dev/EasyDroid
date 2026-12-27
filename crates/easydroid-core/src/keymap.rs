@@ -291,6 +291,11 @@ pub struct KeyBinding {
 
     /// 系统按键: the Android key event name.
     pub keycode: String,
+    /// Optional literal text the binding types into the focused field
+    /// (`adb shell input text`). Used with [`KeyKind::SystemKey`]: when set,
+    /// pressing the host key types this text instead of sending `keycode`.
+    /// ASCII printable only — `adb input text` cannot carry anything else.
+    pub text: String,
 }
 
 impl Default for KeyBinding {
@@ -338,6 +343,7 @@ impl Default for KeyBinding {
             },
             zoom_amount: 25.0,
             keycode: "KEYCODE_BACK".into(),
+            text: String::new(),
         }
     }
 }
@@ -380,7 +386,11 @@ impl KeyBinding {
             validate_key_name(&self.key, "trigger key")?;
         }
         if self.kind == KeyKind::SystemKey {
-            validate_keycode(&self.keycode)?;
+            if self.text.trim().is_empty() {
+                validate_keycode(&self.keycode)?;
+            } else {
+                validate_text(&self.text)?;
+            }
         }
         if self.kind == KeyKind::Dpad || self.kind == KeyKind::LeftStick {
             for (label, value) in [
@@ -475,6 +485,27 @@ fn validate_keycode(value: &str) -> CoreResult<()> {
     {
         return Err(CoreError::InvalidConfig(
             "system-key bindings need an Android KEYCODE_* name".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Text a binding may type into the guest. `adb shell input text` only takes
+/// printable ASCII and treats its arguments as an argv list, so a leading `-`
+/// or a space would be misread — reject both rather than escape them.
+pub fn validate_text(value: &str) -> CoreResult<()> {
+    let text = value.trim();
+    if text.is_empty() || text.len() > 64 {
+        return Err(CoreError::InvalidConfig(
+            "key text must be 1 to 64 ASCII characters".into(),
+        ));
+    }
+    let bad = text
+        .chars()
+        .any(|c| !c.is_ascii() || c.is_ascii_control() || c == ' ' || c == '%');
+    if text.starts_with('-') || bad {
+        return Err(CoreError::InvalidConfig(
+            "key text only supports printable ASCII, without spaces or a leading '-'".into(),
         ));
     }
     Ok(())
@@ -737,5 +768,24 @@ mod tests {
             ..KeyBinding::default()
         };
         assert_eq!(wheel.region(), (20.0, 20.0));
+    }
+
+    #[test]
+    fn text_bindings_validate_like_system_keys() {
+        let mut binding = KeyBinding {
+            id: "typing".into(),
+            key: "Home".into(),
+            kind: KeyKind::SystemKey,
+            text: "hello123".into(),
+            ..KeyBinding::default()
+        };
+        binding.validate().expect("printable ASCII text is accepted");
+        for bad in ["", "has space", "-leading", "caf\u{e9}"] {
+            binding.text = bad.into();
+            assert!(binding.validate().is_err(), "{bad:?} must be rejected");
+        }
+        binding.text.clear();
+        binding.keycode = "not-a-keycode".into();
+        assert!(binding.validate().is_err());
     }
 }

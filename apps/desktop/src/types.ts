@@ -112,6 +112,12 @@ export interface KeyBinding {
   zoomAmount: number;
 
   keycode: string;
+  /**
+   * Optional literal text the binding types into the focused field
+   * (`adb shell input text`). Printable ASCII without spaces; when set, the
+   * host key types this text instead of sending `keycode`.
+   */
+  text: string;
 }
 
 export interface KeyMapScheme {

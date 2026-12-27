@@ -81,6 +81,7 @@ function render(): void {
         <button type="button" class="em-btn" id="em-home" title="主页 (F1)">主页</button>
         <button type="button" class="em-btn" id="em-recents" title="最近任务 (F2)">多任务</button>
         <button type="button" class="em-btn" id="em-keymap">按键映射</button>
+        <button type="button" class="em-btn" id="em-rotate" title="横屏/竖屏切换">旋转</button>
         <button type="button" class="em-btn" id="em-fit">适配窗口</button>
         <button type="button" class="em-btn" id="em-detach">弹出到桌面</button>
         <button type="button" class="em-btn em-btn--stop" id="em-stop">停止</button>
@@ -112,6 +113,18 @@ function bind(): void {
   document.getElementById("em-back")?.addEventListener("click", () => nav("KEYCODE_BACK"));
   document.getElementById("em-home")?.addEventListener("click", () => nav("KEYCODE_HOME"));
   document.getElementById("em-recents")?.addEventListener("click", () => nav("KEYCODE_APP_SWITCH"));
+  // No accelerometer in the guest: Android cannot auto-rotate, so the host
+  // flips user_rotation over adb (0 = landscape/natural, 1 = portrait).
+  let portrait = false;
+  document.getElementById("em-rotate")?.addEventListener("click", async () => {
+    portrait = !portrait;
+    try {
+      await invoke("rotate_screen", { orientation: portrait ? "portrait" : "landscape" });
+      toast(portrait ? "已切换为竖屏" : "已切换为横屏");
+    } catch (error) {
+      toast(String(error));
+    }
+  });
   document.getElementById("em-keymap")?.addEventListener("click", () => {
     void invoke("show_key_panel").catch((error) => toast(String(error)));
   });
@@ -140,7 +153,148 @@ function bind(): void {
     }
     await invoke("close_emulator_window").catch(() => undefined);
   });
+  bindKeyboard();
 }
+
+/**
+ * Host keyboard → guest.
+ *
+ * The embedded crosvm pane is a native child window. When it owns the keyboard
+ * focus (click the picture once), Windows sends keys straight to crosvm's
+ * window_keyboard device and nothing here is involved. But the toolbar buttons
+ * (返回/主页/多任务/旋转 …) live in the webview: clicking one moves the focus
+ * into the webview, and subsequent typing would be swallowed by the page.
+ * `guest_keyboard(true)` hands the focus back to the guest pane; while the
+ * webview still holds it, keydown is forwarded here as adb `input
+ * keyevent/text` (navigation keys Esc→Back, F1→Home, F2→Recents as the
+ * default scheme documents; latin text via `input text`). Ctrl/Alt combos are
+ * left to the browser.
+ */
+function bindKeyboard(): void {
+  const surface = document.getElementById("em-surface");
+  let guestFocused = false;
+  try {
+    guestFocused = localStorage.getItem("easydroid.guestFocus") === "1";
+  } catch {
+    /* ignore */
+  }
+  const setGuestFocus = (next: boolean) => {
+    if (next === guestFocused) return;
+    guestFocused = next;
+    try {
+      if (next) localStorage.setItem("easydroid.guestFocus", "1");
+      else localStorage.removeItem("easydroid.guestFocus");
+    } catch {
+      /* ignore */
+    }
+    // Hand the keyboard to the guest pane: the low-level hook may keep its
+    // mapped keys (they run before crosvm sees the key and are swallowed
+    // there); unbound keys now go straight to crosvm's window_keyboard.
+    if (next) void invoke("set_key_capture", { active: false }).catch(() => undefined);
+  };
+  const takeFocus = () => {
+    // 0 ms: let the button click finish first (its focus call would win).
+    window.setTimeout(() => {
+      void invoke<boolean>("guest_keyboard", { active: true })
+        .then((focused) => {
+          if (focused) {
+            setGuestFocus(true);
+          }
+        })
+        .catch(() => undefined);
+    }, 0);
+  };
+  surface?.addEventListener("pointerdown", takeFocus);
+  // A click on the toolbar (except the buttons that bring their own panel)
+  // leaves the focus in the webview; hand it back to the guest pane.
+  document.getElementById("em-bar")?.addEventListener("pointerdown", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.("button")) return;
+    takeFocus();
+  });
+  // Clicking the webview document (not the surface or its children) while it
+  // still has focus also returns the keyboard to the guest pane.
+  window.addEventListener("pointerdown", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.("#em-surface, #em-bar button")) return;
+    takeFocus();
+  });
+  for (const id of ["em-back", "em-home", "em-recents", "em-rotate"]) {
+    document.getElementById(id)?.addEventListener("click", takeFocus);
+  }
+  let lastKeyAt = 0;
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (booting) return;
+      const target = event.target as HTMLElement | null;
+      if (target && target.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      // Let the browser/OS handle shortcuts that belong to the UI or the host.
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      try {
+        if (localStorage.getItem("easydroid.guestFocus") === "1") {
+          // The native guest pane (crosvm's window_keyboard) owns the keyboard
+          // and has already handled this key. The webview still sees a copy;
+          // swallow it so nothing is delivered twice (and stop Space/arrows
+          // from scrolling the page).
+          event.preventDefault();
+          return;
+        }
+      } catch {
+        /* localStorage unavailable: treat as webview focus */
+      }
+      // The webview holds the focus while processing this key. For a mapped
+      // key the native hook already fired (it runs before the window sees the
+      // key), so sending it here too would double it: skip keys the active
+      // scheme binds. Unbound keys (typing) are what this path is for.
+      void invoke<boolean>("is_key_bound", { key: event.key, code: event.code })
+        .then((bound) => {
+          if (bound) return; // the native hook already delivered / swallowed it
+          return deliverKey(event);
+        })
+        .catch(() => undefined);
+    },
+    true,
+  );
+
+  const deliverKey = (event: KeyboardEvent): void => {
+      // For an unbound key the hook did nothing; hold it back for a moment
+      // while this path talks to adb. Then give the guest pane its keyboard
+      // role back (only when embedded — a popped-out guest is its own window).
+      void invoke("set_key_capture", { active: true }).catch(() => undefined);
+      window.clearTimeout(captureTimer);
+      captureTimer = window.setTimeout(() => {
+        void invoke<boolean>("guest_keyboard", { active: true })
+          .then((focused) => {
+            if (focused) {
+              setGuestFocus(true);
+            } else {
+              void invoke("set_key_capture", { active: false }).catch(() => undefined);
+            }
+          })
+          .catch(() => {
+            void invoke("set_key_capture", { active: false }).catch(() => undefined);
+          });
+      }, 400);
+      const key = event.key && event.key.length === 1 ? event.key : event.code;
+      const mods: string[] = [];
+      if (event.shiftKey) mods.push("shift");
+      void invoke<boolean>("guest_key", { key, modifiers: mods })
+        .then((handled) => {
+          if (!handled) return;
+          void 0;
+        })
+        .catch((error) => {
+          const now = Date.now();
+          if (now - lastKeyAt > 1500) {
+            lastKeyAt = now;
+            toast(String(error));
+          }
+        });
+  };
+}
+
+let captureTimer = 0;
 
 async function finishBoot(): Promise<void> {
   if (!booting) return;
@@ -151,6 +305,9 @@ async function finishBoot(): Promise<void> {
     /* older backends always show the pane */
   }
   window.setInterval(() => void invoke("adb_connect").catch(() => undefined), 10_000);
+  // No accelerometer in the guest: follow the focused app's requested
+  // orientation ourselves (rotation_tick reads mCurrentAppOrientation).
+  window.setInterval(() => void invoke("rotation_tick").catch(() => undefined), 2500);
   const surface = document.getElementById("em-surface");
   if (surface) surface.innerHTML = "";
 }

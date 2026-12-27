@@ -137,6 +137,7 @@ function newBinding(kind: KeyKind, x: number, y: number, index: number): KeyBind
     zoomKeys: { first: "Equal", second: "Minus" },
     zoomAmount: 25,
     keycode: "KEYCODE_BACK",
+    text: "",
   };
 
   switch (kind) {
@@ -198,6 +199,13 @@ export interface EditorOptions {
   resolution: () => { width: number; height: number };
   /** Leave edit mode. */
   exit: () => void;
+  /**
+   * Optional hook to notify the emulator window that the user started or
+   * stopped capturing the next key ("点击绑定"). While capturing, the native
+   * hotkey hook is paused on the host so the pressed key reaches this editor
+   * instead of being swallowed; `listening: false` resumes it.
+   */
+  onListeningChange?: (listening: boolean) => void;
 }
 
 interface Selection {
@@ -214,6 +222,11 @@ interface Selection {
 export function mountEditor(options: EditorOptions): () => void {
   const { container } = options;
   const selection: Selection = { id: null, palette: null, listening: false };
+  const setListening = (listening: boolean): void => {
+    if (selection.listening === listening) return;
+    selection.listening = listening;
+    options.onListeningChange?.(listening);
+  };
 
   container.innerHTML = layout();
   const stage = container.querySelector<HTMLElement>("#km-stage")!;
@@ -766,6 +779,9 @@ export function mountEditor(options: EditorOptions): () => void {
                 `<option value="${code}" ${binding.keycode === code ? "selected" : ""}>${code.replace("KEYCODE_", "")}</option>`,
             ).join("")}
           </select>
+          <div class="prop-label" style="margin-top:8px">输入文字（可选，ASCII，不含空格）</div>
+          <input id="p-text" type="text" maxlength="64" placeholder="例如 hello123" value="${escapeHtml(binding.text ?? "")}" />
+          <p class="prop-hint">填写后按下此键会通过 adb input text 直接输入这段文字；留空则发送上面的 Android 按键。</p>
         </div>`);
     }
 
@@ -838,14 +854,25 @@ export function mountEditor(options: EditorOptions): () => void {
 
     if (!binding) return;
 
-    props.querySelector<HTMLElement>("#p-bind")?.addEventListener("click", () => {
-      selection.listening = true;
+  props.querySelector<HTMLElement>("#p-bind")?.addEventListener("click", () => {
+      setListening(true);
       renderProps();
+      // The native hotkey hook would otherwise swallow the key before the
+      // webview ever sees it. Wait one frame so the pause takes effect first.
+      let armed = false;
+      window.setTimeout(() => {
+        armed = true;
+      }, 60);
       const handler = (event: KeyboardEvent) => {
+        if (!armed || event.repeat) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         window.removeEventListener("keydown", handler, true);
-        selection.listening = false;
+        setListening(false);
         const name = keyNameFromEvent(event);
         if (name) void patch({ key: name });
         else renderProps();
@@ -858,6 +885,9 @@ export function mountEditor(options: EditorOptions): () => void {
       void patch({ kind: kind.value as KeyKind });
       renderStage();
     });
+
+    const text = props.querySelector<HTMLInputElement>("#p-text");
+    text?.addEventListener("change", () => void patch({ text: text.value.trim() }));
 
     const trigger = props.querySelector<HTMLSelectElement>("#p-trigger");
     trigger?.addEventListener("change", () =>
@@ -1119,6 +1149,15 @@ export function mountEditor(options: EditorOptions): () => void {
 
   container.querySelector("#km-exit")?.addEventListener("click", () => options.exit());
 
+  // Leaving edit mode through a scheme switch / delete / copy while the
+  // property panel is still capturing the next key would leave the host hook
+  // paused forever; release it on every structural rebuild.
+  const releaseCapture = (): void => setListening(false);
+  schemeSelect.addEventListener("change", releaseCapture);
+  container.querySelector("#km-scheme-new")?.addEventListener("click", releaseCapture);
+  container.querySelector("#km-scheme-copy")?.addEventListener("click", releaseCapture);
+  container.querySelector("#km-scheme-del")?.addEventListener("click", releaseCapture);
+
   /* -------------------------------- Boot ------------------------------ */
 
   renderSchemeBar();
@@ -1152,6 +1191,7 @@ export function mountEditor(options: EditorOptions): () => void {
   window.addEventListener("keydown", onKeyDown);
 
   return () => {
+    setListening(false);
     window.removeEventListener("message", onMessage);
     window.removeEventListener("keydown", onKeyDown);
     container.innerHTML = "";
