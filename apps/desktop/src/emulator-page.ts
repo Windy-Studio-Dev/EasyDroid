@@ -13,6 +13,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import "./emulator.css";
 import appIconUrl from "../src-tauri/icons/128x128@2x.png";
 
@@ -306,6 +307,11 @@ async function pollBoot(): Promise<void> {
       if (progress.percent > percent) percent = progress.percent;
       if (progress.stage) stage = progress.stage;
       paint();
+      // The first embed runs at page load (app start) and can miss the crosvm
+      // window; attach as soon as boot progress says the VM is running.
+      if (progress.running && !embedded) {
+        await embedEmulator();
+      }
       if (progress.done) break;
     } catch {
       /* boot_progress is missing on older backends; timeout reveals anyway */
@@ -314,6 +320,15 @@ async function pollBoot(): Promise<void> {
     await new Promise<void>((resolve) => window.setTimeout(resolve, 800));
   }
   await finishBoot();
+}
+
+async function embedEmulator(): Promise<void> {
+  try {
+    await invoke("embed_emulator_window", { top: toolbarHeight(), hidden: true });
+    embedded = true;
+  } catch (error) {
+    toast(`无法嵌入 crosvm 窗口：${String(error)}`);
+  }
 }
 
 async function start(): Promise<void> {
@@ -325,12 +340,8 @@ async function start(): Promise<void> {
   // Do NOT pass the crosvm main pid: the visible CROSVM window belongs to
   // crosvm's GPU child process, so a pid filter would never match it (that is
   // why the guest window stayed a separate top-level window before).
-  try {
-    await invoke("embed_emulator_window", { top: toolbarHeight(), hidden: true });
-    embedded = true;
-  } catch (error) {
-    toast(`无法嵌入 crosvm 窗口：${String(error)}`);
-  }
+  await embedEmulator();
+
 
   window.addEventListener("resize", () => {
     if (!embedded || resizing) return;
@@ -349,6 +360,21 @@ async function start(): Promise<void> {
       if (embedded) await invoke("detach_emulator_window").catch(() => undefined);
     })
     .catch(() => undefined);
+
+  // The window is created hidden in lib.rs setup, so this page loads at app
+  // startup (and its first boot loop may have timed out while nothing ran).
+  // open_emulator_window emits `emulator-show` every time it is asked to show
+  // the window: re-arm the progress screen and the boot polling then.
+  void listen("emulator-show", () => {
+    booting = true;
+    percent = 5;
+    stage = "vm";
+    render();
+    void (async () => {
+      await embedEmulator();
+      void pollBoot();
+    })();
+  }).catch(() => undefined);
 
   void pollBoot();
 }

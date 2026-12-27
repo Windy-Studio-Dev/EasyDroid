@@ -80,6 +80,27 @@ pub fn run() {
                     eprintln!("could not create the key panel window: {error}");
                 }
             }
+
+            // The emulator window is created here (like the panel/overlay above)
+            // and stays hidden until the user starts the emulator. Creating it
+            // lazily from the open_emulator_window command left its webview on
+            // about:blank in the Tauri 2.12 build; a window created in setup
+            // loads its page normally (the panel/overlay prove it).
+            if app.get_webview_window("emulator").is_none() {
+                let emulator = WebviewWindowBuilder::new(
+                    app,
+                    "emulator",
+                    WebviewUrl::App("emulator.html".into()),
+                )
+                .title("EasyDroid 模拟器")
+                .inner_size(1180.0, 800.0)
+                .min_inner_size(720.0, 560.0)
+                .visible(false)
+                .build();
+                if let Err(error) = emulator {
+                    eprintln!("could not create the emulator window: {error}");
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

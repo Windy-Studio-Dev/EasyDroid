@@ -3115,8 +3115,14 @@ pub fn open_emulator_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("emulator") {
         window.show().map_err(|e| e.to_string())?;
         let _ = window.set_focus();
+        // The emulator page is loaded from setup (hidden); this event arms its
+        // boot loop and re-renders the progress screen.
+        let _ = app.emit_to("emulator", "emulator-show", ());
         return Ok(());
     }
+    // Fallback: the window is normally created in lib.rs setup. Creating it
+    // here left its webview at about:blank in the Tauri 2.12 build, so this
+    // path only exists for robustness.
     tauri::WebviewWindowBuilder::new(
         &app,
         "emulator",
@@ -3130,7 +3136,6 @@ pub fn open_emulator_window(app: tauri::AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     Ok(())
 }
-
 /// Close the dedicated emulator window (its crosvm pane is detached first by
 /// the page's close handler / the stop flow in the main window).
 #[tauri::command]
