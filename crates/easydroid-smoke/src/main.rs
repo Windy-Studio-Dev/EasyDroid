@@ -221,6 +221,17 @@ fn current_focus(adb: &Path, serial: &str) -> String {
         .unwrap_or_default()
 }
 
+fn wait_focus(adb: &Path, serial: &str, needle: &str, tries: u32) -> String {
+    let mut focus = String::new();
+    for _ in 0..tries {
+        focus = current_focus(adb, serial);
+        if focus.contains(needle) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    focus
+}
 fn process_count(image: &str) -> usize {
     match Command::new("tasklist")
         .args(["/NH", "/FI", &format!("IMAGENAME eq {image}")])
@@ -497,7 +508,7 @@ fn run(opts: Options) -> i32 {
     ));
 
     // ---- UI / input smoke checks ------------------------------------------
-    let focus = current_focus(&adb, &serial);
+    let focus = wait_focus(&adb, &serial, "lawnchair", 12);
     checks.push(check("launcher_focus", focus.contains("lawnchair"), truncate(&focus, 140)));
 
     let (_, packages) = adb_shell(&adb, &serial, &["pm", "list", "packages"], Duration::from_secs(20));
@@ -524,10 +535,10 @@ fn run(opts: Options) -> i32 {
         Duration::from_secs(20),
     );
     std::thread::sleep(Duration::from_secs(2));
-    let settings_focus = current_focus(&adb, &serial);
+    let settings_focus = wait_focus(&adb, &serial, "com.android.settings", 10);
     adb_shell(&adb, &serial, &["input", "keyevent", "KEYCODE_BACK"], Duration::from_secs(15));
     std::thread::sleep(Duration::from_millis(1500));
-    let back_focus = current_focus(&adb, &serial);
+    let back_focus = wait_focus(&adb, &serial, "lawnchair", 8);
     let settings_ok = started_settings.contains("Status: ok")
         && settings_focus.contains("com.android.settings")
         && back_focus.contains("lawnchair");
@@ -539,7 +550,7 @@ fn run(opts: Options) -> i32 {
 
     adb_shell(&adb, &serial, &["input", "keyevent", "KEYCODE_HOME"], Duration::from_secs(15));
     std::thread::sleep(Duration::from_millis(1000));
-    let home_focus = current_focus(&adb, &serial);
+    let home_focus = wait_focus(&adb, &serial, "lawnchair", 8);
     checks.push(check("home_key", home_focus.contains("lawnchair"), truncate(&home_focus, 140)));
 
     // ---- crash / kernel signals -------------------------------------------
