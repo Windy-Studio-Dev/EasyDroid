@@ -2,6 +2,13 @@
 // Copyright (c) 2026 EasyDroid contributors
 //! CLI that patches an AOSP x86_64 system image with an ARM native bridge.
 //!
+//! Supported layers:
+//!   * `digitalis` (alias `berberis`): the open-source DigitalisX64 /
+//!     Berberis ARM64 -> x86_64 translator, supplied as a prebuilt `.tar.gz`
+//!     (Digitalis) or `.tar` (Teto) bundle;
+//!   * `libndk` / `houdini`: the proprietary Google / Intel translators,
+//!     supplied as ZIP archives.
+//!
 //! The Google `google_apis` image already declares arm64-v8a; this tool flips
 //! `ro.dalvik.vm.native.bridge` from 0 to a real library and copies the
 //! translator into the system partition. Proprietary binaries are downloaded
@@ -116,9 +123,28 @@ fn bridge_props(layer: &str) -> HashMap<&'static str, &'static str> {
             props.insert("ro.dalvik.vm.native.bridge", "libhoudini.so");
             props.insert("ro.enable.native.bridge.exec64", "1");
         }
+        "digitalis" => {
+            // Mirrors frameworks/libs/binary_translation/enable_arm64_to_x86_64.mk.
+            props.insert("ro.dalvik.vm.native.bridge", "libberberis_arm64.so");
+            props.insert("ro.dalvik.vm.isa.arm64", "x86_64");
+            props.insert("ro.enable.native.bridge.exec", "1");
+            props.insert("ro.berberis.flags", "disable-ir-check");
+        }
         _ => {}
     }
     props
+}
+
+/// Canonicalise accepted `--layer` names so aliases behave like the real layer.
+fn normalize_layer(layer: &str) -> Result<&'static str, Error> {
+    match layer.trim().to_ascii_lowercase().as_str() {
+        "libndk" => Ok("libndk"),
+        "houdini" => Ok("houdini"),
+        "digitalis" | "berberis" => Ok("digitalis"),
+        other => Err(Error::Invalid(format!(
+            "unknown layer {other} (expected libndk, houdini or digitalis)"
+        ))),
+    }
 }
 
 fn patch_build_prop(mount: &Path, layer: &str) -> Result<(), Error> {
@@ -148,6 +174,16 @@ fn patch_build_prop(mount: &Path, layer: &str) -> Result<(), Error> {
 }
 
 fn inject_layer(archive: &Path, mount: &Path, layer: &str) -> Result<(), Error> {
+    match layer {
+        "digitalis" => inject_digitalis(archive, mount),
+        "libndk" | "houdini" => inject_legacy_zip(archive, mount, layer),
+        other => Err(Error::Invalid(format!("unknown layer {other}"))),
+    }
+}
+
+/// The long-standing proprietary translators ship as tiny ZIPs with one library
+/// each; keep their original injection path untouched.
+fn inject_legacy_zip(archive: &Path, mount: &Path, layer: &str) -> Result<(), Error> {
     let layout: &[(&str, &str)] = match layer {
         "libndk" => &[
             ("lib/libndk_translation.so", "lib64/libndk_translation.so"),
@@ -186,6 +222,181 @@ fn inject_layer(archive: &Path, mount: &Path, layer: &str) -> Result<(), Error> 
         println!("injected {dst_rel}");
     }
     Ok(())
+}
+
+/// Write one translator file and give it the metadata a system image expects.
+fn write_layer_file(
+    reader: &mut impl Read,
+    mount: &Path,
+    relative: &str,
+    executable: bool,
+) -> Result<(), Error> {
+    let dest = mount.join(relative);
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
+    }
+    let mut out = File::create(&dest).map_err(|e| io_err(&dest, e))?;
+    std::io::copy(reader, &mut out).map_err(|e| io_err(&dest, e))?;
+    drop(out);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if executable { 0o755 } else { 0o644 };
+        fs::set_permissions(&dest, fs::Permissions::from_mode(mode))
+            .map_err(|e| io_err(&dest, e))?;
+        let _ = Command::new("chcon")
+            .args(["u:object_r:system_file:s0", &dest.display().to_string()])
+            .status();
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    println!("injected {relative}");
+    Ok(())
+}
+
+/// Map an archive entry to its path relative to the image's `/system` root.
+///
+/// Digitalis bundles wrap files in `digitalis-prebuilts/system/...`; Teto
+/// bundles wrap them in `teto-<commit>-<date>-x86_64/system/...`. Everything
+/// outside a `system/` directory (makefiles, manifests, metadata) is ignored.
+fn digitalis_relative_path(raw: &str) -> Option<String> {
+    let normalized = raw.replace('\\', "/");
+    let trimmed = normalized.trim_start_matches("./").trim_start_matches('/');
+    let mut parts = trimmed.split('/');
+    let mut found_system = false;
+    for part in parts.by_ref() {
+        if part == "system" {
+            found_system = true;
+            break;
+        }
+    }
+    if !found_system {
+        return None;
+    }
+    let tail: Vec<&str> = parts.collect();
+    if tail.is_empty() || tail.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+        return None;
+    }
+    Some(tail.join("/"))
+}
+
+/// Allow-list of Digitalis / Teto artifacts, relative to `/system`.
+fn is_allowed_digitalis_path(relative: &str) -> bool {
+    if let Some(leaf) = relative.strip_prefix("bin/arm64/") {
+        return leaf == "app_process64" || leaf == "linker64";
+    }
+    if let Some(leaf) = relative.strip_prefix("lib64/arm64/") {
+        return !leaf.is_empty() && !leaf.contains('/') && leaf.ends_with(".so");
+    }
+    if let Some(leaf) = relative.strip_prefix("lib64/libberberis_proxy_") {
+        return !leaf.is_empty() && !leaf.contains('/') && leaf.ends_with(".so");
+    }
+    matches!(
+        relative,
+        "bin/berberis_program_runner_arm64"
+            | "bin/berberis_program_runner_binfmt_misc_arm64"
+            | "etc/ld.config.arm64.txt"
+            | "etc/init/berberis.rc"
+            | "etc/binfmt_misc/arm64_dyn"
+            | "etc/binfmt_misc/arm64_exe"
+            | "lib64/libberberis_arm64.so"
+            | "lib64/libberberis_exec_region.so"
+    )
+}
+
+fn finish_digitalis(injected: usize, has_main_library: bool) -> Result<(), Error> {
+    if injected == 0 {
+        return Err(Error::Invalid(
+            "Digitalis archive contains no known system/ payload".into(),
+        ));
+    }
+    if !has_main_library {
+        return Err(Error::Invalid(
+            "lib64/libberberis_arm64.so missing in Digitalis archive".into(),
+        ));
+    }
+    println!("injected Digitalis translation layer ({injected} file(s))");
+    Ok(())
+}
+
+fn inject_digitalis(archive: &Path, mount: &Path) -> Result<(), Error> {
+    let mut magic = [0u8; 4];
+    {
+        let mut probe = File::open(archive).map_err(|e| io_err(archive, e))?;
+        probe.read_exact(&mut magic).map_err(|e| io_err(archive, e))?;
+    }
+    if &magic == b"PK\x03\x04" {
+        return inject_digitalis_zip(archive, mount);
+    }
+
+    let file = File::open(archive).map_err(|e| io_err(archive, e))?;
+    let reader: Box<dyn Read> = if magic[0] == 0x1f && magic[1] == 0x8b {
+        Box::new(flate2::read::GzDecoder::new(file))
+    } else {
+        Box::new(file)
+    };
+    let mut tar = tar::Archive::new(reader);
+    let mut injected = 0usize;
+    let mut has_main_library = false;
+    let entries = tar
+        .entries()
+        .map_err(|e| Error::Invalid(format!("invalid Digitalis tar archive: {e}")))?;
+    for entry in entries {
+        let mut entry = entry
+            .map_err(|e| Error::Invalid(format!("invalid Digitalis tar entry: {e}")))?;
+        let header = entry.header();
+        if !header.entry_type().is_file() {
+            continue;
+        }
+        let mode = header.mode().unwrap_or(0o644);
+        let raw = entry
+            .path()
+            .map_err(|e| Error::Invalid(format!("invalid Digitalis tar path: {e}")))?
+            .to_string_lossy()
+            .into_owned();
+        let Some(relative) = digitalis_relative_path(&raw) else {
+            continue;
+        };
+        if !is_allowed_digitalis_path(&relative) {
+            continue;
+        }
+        let executable = (mode & 0o111) != 0 || relative.starts_with("bin/");
+        write_layer_file(&mut entry, mount, &relative, executable)?;
+        if relative == "lib64/libberberis_arm64.so" {
+            has_main_library = true;
+        }
+        injected += 1;
+    }
+    finish_digitalis(injected, has_main_library)
+}
+
+fn inject_digitalis_zip(archive: &Path, mount: &Path) -> Result<(), Error> {
+    let file = File::open(archive).map_err(|e| io_err(archive, e))?;
+    let mut zip = ZipArchive::new(file)
+        .map_err(|e| Error::Invalid(format!("invalid Digitalis zip archive: {e}")))?;
+    let mut injected = 0usize;
+    let mut has_main_library = false;
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).map_err(|e| Error::Invalid(e.to_string()))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let raw = entry.name().to_string();
+        let Some(relative) = digitalis_relative_path(&raw) else {
+            continue;
+        };
+        if !is_allowed_digitalis_path(&relative) {
+            continue;
+        }
+        let mode = entry.unix_mode().unwrap_or(0o644);
+        let executable = (mode & 0o111) != 0 || relative.starts_with("bin/");
+        write_layer_file(&mut entry, mount, &relative, executable)?;
+        if relative == "lib64/libberberis_arm64.so" {
+            has_main_library = true;
+        }
+        injected += 1;
+    }
+    finish_digitalis(injected, has_main_library)
 }
 
 
@@ -362,7 +573,7 @@ fn main() -> Result<(), Error> {
     }
     let system_img = PathBuf::from(opts.get("system-img").ok_or_else(|| Error::Invalid("--system-img is required".into()))?);
     let output = PathBuf::from(opts.get("output").ok_or_else(|| Error::Invalid("--output is required".into()))?);
-    let layer = opts.get("layer").map(String::as_str).unwrap_or("libndk");
+    let layer = normalize_layer(opts.get("layer").map(String::as_str).unwrap_or("libndk"))?;
     let work = PathBuf::from(opts.get("work-dir").cloned().unwrap_or_else(|| {
         std::env::temp_dir().join(format!("easydroid-arm64-{}", std::process::id())).display().to_string()
     }));
@@ -492,4 +703,144 @@ fn main() -> Result<(), Error> {
     }
     println!("wrote {} ({} bytes)", output.display(), fs::metadata(&output).map_err(|e| io_err(&output, e))?.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::write::GzEncoder;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let dir = std::env::temp_dir().join(format!(
+            "easydroid-image-patcher-{tag}-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    #[test]
+    fn layer_names_accept_aliases() {
+        assert_eq!(normalize_layer("digitalis").unwrap(), "digitalis");
+        assert_eq!(normalize_layer("Berberis").unwrap(), "digitalis");
+        assert_eq!(normalize_layer("LIBNDK").unwrap(), "libndk");
+        assert!(normalize_layer("unknown").is_err());
+    }
+
+    #[test]
+    fn digitalis_sets_berberis_properties() {
+        let props = bridge_props("digitalis");
+        assert_eq!(props["ro.dalvik.vm.native.bridge"], "libberberis_arm64.so");
+        assert_eq!(props["ro.dalvik.vm.isa.arm64"], "x86_64");
+        assert_eq!(props["ro.enable.native.bridge.exec"], "1");
+        assert_eq!(props["ro.berberis.flags"], "disable-ir-check");
+    }
+
+    #[test]
+    fn digitalis_paths_strip_wrappers_and_reject_traversal() {
+        assert_eq!(
+            digitalis_relative_path("digitalis-prebuilts/system/lib64/libberberis_arm64.so"),
+            Some("lib64/libberberis_arm64.so".to_string())
+        );
+        assert_eq!(
+            digitalis_relative_path("./teto-18e25b04619a-android17-x86_64/system/etc/init/berberis.rc"),
+            Some("etc/init/berberis.rc".to_string())
+        );
+        assert_eq!(digitalis_relative_path("digitalis-prebuilts/digitalis-prebuilts.mk"), None);
+        assert_eq!(digitalis_relative_path("system/../evil.so"), None);
+        assert_eq!(digitalis_relative_path("system//evil.so"), None);
+    }
+
+    #[test]
+    fn digitalis_allowlist_excludes_unrelated_files() {
+        assert!(is_allowed_digitalis_path("lib64/libberberis_arm64.so"));
+        assert!(is_allowed_digitalis_path("lib64/libberberis_proxy_libc.so"));
+        assert!(is_allowed_digitalis_path("lib64/arm64/libc.so"));
+        assert!(is_allowed_digitalis_path("bin/arm64/linker64"));
+        assert!(is_allowed_digitalis_path("etc/init/berberis.rc"));
+        assert!(!is_allowed_digitalis_path("lib64/libberberis_arm64.so/bad"));
+        assert!(!is_allowed_digitalis_path("etc/readme.txt"));
+        assert!(!is_allowed_digitalis_path("lib64/arm64/nested/libc.so"));
+    }
+
+    #[test]
+    fn injects_digitalis_tar_gz_bundle() {
+        let work = temp_dir("digitalis");
+        let archive = work.join("digitalis-prebuilts.tar.gz");
+        let encoder = GzEncoder::new(File::create(&archive).unwrap(), flate2::Compression::default());
+        let mut builder = tar::Builder::new(encoder);
+        let mut add = |path: &str, bytes: &[u8], mode: u32| {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(mode);
+            header.set_cksum();
+            builder.append_data(&mut header, path, bytes).unwrap();
+        };
+        add(
+            "digitalis-prebuilts/system/lib64/libberberis_arm64.so",
+            b"translator",
+            0o644,
+        );
+        add(
+            "digitalis-prebuilts/system/bin/arm64/linker64",
+            b"guest-linker",
+            0o755,
+        );
+        add(
+            "digitalis-prebuilts/system/etc/init/berberis.rc",
+            b"on early-init\n",
+            0o644,
+        );
+        add(
+            "digitalis-prebuilts/system/etc/not-installed.txt",
+            b"skip",
+            0o644,
+        );
+        add("digitalis-prebuilts/digitalis-prebuilts.mk", b"# mk", 0o644);
+        builder.into_inner().unwrap().finish().unwrap();
+
+        let mount = work.join("mount");
+        fs::create_dir_all(&mount).unwrap();
+        inject_layer(&archive, &mount, "digitalis").expect("inject");
+
+        assert_eq!(
+            fs::read(mount.join("lib64/libberberis_arm64.so")).unwrap(),
+            b"translator"
+        );
+        assert_eq!(fs::read(mount.join("bin/arm64/linker64")).unwrap(), b"guest-linker");
+        assert!(mount.join("etc/init/berberis.rc").is_file());
+        assert!(!mount.join("etc/not-installed.txt").exists());
+        assert!(!mount.join("digitalis-prebuilts.mk").exists());
+        let _ = fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn rejects_digitalis_archive_without_main_library() {
+        let work = temp_dir("digitalis-missing");
+        let archive = work.join("bundle.tar");
+        let file = File::create(&archive).unwrap();
+        let mut builder = tar::Builder::new(file);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(
+                &mut header,
+                "teto-18e25b04619a-android17-x86_64/system/etc/ld.config.arm64.txt",
+                &b"cfg"[..],
+            )
+            .unwrap();
+        builder.finish().unwrap();
+        let mount = work.join("mount");
+        fs::create_dir_all(&mount).unwrap();
+        let err = inject_layer(&archive, &mount, "digitalis").unwrap_err();
+        assert!(err.to_string().contains("libberberis_arm64.so"), "{err}");
+        let _ = fs::remove_dir_all(&work);
+    }
 }
