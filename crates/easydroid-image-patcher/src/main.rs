@@ -85,8 +85,8 @@ fn download_verified(url: &str, expected: &str, dest: &Path) -> Result<(), Error
         return Err(Error::Invalid("--layer-url must be HTTPS".into()));
     }
     println!("downloading {url}");
-    let response = reqwest::blocking::get(url)
-        .map_err(|e| Error::Invalid(format!("download failed: {e}")))?;
+    let response =
+        reqwest::blocking::get(url).map_err(|e| Error::Invalid(format!("download failed: {e}")))?;
     let mut response = response;
     let mut file = File::create(dest).map_err(|e| io_err(dest, e))?;
     std::io::copy(&mut response, &mut file).map_err(|e| io_err(dest, e))?;
@@ -106,7 +106,10 @@ fn download_verified(url: &str, expected: &str, dest: &Path) -> Result<(), Error
 /// most of these already; setting all of them also supports a default image.
 fn bridge_props(layer: &str) -> HashMap<&'static str, &'static str> {
     let common = [
-        ("ro.product.cpu.abilist", "x86_64,x86,arm64-v8a,armeabi-v7a,armeabi"),
+        (
+            "ro.product.cpu.abilist",
+            "x86_64,x86,arm64-v8a,armeabi-v7a,armeabi",
+        ),
         ("ro.product.cpu.abilist32", "x86,armeabi-v7a,armeabi"),
         ("ro.product.cpu.abilist64", "x86_64,arm64-v8a"),
         ("ro.dalvik.vm.isa.arm", "x86"),
@@ -168,7 +171,8 @@ fn patch_build_prop(mount: &Path, layer: &str) -> Result<(), Error> {
         .truncate(true)
         .open(&path)
         .map_err(|e| io_err(&path, e))?;
-    file.write_all(out.as_bytes()).map_err(|e| io_err(&path, e))?;
+    file.write_all(out.as_bytes())
+        .map_err(|e| io_err(&path, e))?;
     println!("patched build.prop for {layer}");
     Ok(())
 }
@@ -196,13 +200,19 @@ fn inject_legacy_zip(archive: &Path, mount: &Path, layer: &str) -> Result<(), Er
         other => return Err(Error::Invalid(format!("unknown layer {other}"))),
     };
     let file = File::open(archive).map_err(|e| io_err(archive, e))?;
-    let mut zip = ZipArchive::new(file)
-        .map_err(|e| Error::Invalid(format!("invalid layer archive: {e}")))?;
+    let mut zip =
+        ZipArchive::new(file).map_err(|e| Error::Invalid(format!("invalid layer archive: {e}")))?;
     for (src_rel, dst_rel) in layout {
         let index = (0..zip.len())
-            .find(|&i| zip.by_index(i).map(|e| e.name().ends_with(src_rel)).unwrap_or(false))
+            .find(|&i| {
+                zip.by_index(i)
+                    .map(|e| e.name().ends_with(src_rel))
+                    .unwrap_or(false)
+            })
             .ok_or_else(|| Error::Invalid(format!("{src_rel} missing in archive")))?;
-        let mut entry = zip.by_index(index).map_err(|e| Error::Invalid(e.to_string()))?;
+        let mut entry = zip
+            .by_index(index)
+            .map_err(|e| Error::Invalid(e.to_string()))?;
         let dest = mount.join(dst_rel);
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
@@ -323,7 +333,9 @@ fn inject_digitalis(archive: &Path, mount: &Path) -> Result<(), Error> {
     let mut magic = [0u8; 4];
     {
         let mut probe = File::open(archive).map_err(|e| io_err(archive, e))?;
-        probe.read_exact(&mut magic).map_err(|e| io_err(archive, e))?;
+        probe
+            .read_exact(&mut magic)
+            .map_err(|e| io_err(archive, e))?;
     }
     if &magic == b"PK\x03\x04" {
         return inject_digitalis_zip(archive, mount);
@@ -342,8 +354,8 @@ fn inject_digitalis(archive: &Path, mount: &Path) -> Result<(), Error> {
         .entries()
         .map_err(|e| Error::Invalid(format!("invalid Digitalis tar archive: {e}")))?;
     for entry in entries {
-        let mut entry = entry
-            .map_err(|e| Error::Invalid(format!("invalid Digitalis tar entry: {e}")))?;
+        let mut entry =
+            entry.map_err(|e| Error::Invalid(format!("invalid Digitalis tar entry: {e}")))?;
         let header = entry.header();
         if !header.entry_type().is_file() {
             continue;
@@ -377,7 +389,9 @@ fn inject_digitalis_zip(archive: &Path, mount: &Path) -> Result<(), Error> {
     let mut injected = 0usize;
     let mut has_main_library = false;
     for index in 0..zip.len() {
-        let mut entry = zip.by_index(index).map_err(|e| Error::Invalid(e.to_string()))?;
+        let mut entry = zip
+            .by_index(index)
+            .map_err(|e| Error::Invalid(e.to_string()))?;
         if entry.is_dir() {
             continue;
         }
@@ -398,7 +412,6 @@ fn inject_digitalis_zip(archive: &Path, mount: &Path) -> Result<(), Error> {
     }
     finish_digitalis(injected, has_main_library)
 }
-
 
 // ---------------------------------------------------------------------------
 // Google apps (GApps) injection
@@ -437,7 +450,14 @@ fn inject_digitalis_zip(archive: &Path, mount: &Path) -> Result<(), Error> {
 fn gapps_target_dir(mount: &Path, entry: &str) -> Option<PathBuf> {
     // Only the four payload directories matter; installer scripts, META-INF and
     // the like are deliberately skipped.
-    for prefix in ["priv-app/", "app/", "etc/permissions/", "framework/", "lib64/", "lib/"] {
+    for prefix in [
+        "priv-app/",
+        "app/",
+        "etc/permissions/",
+        "framework/",
+        "lib64/",
+        "lib/",
+    ] {
         if let Some(rest) = entry.strip_prefix(prefix) {
             if rest.is_empty() || rest.ends_with('/') {
                 return None;
@@ -450,8 +470,8 @@ fn gapps_target_dir(mount: &Path, entry: &str) -> Option<PathBuf> {
 
 fn inject_gapps(archive: &Path, mount: &Path) -> Result<usize, Error> {
     let file = File::open(archive).map_err(|e| io_err(archive, e))?;
-    let mut zip = ZipArchive::new(file)
-        .map_err(|e| Error::Invalid(format!("invalid GApps archive: {e}")))?;
+    let mut zip =
+        ZipArchive::new(file).map_err(|e| Error::Invalid(format!("invalid GApps archive: {e}")))?;
 
     let mut written = 0usize;
     for i in 0..zip.len() {
@@ -533,7 +553,12 @@ fn write_privapp_allowlist(mount: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-fn disable_avb(disk: &Path, vbmeta_start: u64, vbmeta_size: u64, avbtool: &Path) -> Result<(), Error> {
+fn disable_avb(
+    disk: &Path,
+    vbmeta_start: u64,
+    vbmeta_size: u64,
+    avbtool: &Path,
+) -> Result<(), Error> {
     let output = disk.with_extension("vbmeta.tmp");
     let mut cmd = Command::new("python3");
     cmd.arg(avbtool)
@@ -571,11 +596,20 @@ fn main() -> Result<(), Error> {
         }
         i += 1;
     }
-    let system_img = PathBuf::from(opts.get("system-img").ok_or_else(|| Error::Invalid("--system-img is required".into()))?);
-    let output = PathBuf::from(opts.get("output").ok_or_else(|| Error::Invalid("--output is required".into()))?);
+    let system_img = PathBuf::from(
+        opts.get("system-img")
+            .ok_or_else(|| Error::Invalid("--system-img is required".into()))?,
+    );
+    let output = PathBuf::from(
+        opts.get("output")
+            .ok_or_else(|| Error::Invalid("--output is required".into()))?,
+    );
     let layer = normalize_layer(opts.get("layer").map(String::as_str).unwrap_or("libndk"))?;
     let work = PathBuf::from(opts.get("work-dir").cloned().unwrap_or_else(|| {
-        std::env::temp_dir().join(format!("easydroid-arm64-{}", std::process::id())).display().to_string()
+        std::env::temp_dir()
+            .join(format!("easydroid-arm64-{}", std::process::id()))
+            .display()
+            .to_string()
     }));
     fs::create_dir_all(&work).map_err(|e| io_err(&work, e))?;
     println!("work directory: {}", work.display());
@@ -588,7 +622,10 @@ fn main() -> Result<(), Error> {
         if let Some(expected) = opts.get("layer-sha256") {
             let actual = sha256_file(&path)?;
             if actual != expected.to_ascii_lowercase() {
-                return Err(Error::HashMismatch { expected: expected.clone(), actual });
+                return Err(Error::HashMismatch {
+                    expected: expected.clone(),
+                    actual,
+                });
             }
         }
         Some(path)
@@ -613,7 +650,10 @@ fn main() -> Result<(), Error> {
         if let Some(expected) = opts.get("gapps-sha256") {
             let actual = sha256_file(&path)?;
             if actual != expected.to_ascii_lowercase() {
-                return Err(Error::HashMismatch { expected: expected.clone(), actual });
+                return Err(Error::HashMismatch {
+                    expected: expected.clone(),
+                    actual,
+                });
             }
         }
         Some(path)
@@ -658,12 +698,18 @@ fn main() -> Result<(), Error> {
         .find(|p| p.name == "system")
         .ok_or_else(|| Error::Invalid("no system logical partition".into()))?;
     let capacity: u64 = system.extents.iter().map(|e| e.sectors * 512).sum();
-    println!("system partition: {} MB, {} extent(s)", capacity / (1024 * 1024), system.extents.len());
+    println!(
+        "system partition: {} MB, {} extent(s)",
+        capacity / (1024 * 1024),
+        system.extents.len()
+    );
 
     let system_fs = work.join("system.ext4");
     let data = read_partition(&mut disk_file, system, super_part.first_byte)?;
     if data.get(0x438..0x43A) != Some(&[0x53, 0xef]) {
-        return Err(Error::Invalid("system logical partition is not ext4".into()));
+        return Err(Error::Invalid(
+            "system logical partition is not ext4".into(),
+        ));
     }
     fs::write(&system_fs, &data).map_err(|e| io_err(&system_fs, e))?;
 
@@ -676,8 +722,8 @@ fn main() -> Result<(), Error> {
         .arg(&mount))?;
     let mut result = Ok(());
     if let Some(layer_zip) = &layer_zip {
-        result = patch_build_prop(&mount, layer)
-            .and_then(|_| inject_layer(layer_zip, &mount, layer));
+        result =
+            patch_build_prop(&mount, layer).and_then(|_| inject_layer(layer_zip, &mount, layer));
     }
     if result.is_ok() {
         if let Some(gapps) = &gapps_zip {
@@ -693,7 +739,12 @@ fn main() -> Result<(), Error> {
 
     // Disable AVB so the modified ext4 is accepted at boot.
     if let Some(avbtool) = opts.get("avbtool") {
-        disable_avb(&disk, vb_part.first_byte, vb_part.size_bytes, Path::new(avbtool))?;
+        disable_avb(
+            &disk,
+            vb_part.first_byte,
+            vb_part.size_bytes,
+            Path::new(avbtool),
+        )?;
     }
 
     if is_sparse(&disk)? {
@@ -701,7 +752,11 @@ fn main() -> Result<(), Error> {
     } else {
         fs::copy(&disk, &output).map_err(|e| io_err(&output, e))?;
     }
-    println!("wrote {} ({} bytes)", output.display(), fs::metadata(&output).map_err(|e| io_err(&output, e))?.len());
+    println!(
+        "wrote {} ({} bytes)",
+        output.display(),
+        fs::metadata(&output).map_err(|e| io_err(&output, e))?.len()
+    );
     Ok(())
 }
 
@@ -748,10 +803,15 @@ mod tests {
             Some("lib64/libberberis_arm64.so".to_string())
         );
         assert_eq!(
-            digitalis_relative_path("./teto-18e25b04619a-android17-x86_64/system/etc/init/berberis.rc"),
+            digitalis_relative_path(
+                "./teto-18e25b04619a-android17-x86_64/system/etc/init/berberis.rc"
+            ),
             Some("etc/init/berberis.rc".to_string())
         );
-        assert_eq!(digitalis_relative_path("digitalis-prebuilts/digitalis-prebuilts.mk"), None);
+        assert_eq!(
+            digitalis_relative_path("digitalis-prebuilts/digitalis-prebuilts.mk"),
+            None
+        );
         assert_eq!(digitalis_relative_path("system/../evil.so"), None);
         assert_eq!(digitalis_relative_path("system//evil.so"), None);
     }
@@ -772,7 +832,10 @@ mod tests {
     fn injects_digitalis_tar_gz_bundle() {
         let work = temp_dir("digitalis");
         let archive = work.join("digitalis-prebuilts.tar.gz");
-        let encoder = GzEncoder::new(File::create(&archive).unwrap(), flate2::Compression::default());
+        let encoder = GzEncoder::new(
+            File::create(&archive).unwrap(),
+            flate2::Compression::default(),
+        );
         let mut builder = tar::Builder::new(encoder);
         let mut add = |path: &str, bytes: &[u8], mode: u32| {
             let mut header = tar::Header::new_gnu();
@@ -812,7 +875,10 @@ mod tests {
             fs::read(mount.join("lib64/libberberis_arm64.so")).unwrap(),
             b"translator"
         );
-        assert_eq!(fs::read(mount.join("bin/arm64/linker64")).unwrap(), b"guest-linker");
+        assert_eq!(
+            fs::read(mount.join("bin/arm64/linker64")).unwrap(),
+            b"guest-linker"
+        );
         assert!(mount.join("etc/init/berberis.rc").is_file());
         assert!(!mount.join("etc/not-installed.txt").exists());
         assert!(!mount.join("digitalis-prebuilts.mk").exists());

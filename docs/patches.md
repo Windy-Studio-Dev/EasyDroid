@@ -6,12 +6,16 @@ EasyDroid separates three things that are often mixed together:
    analyzer, in-app installer).
 2. **Guest image** – LineageOS build artifacts, never committed, with their own
    Apache-2.0-heavy licensing.
-3. **Translation layer** – proprietary libhoudini/libndk binaries, downloaded
-   by the user's in-app installer choice, never committed or redistributed.
+3. **Translation layer** – open-source Digitalis (Berberis, Apache-2.0) for the
+   AOSP 17 Flounder tree, or the legacy proprietary libhoudini/libndk binaries,
+   downloaded by the user's in-app installer choice, never committed or
+   redistributed.
 
 `patches/` holds GPL-3.0-or-later compatibility material for the guest or for the
 translation setup: property changes, wrapper scripts, SELinux snippets, or
-small shims. Proprietary code and extracted binaries do not belong here.
+small shims. Proprietary code and extracted binaries do not belong here. For
+Digitalis, the upstream `enable_arm64_to_x86_64.mk` and `berberis.rc` install
+the translator; patches only carry compatibility fixes above that baseline.
 
 ## Patch contract
 
@@ -30,6 +34,7 @@ Required metadata: `schemaVersion: 1`, `id`, `title`, `summary`,
 `fixes`, `author`, upstream provenance, notes. See
 [`patches/README.md`](../patches/README.md) and the example
 [`native-bridge-props-houdini`](../patches/examples/native-bridge-props-houdini).
+`target.translationLayers` accepts `houdini`, `libndk`, `digitalis` and `none`.
 
 ## Intended application flow
 

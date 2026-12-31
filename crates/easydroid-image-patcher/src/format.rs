@@ -85,12 +85,14 @@ pub fn parse_gpt(path: &Path) -> Result<Vec<GptPartition>, FormatError> {
     file.seek(SeekFrom::Start(SECTOR as u64))
         .map_err(|e| io_error(path, e))?;
     let mut header = [0u8; SECTOR];
-    file.read_exact(&mut header).map_err(|e| io_error(path, e))?;
+    file.read_exact(&mut header)
+        .map_err(|e| io_error(path, e))?;
     if &header[..8] != b"EFI PART" {
         return Err(FormatError::Gpt("no signature at LBA1".into()));
     }
     let entries_lba = u64le(&header, 72).map_err(|_| FormatError::Gpt("bad entries LBA".into()))?;
-    let count = u32le(&header, 80).map_err(|_| FormatError::Gpt("bad entry count".into()))? as usize;
+    let count =
+        u32le(&header, 80).map_err(|_| FormatError::Gpt("bad entry count".into()))? as usize;
     let entry_size =
         u32le(&header, 84).map_err(|_| FormatError::Gpt("bad entry size".into()))? as usize;
     if entry_size == 0 || entry_size > 4096 || count == 0 || count > (1 << 20) {
@@ -170,12 +172,18 @@ fn parse_geometry(buf: &[u8]) -> Result<(usize, usize), FormatError> {
     Ok((metadata_max, slots))
 }
 
-fn table_rows<'a>(blob: &'a [u8], off: usize, expected: usize) -> Result<Vec<&'a [u8]>, FormatError> {
+fn table_rows<'a>(
+    blob: &'a [u8],
+    off: usize,
+    expected: usize,
+) -> Result<Vec<&'a [u8]>, FormatError> {
     let base = u32le(blob, off)? as usize;
     let count = u32le(blob, off + 4)? as usize;
     let size = u32le(blob, off + 8)? as usize;
     if size != expected {
-        return Err(FormatError::Lp(format!("table entry size {size} != {expected}")));
+        return Err(FormatError::Lp(format!(
+            "table entry size {size} != {expected}"
+        )));
     }
     (0..count)
         .map(|i| {
@@ -259,7 +267,10 @@ pub fn parse_super(data: &[u8]) -> Result<Vec<LogicalPartition>, FormatError> {
                 Err(e) => eprintln!("metadata slot at {offset} rejected: {e}"),
             }
         } else {
-            eprintln!("metadata slot at {offset} out of range (data len {})", data.len());
+            eprintln!(
+                "metadata slot at {offset} out of range (data len {})",
+                data.len()
+            );
         }
     }
     Err(FormatError::Lp(format!(
@@ -343,7 +354,11 @@ pub fn write_partition(
     super_start: u64,
     data: &[u8],
 ) -> Result<usize, FormatError> {
-    let capacity: usize = part.extents.iter().map(|e| e.sectors as usize * SECTOR).sum();
+    let capacity: usize = part
+        .extents
+        .iter()
+        .map(|e| e.sectors as usize * SECTOR)
+        .sum();
     if data.len() > capacity {
         return Err(FormatError::Lp(format!(
             "patched filesystem {} bytes exceeds partition capacity {} bytes",

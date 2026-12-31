@@ -6,7 +6,7 @@
 | [building.md](building.md) | prerequisites, desktop/QEMU/ANGLE/image builds, troubleshooting |
 | [plugins.md](plugins.md) | manifest, permissions, token model, API, install/run, limitations |
 | [error-reporting.md](error-reporting.md) | native analyzer pipeline, schema, classification, redaction |
-| [translation-layer.md](translation-layer.md) | libhoudini/libndk policy, install flow, guest integration, patches |
+| [translation-layer.md](translation-layer.md) | Digitalis (open-source) / libhoudini / libndk policy, install flow, guest integration, image patcher, patches |
 | [aosp12-build.md](aosp12-build.md) | building the guest image from AOSP 12: device tree, native bridge, Lawnchair, branding, CI |
 | [android12-crosvm-rendering-2026-12-19.md](android12-crosvm-rendering-2026-12-19.md) | 2026-12-19 晚渲染续篇：shader 名称空间、GL caps/上下文、每线程 guest 连接、窗口 post 崩溃与 GitHub 镜像中转 |
 | [licensing.md](licensing.md) | project license (GPL-3.0-or-later), brand assets (CC BY-SA 4.0), trademark, QEMU GPL, ANGLE, LineageOS, proprietary layers |

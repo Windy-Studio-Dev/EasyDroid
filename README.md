@@ -9,7 +9,9 @@
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
 开源的 Android 模拟器，虚拟化后端是 **crosvm**（Windows 上走 WHPX），ANGLE
-负责 OpenGL ES 渲染，AOSP 12 作为系统，按键映射参照 MuMu 的交互。
+负责 OpenGL ES 渲染，AOSP 12 作为当前系统，按键映射参照 MuMu 的交互。下一代
+设备树 **Flounder**（AOSP 17 + Cuttlefish）与开源 ARM 转译层 **Digitalis**
+（Berberis）正在迁移中。
 
 EasyDroid 的虚拟化后端是 crosvm；仓库里的 `qemu/` 目录只保留历史补丁，不再参与构建。
 
@@ -25,10 +27,15 @@ EasyDroid 的虚拟化后端是 crosvm；仓库里的 `qemu/` 目录只保留历
 > 设置页的 Material 3 重做与安装器下载器还没做完。详见
 > [路线图](docs/roadmap.md) 与 [安装器设计](docs/installer-design-20261227.md)。
 
+> **2026-12-31**：新设备树 [Flounder](https://github.com/Windy-Studio-Dev/Flounder)
+> （AOSP 17 Cuttlefish，不含闭源 blob）已推送初始脚手架；ARM 转译层从闭源的
+> libndk/houdini 转向开源的 Digitalis（叠加 Teto 补丁），`easydroid-image-patcher`
+> 已新增 `--layer digitalis`（支持 Digitalis `.tar.gz` 与 Teto `.tar` 预编译包）。
+
 ## 快速开始
 
 ```powershell
-git clone https://github.com/Windy-Xiaofei/EasyDroid.git
+git clone https://github.com/Windy-Studio-Dev/EasyDroid.git
 cd easydroid
 pnpm --dir apps/desktop install
 pnpm --dir apps/desktop tauri dev
@@ -52,11 +59,12 @@ pnpm --dir apps/desktop build
 
 ## 获取镜像
 
-AOSP 12 客制镜像（含 ARM 转译层）构建自 WindyDroid 设备树，发布在：
-
-镜像由 [WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP)（独立的 AOSP
-设备树仓库）构建打包，发布在
-[WindyAOSP releases](https://github.com/Windy-Studio-Dev/WindyAOSP/releases)。
+当前稳定镜像仍是 AOSP 12 客制镜像（含 ARM 转译层），由
+[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid) 设备树构建并发布在
+[WindyDroid releases](https://github.com/Windy-Studio-Dev/WindyDroid/releases)
+（WindyAOSP 已更名为 WindyDroid）。下一代 AOSP 17 镜像由
+[Flounder](https://github.com/Windy-Studio-Dev/Flounder)（继承 Cuttlefish x86_64 phone，
+转译层使用开源 Digitalis）构建，目前处于脚手架阶段。
 一套 crosvm 镜像约 8.17 GB，共 10 个文件：`kernel-ranchu`、`system.img`、
 `system_ext.img`、`product.img`、`vendor.img`、`userdata.img`（6 GiB 模板）、
 `ramdisk.img`、`vbmeta.img`、`vendor_boot.img`，以及放在数据根目录的
@@ -103,8 +111,9 @@ crates/ apps/ angle/ system/   crosvm 前端、ANGLE、系统构建脚手架
 docs/                    架构、构建、插件、许可证等文档
 ```
 
-AOSP 设备树与镜像构建产物在独立的
-[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid) 仓库维护。
+AOSP 12 设备树与镜像构建产物在
+[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid) 维护；下一代 AOSP 17
+Cuttlefish 设备树与构建脚本在 [Flounder](https://github.com/Windy-Studio-Dev/Flounder) 维护。
 crosvm 后端已在实验分支跑通到 `BOOT_COMPLETED`（见 [路线图](docs/roadmap.md)）。
 
 ## 数据目录
@@ -131,7 +140,9 @@ crosvm 后端已在实验分支跑通到 `BOOT_COMPLETED`（见 [路线图](docs
 - 第三方组件（QEMU、crosvm、ANGLE、AOSP、Tauri 等）保留各自许可证，见
   [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md) 与
   [`docs/licensing.md`](docs/licensing.md)。
-- libhoudini / libndk 为专有软件，本项目不重新分发。
+- libhoudini / libndk 为专有软件，本项目不重新分发；Digitalis（Berberis）为开源
+  （Apache-2.0），由 Flounder 设备树直接集成。`easydroid-image-patcher --layer digitalis`
+  可把 Digitalis/Teto 预编译包注入任意 x86_64 系统镜像（二进制不随仓库分发）。
 
 ## 鸣谢
 
@@ -142,6 +153,9 @@ EasyDroid 站在许多开源项目的肩上，感谢它们的作者与维护者�
 - **[ANGLE](https://github.com/google/angle)** — 把 OpenGL ES 翻译到 Direct3D。
 - **[AOSP](https://source.android.com/)** — 系统基底。系统镜像由本项目自己的
   **[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid)** 设备树构建维护。
+- **[DigitalisX64](https://github.com/DigitalisX64)** — 开源的 ARM64→x86_64 转译层
+  （Berberis 后端，Apache-2.0），Flounder 的转译方案。
+- **[Teto](https://github.com/denialwm/teto)** — Digitalis 的补丁参考。
 - **[Tauri](https://tauri.app/)** — 让 Rust 桌面应用不必背一个浏览器。
 - **[Tailwind CSS](https://tailwindcss.com/)** 与 **[Lucide](https://lucide.dev/)** — 界面样式与图标。
 - **[waydroid_script](https://github.com/casualsnek/waydroid_script)** — ARM 兼容层打包方式的参考。

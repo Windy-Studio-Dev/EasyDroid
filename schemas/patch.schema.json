@@ -54,7 +54,7 @@
         "translationLayers": {
           "type": "array",
           "items": {
-            "enum": ["houdini", "libndk", "none"]
+            "enum": ["houdini", "libndk", "digitalis", "none"]
           }
         },
         "systemImages": {

@@ -9,8 +9,10 @@
 [![Platform: Windows x86_64](https://img.shields.io/badge/platform-Windows%20x86__64-4B5563.svg)](#)
 
 An open-source Android emulator powered by **crosvm** (WHPX on Windows), ANGLE
-for OpenGL ES rendering, AOSP 12 as the guest, the device shown directly in the
-emulator's **own window**, and a MuMu-style key-mapping overlay.
+for OpenGL ES rendering, AOSP 12 as the current guest, the device shown directly
+in the emulator's **own window**, and a MuMu-style key-mapping overlay. The
+next-generation device tree **Flounder** (AOSP 17 + Cuttlefish) and the
+open-source ARM translator **Digitalis** (Berberis) are being migrated to.
 
 [中文](README.md) · [Docs](docs/README.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
 
@@ -28,10 +30,17 @@ emulator's **own window**, and a MuMu-style key-mapping overlay.
 > [roadmap](docs/roadmap.md) and the
 > [installer design](docs/installer-design-20261227.md).
 
+> **2026-12-31**: The new [Flounder](https://github.com/Windy-Studio-Dev/Flounder)
+> device tree (AOSP 17 Cuttlefish, no closed-source blobs) has its initial
+> scaffold pushed. The ARM translation layer moves from proprietary
+> libndk/houdini to open-source Digitalis with the Teto patches, and
+> `easydroid-image-patcher` gained `--layer digitalis` (accepting Digitalis
+> `.tar.gz` and Teto `.tar` prebuilt bundles).
+
 ## Quick start
 
 ```powershell
-git clone https://github.com/Windy-Xiaofei/EasyDroid.git
+git clone https://github.com/Windy-Studio-Dev/EasyDroid.git
 cd easydroid
 pnpm --dir apps/desktop install
 pnpm --dir apps/desktop tauri dev
@@ -56,13 +65,15 @@ pnpm --dir apps/desktop build
 
 ## Getting the images
 
-The AOSP 12 guest images (with ARM translation layers) are built from the
-WindyAOSP device tree and published at:
-
-Images are built and packaged by
-[WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP) (the standalone AOSP
-device-tree repository) and published on its
-[releases page](https://github.com/Windy-Studio-Dev/WindyAOSP/releases).
+The current stable images are still AOSP 12 guest images (with ARM translation
+layers), built from the
+[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid) device tree and
+published on its
+[releases page](https://github.com/Windy-Studio-Dev/WindyDroid/releases)
+(WindyAOSP was renamed to WindyDroid). The next-generation AOSP 17 images will
+be built from [Flounder](https://github.com/Windy-Studio-Dev/Flounder)
+(inheriting Cuttlefish x86_64 phone, using open-source Digitalis for ARM
+translation); Flounder is still at the scaffolding stage.
 A crosvm image set is about 8.17 GB in ten files: `kernel-ranchu`,
 `system.img`, `system_ext.img`, `product.img`, `vendor.img`, `userdata.img`
 (6 GiB template), `ramdisk.img`, `vbmeta.img`, `vendor_boot.img`, plus
@@ -113,10 +124,11 @@ crosvm/ angle/ system/   crosvm, ANGLE, LineageOS build scaffolding
 docs/                    architecture, build, plugins, licensing
 ```
 
-The AOSP device tree and image build artifacts live in the separate
-[WindyAOSP](https://github.com/Windy-Studio-Dev/WindyAOSP) repository. The
-crosvm backend is the default virtualization backend (see the
-[roadmap](docs/roadmap.md)).
+The AOSP 12 device tree and image build artifacts live in
+[WindyDroid](https://github.com/Windy-Studio-Dev/WindyDroid); the
+next-generation AOSP 17 Cuttlefish device tree and build scripts live in
+[Flounder](https://github.com/Windy-Studio-Dev/Flounder). The crosvm backend is
+the default virtualization backend (see the [roadmap](docs/roadmap.md)).
 
 ## Data directory
 
@@ -148,6 +160,10 @@ the data (it never shrinks automatically).
   own licenses. See [`LICENSES/THIRD-PARTY-NOTICES.md`](LICENSES/THIRD-PARTY-NOTICES.md)
   and [`docs/licensing.md`](docs/licensing.md).
 - libhoudini / libndk are proprietary and never redistributed here.
+  Digitalis (Berberis) is open source (Apache-2.0) and integrated directly by
+  the Flounder device tree. `easydroid-image-patcher --layer digitalis` injects
+  a Digitalis/Teto prebuilt bundle into any x86_64 system image (the binaries
+  themselves are not distributed with this repository).
 
 ## Acknowledgements
 
@@ -161,6 +177,9 @@ authors and maintainers:
 - **[ANGLE](https://github.com/google/angle)** — translates OpenGL ES to Direct3D.
 - **[LineageOS](https://lineageos.org/)** and **[AOSP](https://source.android.com/)** —
   the guest system.
+- **[DigitalisX64](https://github.com/DigitalisX64)** — the open-source
+  ARM64-to-x86_64 translator (Berberis backend, Apache-2.0) used by Flounder.
+- **[Teto](https://github.com/denialwm/teto)** — patch reference for Digitalis.
 - **[Tauri](https://tauri.app/)** — a Rust desktop app without shipping a browser.
 - **[Tailwind CSS](https://tailwindcss.com/)** and **[Lucide](https://lucide.dev/)** —
   styling and icons.

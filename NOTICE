@@ -31,6 +31,9 @@ what is (and is not) distributed by this repository.
   third-party notices. ANGLE is built as a separate library.
 - Android Open Source Project / LineageOS (https://lineageos.org) -
   Apache-2.0 for the platform, with per-project exceptions.
+- DigitalisX64 / Berberis (https://github.com/DigitalisX64) - Apache-2.0
+  ARM64-to-x86_64 translation layer; fetched from upstream releases, never
+  bundled here.
 - Tauri (https://tauri.app) - MIT OR Apache-2.0.
 - Rust crates and npm packages - per their own licenses, recorded in
   Cargo.lock and pnpm-lock.yaml.

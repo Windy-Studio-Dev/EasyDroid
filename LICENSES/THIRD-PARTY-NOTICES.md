@@ -83,3 +83,11 @@ device blobs).
 These are proprietary Intel / Google binaries. EasyDroid never bundles them.
 They are installed only from a verified archive supplied through the component
 manifest, at the user's request, and remain under their providers' licenses.
+
+## DigitalisX64 / Berberis — not included
+
+Digitalis is an Apache-2.0 ARM64-to-x86_64 translation layer. Its prebuilt
+bundle is fetched from the upstream release when building a Flounder image or
+when invoking `easydroid-image-patcher --layer digitalis`. EasyDroid does not
+commit the binaries; redistributed images must keep the bundle's `LICENSE` and
+`NOTICE`.
