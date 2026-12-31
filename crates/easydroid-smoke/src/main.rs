@@ -580,6 +580,16 @@ fn run(opts: Options) -> i32 {
 
     // ---- optional APK ------------------------------------------------------
     if let Some(apk) = &opts.apk {
+        // GMS-less image: AOSP defaults PACKAGE_VERIFIER_INCLUDE_ADB to 1, so an
+        // adb install asks for a package verifier that is not installed and
+        // fails with INSTALL_FAILED_VERIFICATION_FAILURE. Skip verification for
+        // adb installs (same setting the guest early-boot script writes).
+        let _ = adb_shell(
+            &adb,
+            &serial,
+            &["settings", "put", "global", "verifier_verify_adb_installs", "0"],
+            Duration::from_secs(20),
+        );
         let (_, before_list) = adb_shell(&adb, &serial, &["pm", "list", "packages", "-3"], Duration::from_secs(20));
         let before: std::collections::HashSet<String> = before_list
             .lines()
@@ -589,7 +599,7 @@ fn run(opts: Options) -> i32 {
         let (_code, out) = run_capture(
             &adb,
             &["-s", &serial, "install", "-r", &apk.to_string_lossy()],
-            Duration::from_secs(300),
+            Duration::from_secs(600),
         );
         let installed = out.contains("Success") || out.contains("success");
         checks.push(check("apk_install", installed, truncate(out.trim(), 160)));
